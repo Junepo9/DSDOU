@@ -141,5 +141,27 @@ bool runP5DisplaySmoke(){
  return true;
 }
 
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke();}catch(...){return false;}}
+namespace {
+uint64_t hashPixels(const std::vector<uint32_t>& pixels){
+ uint64_t hash=1469598103934665603ull;
+ for(uint32_t pixel:pixels){hash^=pixel;hash*=1099511628211ull;}
+ return hash;
+}
+bool runP6DisplayInputSmoke(){
+ Emulator emulator;if(!emulator.init())return false;
+ emulator.setInput(0x11u,0,false,0x800,0x800);
+ const auto image=testdata::makeSyntheticP6HomebrewImage();
+ if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1)return false;
+ uint32_t keyReadback=0;
+ if(!emulator.debugReadArm9Memory32(0x02000100u,keyReadback)||keyReadback!=0xEEu)return false;
+ if(emulator.debugArm9Mode()!=cpu::ProcessorMode::Irq||(emulator.debugArm9If()&1u)==0)return false;
+ const auto&frame=emulator.framebuffer();
+ if(frame.width!=256||frame.height!=192||frame.pixels.size()!=256u*192u||frame.bottomPixels.size()!=256u*192u)return false;
+ for(uint32_t pixel:frame.pixels)if(pixel!=0xFF00FF00u)return false;
+ for(uint32_t pixel:frame.bottomPixels)if(pixel!=0xFF0000FFu)return false;
+ return hashPixels(frame.pixels)==15735726055021216643ull&&
+        hashPixels(frame.bottomPixels)==12123984889228346243ull;
+}
+}
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke();}catch(...){return false;}}
 }

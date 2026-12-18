@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include "memory/ds_memory_map.h"
 #include "gpu/software_renderer.h"
+#include "emulator.h"
+#include "tests/fixtures/synthetic_homebrew.h"
 #include <cstdint>
 
 using namespace dsdou;
@@ -392,4 +394,29 @@ TEST_CASE("P6 VCOUNT IRQ uses the ninth scanline bit and routes ARM7 HBlank inde
  REQUIRE(a7.read32(0x04000214,flags,memory::CpuArm7));
  REQUIRE((flags&(1u<<1))!=0);
  REQUIRE((flags&(1u<<2))!=0);
+}
+
+TEST_CASE("P6 synthetic ARM homebrew configures both engines, waits for VBlank, and reads KEYINPUT") {
+ Emulator emulator;
+ REQUIRE(emulator.init());
+ emulator.setInput(0x11u,0,false,0x800,0x800);
+ const auto image=testdata::makeSyntheticP6HomebrewImage();
+ REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.runFrame()==1);
+ REQUIRE(emulator.debugCompletedFrames()==1);
+ REQUIRE(emulator.debugArm9Mode()==cpu::ProcessorMode::Irq);
+ REQUIRE((emulator.debugArm9If()&1u)!=0);
+ uint32_t keyReadback=0;
+ REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,keyReadback));
+ REQUIRE(keyReadback==0xEEu);
+ const auto&frame=emulator.framebuffer();
+ REQUIRE(frame.pixels.size()==256u*192u);
+ REQUIRE(frame.bottomPixels.size()==256u*192u);
+ REQUIRE(frame.pixels.front()==0xFF00FF00u);
+ REQUIRE(frame.bottomPixels.front()==0xFF0000FFu);
+ uint64_t topHash=1469598103934665603ull,bottomHash=1469598103934665603ull;
+ for(uint32_t pixel:frame.pixels){topHash^=pixel;topHash*=1099511628211ull;}
+ for(uint32_t pixel:frame.bottomPixels){bottomHash^=pixel;bottomHash*=1099511628211ull;}
+ REQUIRE(topHash==15735726055021216643ull);
+ REQUIRE(bottomHash==12123984889228346243ull);
 }

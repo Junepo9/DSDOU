@@ -150,8 +150,11 @@ DsMemoryMap::DsMemoryMap(){
  registerIrq(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto registerKeypad=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
   const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
-  registry.registerRegister(0x130,MmioWidth16,mask,true,false,
-   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(0xFC00u|((~pressedKeys_)&0x03FFu));return true;},{});
+  registry.registerRegister(0x130,uint8_t(MmioWidth8|MmioWidth16),mask,true,false,
+   [this](unsigned width,uint32_t,AccessKind,uint32_t&v){
+    const uint16_t value=uint16_t(0xFC00u|((~pressedKeys_)&0x03FFu));
+    v=width==1?uint32_t(value&0xFFu):uint32_t(value);return true;
+   },{});
   registry.registerRegister(0x132,MmioWidth16,mask,true,false,
    [this,index](unsigned,uint32_t,AccessKind,uint32_t&v){v=keyCnt_[index];return true;},
    [this,cpu,index](unsigned,uint32_t,AccessKind,uint32_t v){keyCnt_[index]=uint16_t(v&0xC3FFu);updateKeypadIrq(cpu);return true;});
