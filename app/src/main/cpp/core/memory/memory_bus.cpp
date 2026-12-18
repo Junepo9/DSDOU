@@ -13,7 +13,7 @@ bool MemoryBus::fetch16(uint32_t a,uint16_t&v,AccessKind k){
 }
 bool MemoryBus::fetch32(uint32_t a,uint32_t&v,AccessKind k){
  auto fail=[&](BusError e){if(invalid)invalid(a,4,k,e);return false;};
- if(alignment==AlignmentPolicy::Strict&&(a&3u))return fail(BusError::Alignment);
+ if(a&3u)return fail(BusError::Alignment);
  for(auto&m:mappings)if(a>=m.base&&uint64_t(a)<m.end){
   if(uint64_t(a)+4>m.end)return fail(BusError::OutOfBounds);
   auto&r=*m.region;if(!(r.permissions&Execute))return fail(BusError::Permission);
