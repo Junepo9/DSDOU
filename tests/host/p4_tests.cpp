@@ -254,6 +254,9 @@ TEST_CASE("P4 SWI exception entry handles Thumb return address and enters ARM Su
     REQUIRE(state.r[15] == 0x08);
     REQUIRE(state.r[14] == 0x02002002);
     REQUIRE(state.banked.spsr_svc == oldCpsr);
+    REQUIRE(state.returnFromSwi() == cpu::ExceptionReturnStatus::Returned);
+    REQUIRE(state.currentPc() == 0x02002002);
+    REQUIRE(state.getCpsr() == oldCpsr);
 }
 
 TEST_CASE("P4 abort and undefined exception entry remain explicit unimplemented boundaries") {
@@ -438,4 +441,16 @@ TEST_CASE("P4 interpreter reports ARM and Thumb SWI as exception traps for exter
     auto thumbResult=cpu::interp::stepArm(arm,bus,memory::CpuArm9);
     REQUIRE(thumbResult.status==cpu::interp::StepStatus::Exception);
     REQUIRE(arm.currentPc()==0x1004);
+}
+
+TEST_CASE("P4 ARM SWI return restores saved CPSR and resumes after the instruction") {
+    cpu::Arm9State state;
+    state.resetForHomebrew(0x02003000);
+    const uint32_t oldCpsr=state.getCpsr();
+    REQUIRE(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.currentPc()==0x08);
+    REQUIRE(state.r[14]==0x02003004);
+    REQUIRE(state.returnFromSwi()==cpu::ExceptionReturnStatus::Returned);
+    REQUIRE(state.currentPc()==0x02003004);
+    REQUIRE(state.getCpsr()==oldCpsr);
 }
