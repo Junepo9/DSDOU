@@ -48,4 +48,51 @@ std::vector<uint8_t> makeSyntheticHomebrewImage(){
  put32(image,0x8000,0xE3A00003);put32(image,0x8004,0xEAFFFFFE);
  return image;
 }
+
+std::vector<uint8_t> makeSyntheticP5HomebrewImage(){
+ auto image=makeSyntheticHomebrewImage();
+ image.resize(0x8120,0);
+ put32(image,0x2C,0x120);
+ put32(image,0x80,uint32_t(image.size()));
+ std::vector<uint32_t> code;
+ auto ldr=[&](unsigned rd,unsigned literalWord){
+  const uint32_t instructionIndex=uint32_t(code.size());
+  const uint32_t literalAddress=literalWord*4;
+  const uint32_t pcAddress=instructionIndex*4+8;
+  code.push_back(0xE59F0000u|(rd<<12)|(literalAddress-pcAddress));
+ };
+ auto movImm=[&](unsigned rd,uint32_t value){code.push_back(0xE3A00000u|(rd<<12)|(value&0xFFu));};
+ auto swi=[&](uint8_t number){code.push_back(0xEF000000u|(uint32_t(number)<<16));};
+ auto str=[&](unsigned rd,unsigned rn){code.push_back(0xE5800000u|(rn<<16)|(rd<<12));};
+ // Palette[1] = red (BGR555), BG0CNT = charbase 1, screen map entry = tile 0.
+ ldr(0,40);ldr(1,41);movImm(2,1);swi(0x0B);
+ ldr(0,42);ldr(1,43);movImm(2,1);swi(0x0B);
+ ldr(0,44);ldr(1,45);movImm(2,1);swi(0x0B);
+ // Copy eight words of a synthetic all-color-1 4bpp tile.
+ ldr(0,46);ldr(1,47);ldr(2,48);swi(0x0B);
+ // Enable Engine A graphics mode and BG0.
+ ldr(0,49);ldr(1,50);str(1,0);
+ // Enable VBlank IRQ source, ARM9 IE bit 0, and IME.
+ ldr(0,51);ldr(1,52);movImm(2,1);swi(0x0B);
+ ldr(0,53);movImm(1,1);str(1,0);
+ ldr(0,54);movImm(1,1);str(1,0);
+ // Wait for VBlank, then remain in a deterministic branch loop.
+ swi(0x05);
+ code.push_back(0xEAFFFFFEu);
+ for(std::size_t i=0;i<code.size();++i)put32(image,0x4000+i*4,code[i]);
+ const uint32_t literals[15]={
+  0x020000E0,0x05000002,0x020000E2,0x04000008,0x020000E4,
+  0x06000000,0x020000E8,0x06004000,(1u<<26)|8u,0x04000000,
+  (1u<<16)|(1u<<8),0x020000E6,0x04000004,0x04000210,0x04000208
+ };
+ for(unsigned i=0;i<15;++i)put32(image,0x4000+(40+i)*4,literals[i]);
+ put16(image,0x4000+0xE0,0x001F);
+ put16(image,0x4000+0xE2,0x0004);
+ put16(image,0x4000+0xE4,0x0000);
+ put16(image,0x4000+0xE6,0x0008);
+ for(unsigned i=0;i<8;++i)put32(image,0x4000+0xE8+i*4,0x11111111u);
+ put16(image,0x15E,crc16(image.data(),0x15E));
+ return image;
+}
+
 }

@@ -92,5 +92,7 @@ uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);re
 uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
 uint64_t Emulator::debugArm9Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm9Instructions_;}
 uint64_t Emulator::debugArm7Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm7Instructions_;}
+cpu::ProcessorMode Emulator::debugArm9Mode()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.cpsr.mode():cpu::ProcessorMode::System;}
+uint32_t Emulator::debugArm9If()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->irqController().readIf(interrupts::CpuId::Arm9):0;}
 uint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
 }

@@ -152,9 +152,11 @@ bool runP5DisplaySmoke(){
  if(map.irqController().readIf(interrupts::CpuId::Arm9)!=1||
     bios::BiosHle::pollInterruptWait(1,map.irqController(),interrupts::CpuId::Arm9).status!=bios::HleStatus::Handled)return false;
  Emulator emulator;if(!emulator.init())return false;
- const auto image=testdata::makeSyntheticHomebrewImage();
+ const auto image=testdata::makeSyntheticP5HomebrewImage();
  if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1||
-    emulator.debugArm9Instructions()==0||emulator.debugArm7Instructions()==0)return false;
+    emulator.debugArm9Instructions()==0||emulator.debugArm7Instructions()==0||
+    emulator.debugArm9Mode()!=cpu::ProcessorMode::Irq||(emulator.debugArm9If()&1u)==0)return false;
+ for(uint32_t pixel:emulator.framebuffer().pixels)if(pixel!=0xFFFF0000u)return false;
  return true;
 }
 

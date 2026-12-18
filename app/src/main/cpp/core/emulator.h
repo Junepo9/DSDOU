@@ -23,6 +23,8 @@ public:
  uint32_t debugArm9Pc()const;uint32_t debugArm7Pc()const;
  uint64_t debugArm9Instructions()const;uint64_t debugArm7Instructions()const;
  uint64_t debugCompletedFrames()const;
+ cpu::ProcessorMode debugArm9Mode()const;
+ uint32_t debugArm9If()const;
 private:
  mutable std::mutex mutex_;
  bool initialized_=false,running_=false;

@@ -3,4 +3,5 @@
 #include <vector>
 namespace dsdou::testdata {
 std::vector<uint8_t> makeSyntheticHomebrewImage();
+std::vector<uint8_t> makeSyntheticP5HomebrewImage();
 }
