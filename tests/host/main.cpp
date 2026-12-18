@@ -24,7 +24,7 @@ TEST_CASE("MMIO receives width offset and access kind"){
  MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x3000,mm));uint32_t v;REQUIRE(b.read32(0x3004,v,Dma));REQUIRE(v==0x55);REQUIRE(rw==4);REQUIRE(ro==4);REQUIRE(rk==Dma);REQUIRE(b.write8(0x3007,1,CpuArm7));REQUIRE(ww==1);REQUIRE(wo==7);REQUIRE(wk==CpuArm7);
 }
 TEST_CASE("invalid bus access calls callback with DMA identity"){
- using namespace memory;MemoryBus b;BusError err=BusError::None;AccessKind kind=CpuArm9;b.setInvalidAccessHandler([&](uint32_t,unsigned,AccessKind k,BusError e){kind=k;err=e;});uint32_t v;REQUIRE_FALSE(b.read32(0xdead,v,Dma));REQUIRE(err==BusError::Unmapped);REQUIRE(kind==Dma);
+ using namespace memory;MemoryBus b;BusError err=BusError::None;AccessKind kind=CpuArm9;b.setInvalidAccessHandler([&](uint32_t,unsigned,AccessKind k,BusError e){kind=k;err=e;});uint32_t v;REQUIRE_FALSE(b.read32(0xDEAD0,v,Dma));REQUIRE(err==BusError::Unmapped);REQUIRE(kind==Dma);
 }
 TEST_CASE("ARM interpreter MOV ADD STR LDR then branch"){
  using namespace memory;auto ram=std::make_shared<RamRegion>(256);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));
