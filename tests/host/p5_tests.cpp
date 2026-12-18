@@ -1,6 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include "display/display_timing.h"
-#include "gpu/software_renderer.h"\n#include "emulator.h"\n#include "bios/bios_hle.h"\n#include "cpu/arm9/arm9_state.h"\n#include "tests/fixtures/synthetic_homebrew.h"
+#include "gpu/software_renderer.h"
+#include "emulator.h"
+#include "bios/bios_hle.h"
+#include "cpu/arm9/arm9_state.h"
+#include "tests/fixtures/synthetic_homebrew.h"
 #include "memory/ds_memory_map.h"
 #include <array>
 #include <cstdint>

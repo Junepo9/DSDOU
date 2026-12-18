@@ -18,7 +18,8 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
  }
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{state.enterException(cpu::ExceptionKind::Irq);}))return 3;
- ++instructions;\n const auto step=cpu::interp::stepArm(state,bus,access);
+ ++instructions;
+ const auto step=cpu::interp::stepArm(state,bus,access);
  if(step.status==cpu::interp::StepStatus::Exception){
   const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
@@ -88,5 +89,7 @@ std::uint32_t Emulator::runFrame(){
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
 uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.currentPc():0;}
 uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
-uint64_t Emulator::debugArm9Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm9Instructions_;}\nuint64_t Emulator::debugArm7Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm7Instructions_;}\nuint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
+uint64_t Emulator::debugArm9Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm9Instructions_;}
+uint64_t Emulator::debugArm7Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm7Instructions_;}
+uint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
 }
