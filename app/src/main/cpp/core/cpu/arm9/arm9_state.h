@@ -31,6 +31,7 @@ public:
  CpuControlStatus readCp15(uint32_t selector,uint32_t& value)const;
  CpuControlStatus writeCp15(uint32_t selector,uint32_t value);
  ExceptionEntryStatus enterException(ExceptionKind kind);
+ ExceptionReturnStatus returnFromIrq();
  uint32_t currentPc()const{return r[15];}uint32_t readPc()const{return r[15]+(cpsr.t()?4u:8u);}
  void writePc(uint32_t a){r[15]=a&(cpsr.t()?~1u:~3u);}
  void setCpsr(uint32_t);uint32_t getCpsr()const{return cpsr.value;}void setMode(ProcessorMode);void setThumbMode(bool t){cpsr.setFlag(1u<<5,t);}
