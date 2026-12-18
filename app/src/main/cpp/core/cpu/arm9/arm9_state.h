@@ -4,7 +4,7 @@
 namespace dsdou::cpu {
 enum class ProcessorMode:uint8_t{User=0x10,Fiq=0x11,Irq=0x12,Supervisor=0x13,Abort=0x17,Undefined=0x1b,System=0x1f};
 enum class InstructionSet:uint8_t{Arm,Thumb};
-struct Arm9Features{static constexpr bool has_blx=true,has_clz=true,has_qadd=true,has_thumb2=false;};
+// ARM946E-S implements ARMv5TE; Thumb-2 is not part of ARMv5TE.\nstruct Arm9Features{static constexpr bool has_blx=true,has_clz=true,has_qadd=true,has_thumb2=false;};
 struct Cpsr{
  uint32_t value=0xD3;
  // CPSR[31:28]: N,Z,C,V condition flags (ARM ARM, Program Status Registers).
