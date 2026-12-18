@@ -117,6 +117,13 @@ TEST_CASE("P6 Engine A composes Mode 0 BG layers by priority and BG0 tie-break")
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels.front()==0xFF00FF00u); // BG1 priority 0 wins
+ REQUIRE(bus.write16(0x06000802,1,memory::CpuArm9)); // BG1 second map entry selects tile 1
+ writeSolid4bppTile(bus,0x06008020,3);
+ REQUIRE(bus.write16(0x05000006,0x7C00,memory::CpuArm9)); // blue
+ REQUIRE(bus.write16(0x04000014,8,memory::CpuArm9)); // BG1 horizontal scroll by one tile
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels.front()==0xFF0000FFu);
+ REQUIRE(bus.write16(0x04000014,0,memory::CpuArm9));
  REQUIRE(bus.write16(0x04000008,(1u<<2),memory::CpuArm9)); // BG0 now ties at priority 0
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels.front()==0xFFFF0000u); // BG0 wins equal-priority tie
@@ -319,6 +326,9 @@ TEST_CASE("P6 normal 4bpp OBJ composites above equal-priority BG and can be disa
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u); // OBJ wins priority tie
  REQUIRE(frame.pixels[8]==0xFF00FF00u); // BG remains visible outside OBJ
+ setObj(bus,0,0,(1u<<10)|1u); // OBJ priority 1 loses to BG priority 0
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
  setObj(bus,1u<<9,0,1); // non-affine OBJ disable
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF00FF00u);
@@ -331,6 +341,10 @@ TEST_CASE("P6 normal OBJ supports H/V flips and 8bpp palette indices") {
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[7u*256u+7]==0xFFFF0000u);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
+ REQUIRE(bus.write16(0x05000222,0x03E0,memory::CpuArm9)); // OBJ palette bank 1, color 1
+ setObj(bus,0,0,0x1001); // 4bpp OBJ palette bank 1
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF00FF00u);
  // 8bpp tile 2 is 64-byte aligned; palette index 3 is shared by the OBJ.
  REQUIRE(bus.write16(0x05000206,0x7C00,memory::CpuArm9));
