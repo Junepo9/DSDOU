@@ -290,3 +290,50 @@ TEST_CASE("P6 touchscreen X and Y are returned through the ARM7 SPI TSC protocol
  REQUIRE(bus.read16(0x04000136,ext,memory::CpuArm7));
  REQUIRE((ext&(1u<<7))==0);
 }
+
+namespace {
+void setupObjBackground(memory::MemoryBus& bus){
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // A -> Engine A BG
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9)); // B -> Engine A OBJ
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000008,1u<<2,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000002,0x03E0,memory::CpuArm9)); // BG green
+ REQUIRE(bus.write16(0x05000202,0x001F,memory::CpuArm9)); // OBJ red
+ REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+ writeSolid4bppTile(bus,0x06004000,1);
+}
+void setObj(memory::MemoryBus& bus,uint16_t a0,uint16_t a1,uint16_t a2){
+ REQUIRE(bus.write16(0x07000000,a0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000002,a1,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,a2,memory::CpuArm9));
+}
+}
+
+TEST_CASE("P6 normal 4bpp OBJ composites above equal-priority BG and can be disabled") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();setupObjBackground(bus);
+ writeSolid4bppTile(bus,0x06400020,1);
+ setObj(bus,0,0,1); // 8x8, tile 1, priority 0
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u); // OBJ wins priority tie
+ REQUIRE(frame.pixels[8]==0xFF00FF00u); // BG remains visible outside OBJ
+ setObj(bus,1u<<9,0,1); // non-affine OBJ disable
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
+}
+
+TEST_CASE("P6 normal OBJ supports H/V flips and 8bpp palette indices") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();setupObjBackground(bus);
+ REQUIRE(bus.write32(0x06400020,0x00000001,memory::CpuArm9)); // only source pixel (0,0) is color 1
+ setObj(bus,0,(1u<<12)|(1u<<13),1); // horizontal + vertical flip
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[7u*256u+7]==0xFFFF0000u);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
+ // 8bpp tile 2 is 64-byte aligned; palette index 3 is shared by the OBJ.
+ REQUIRE(bus.write16(0x05000206,0x7C00,memory::CpuArm9));
+ for(unsigned i=0;i<16;++i)REQUIRE(bus.write32(0x06400040+i*4,0x03030303u,memory::CpuArm9));
+ setObj(bus,1u<<13,0,2);
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF0000FFu);
+}
