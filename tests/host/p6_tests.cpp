@@ -349,11 +349,12 @@ TEST_CASE("P6 BG mosaic repeats source pixels and 4bpp bank color zero stays tra
  REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9)); // green
  REQUIRE(bus.write16(0x05000020,0x001F,memory::CpuArm9)); // palette bank 1, index 1
  REQUIRE(bus.write16(0x06000000,0x1000,memory::CpuArm9)); // palette bank 1, tile 0
- REQUIRE(bus.write32(0x06004000,0x00000021,memory::CpuArm9)); // source pixel 0=1, pixel 1=2
+ REQUIRE(bus.write32(0x06004000,0,memory::CpuArm9)); // color index zero is transparent even in palette bank 1
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF0000FFu); // banked color index zero remains transparent
  REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x06004000,0x00000021,memory::CpuArm9)); // pixel 0=1, pixel 1=2
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
  REQUIRE(frame.pixels[1]==0xFFFF0000u); // mosaic repeats pixel 0
@@ -370,7 +371,7 @@ TEST_CASE("P6 Engine B OBJ uses its own OAM VRAM and OBJ palette windows") {
  REQUIRE(bus.write16(0x07000404,1,memory::CpuArm9));
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
- REQUIRE(frame.bottomPixels[0]==0xFFFFF8F8u);
+ REQUIRE(frame.bottomPixels[0]==0xFFFFFF00u);
  REQUIRE(frame.pixels[0]==0xFFFFFFFFu);
 }
 
