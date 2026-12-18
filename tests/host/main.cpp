@@ -177,7 +177,7 @@ TEST_CASE("P2 synthetic homebrew image executes ten ARM instructions and loops")
  REQUIRE(result.arm9Registers[2]==12);REQUIRE(result.arm9Registers[3]==0x02000100);
  REQUIRE(result.arm9Registers[4]==12);REQUIRE(result.arm9Registers[5]==0x42);
  REQUIRE(result.storedValue==12);REQUIRE(result.finalPc==0x02000024);
- REQUIRE(result.arm7Entry==0x03800000);
+ REQUIRE(result.arm7Entry==0x03800000);REQUIRE(result.thumbSmokePassed);REQUIRE(result.thumbInstructionsExecuted==9);REQUIRE(result.thumbFinalPc==0x1010);REQUIRE(result.thumbStoredValue==10);
 }
 TEST_CASE("JNI smoke-test core uses the homebrew boot smoke path"){
  REQUIRE(nativeSmokeTestCore());
