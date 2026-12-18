@@ -172,7 +172,7 @@ TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x02000000);
     dma.writeDestination(0, 0x02000010);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | 2u);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | 2u);
     uint32_t a = 0, b = 0;
     REQUIRE(bus.read32(0x02000010, a, memory::CpuArm9));
     REQUIRE(bus.read32(0x02000014, b, memory::CpuArm9));
@@ -193,7 +193,7 @@ TEST_CASE("P4 DMA rejects unmapped source or destination without raising complet
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x03000000);
     dma.writeDestination(0, 0x02000000);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | 1u);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | 1u);
     REQUIRE(completed == 0);
     REQUIRE(dma.failedTransfers() == 1);
 }
