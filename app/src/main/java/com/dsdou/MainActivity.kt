@@ -10,7 +10,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import java.io.File
+import java.io.File\nimport java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
  private lateinit var emulator: EmulatorController
@@ -64,5 +64,5 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
  override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){emulator.nativeSetSurface(holder.surface)}
  override fun surfaceDestroyed(holder:SurfaceHolder){emulator.nativeSetSurface(null)}
  override fun onPause(){running=false;Choreographer.getInstance().removeFrameCallback(frameCallback);super.onPause()}
- override fun onDestroy(){running=false;Choreographer.getInstance().removeFrameCallback(frameCallback);emulator.nativeStop();emulator.nativeShutdown();super.onDestroy()}
+ override fun onDestroy(){running=false;Choreographer.getInstance().removeFrameCallback(frameCallback);emulator.nativeStop();worker.shutdown();emulator.nativeShutdown();super.onDestroy()}
 }

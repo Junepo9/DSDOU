@@ -42,13 +42,13 @@ DsMemoryMap::DsMemoryMap(){
   registry.registerRegister(base,MmioWidth32,mask,true,false,
    [dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=*dc;return true;},
    [dc](unsigned,uint32_t,AccessKind,uint32_t v){*dc=v;return true;});
-  registry.registerRegister(base+4,MmioWidth16,mask,true,false,
+  if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
    [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
     const auto&timing=displayTiming_;
-    v=uint16_t((*ds&0xFF38u)|(timing.inVBlank()?1u:0u)|((timing.dot()>=256)?2u:0u)|
-      ((timing.scanline()==((*ds>>8)&0xFFu))?4u:0u));return true;},
-   [ds](unsigned,uint32_t,AccessKind,uint32_t v){*ds=uint16_t(v&0xFF38u);return true;});
-  registry.registerRegister(base+6,MmioWidth16,mask,true,false,
+    v=uint16_t((*ds&0xFFB8u)|(timing.inVBlank()?1u:0u)|((timing.dot()>=256)?2u:0u)|
+      ((timing.scanline()==(((*ds>>8)&0xFFu)|((*ds&0x80u)?0x100u:0u)))?4u:0u));return true;},
+   [ds](unsigned,uint32_t,AccessKind,uint32_t v){*ds=uint16_t(v&0xFFB8u);return true;});
+  if(!engineB) registry.registerRegister(base+6,MmioWidth16,mask,true,false,
    [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
   for(unsigned i=0;i<4;++i){
    registry.registerRegister(base+8+i*2,MmioWidth16,mask,true,false,

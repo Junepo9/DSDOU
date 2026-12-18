@@ -168,3 +168,32 @@ TEST_CASE("P5 repeated emulator instances produce deterministic frame and CPU st
     REQUIRE(a.debugArm7Instructions()==b.debugArm7Instructions());
     REQUIRE(a.framebuffer().pixels==b.framebuffer().pixels);
 }
+
+TEST_CASE("P5 Engine B control registers are mapped separately from Engine A") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8),memory::CpuArm9));
+    REQUIRE(bus.write16(0x04001008,1u<<2,memory::CpuArm9));
+    uint32_t dispcnt=0;uint16_t bgcnt=0;
+    REQUIRE(bus.read32(0x04001000,dispcnt,memory::CpuArm9));
+    REQUIRE(bus.read16(0x04001008,bgcnt,memory::CpuArm9));
+    REQUIRE(dispcnt==((1u<<16)|(1u<<8)));
+    REQUIRE(bgcnt==(1u<<2));
+    REQUIRE(bus.write32(0x04000000,0,memory::CpuArm9));
+    REQUIRE(bus.read32(0x04000000,dispcnt,memory::CpuArm9));
+    REQUIRE(dispcnt==0);
+}
+
+TEST_CASE("P5 palette and VRAM ignore byte writes but accept halfword and word writes") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE_FALSE(bus.write8(0x05000002,0x1F,memory::CpuArm9));
+    REQUIRE_FALSE(bus.write8(0x06000000,0x11,memory::CpuArm9));
+    REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+    REQUIRE(bus.write32(0x06000000,0x11111111,memory::CpuArm9));
+    uint16_t palette=0;uint32_t tile=0;
+    REQUIRE(bus.read16(0x05000002,palette,memory::CpuArm9));
+    REQUIRE(bus.read32(0x06000000,tile,memory::CpuArm9));
+    REQUIRE(palette==0x001F);
+    REQUIRE(tile==0x11111111);
+}
