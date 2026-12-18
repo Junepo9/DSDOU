@@ -29,6 +29,8 @@ DsMemoryMap::DsMemoryMap(){
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_==0?0:wramCnt_==3?3:wramCnt_;return true;},
  [](unsigned,uint32_t,AccessKind,uint32_t){return true;});
  arm9Io_=std::make_shared<MmioRegion>(arm9Mmio_);arm7Io_=std::make_shared<MmioRegion>(arm7Mmio_);
+ auto unmodeled=[](uint32_t o,unsigned w,AccessKind k,bool wr){std::fprintf(stderr,"DSDOU unmodeled MMIO %s: offset=0x%03X width=%u kind=%u\n",wr?"write":"read",o,w,unsigned(k));};
+ arm9Mmio_.setUnmodeledAccessHandler(unmodeled);arm7Mmio_.setUnmodeledAccessHandler(unmodeled);
  ready_=mapCommon(arm9_,true)&&mapCommon(arm7_,false);
  auto invalid=[](uint32_t a,unsigned w,AccessKind k,BusError e){std::fprintf(stderr,"DSDOU invalid bus access: addr=0x%08X width=%u kind=%u error=%u\n",a,w,unsigned(k),unsigned(e));};
  arm9_.setInvalidAccessHandler(invalid);arm7_.setInvalidAccessHandler(invalid);
