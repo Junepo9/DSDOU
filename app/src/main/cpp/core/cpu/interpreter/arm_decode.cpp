@@ -1,6 +1,7 @@
 #include "arm_decode.h"
 namespace dsdou::cpu::interp {
 ArmDecoded decodeArm(uint32_t x) {
+    if ((x & 0x0F000000u) == 0x0F000000u) return {ArmKind::SoftwareInterrupt, x};
     if (x == 0xE1A00000u) return {ArmKind::Nop, x};
     // BX register (ARMv4T).
     if ((x & 0x0FFFFFF0u) == 0x012FFF10u) return {ArmKind::Bx, x};
