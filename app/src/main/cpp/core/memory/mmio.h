@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 namespace dsdou::memory {
+constexpr uint8_t MmioArm9=1;constexpr uint8_t MmioArm7=2;
 enum MmioWidth:uint8_t{MmioWidth8=1,MmioWidth16=2,MmioWidth32=4};
 struct MmioRegister{
  uint32_t offset;uint8_t widths;uint8_t cpuMask;bool cpuAccess;bool dmaAccess;
