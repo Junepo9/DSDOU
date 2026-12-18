@@ -25,7 +25,7 @@ These are architectural address windows. Backing stores are zero-initialized pla
 | 0x06600000–0x067FFFFF | Engine B OBJ VRAM | 128 KiB zeroed placeholder mirrored in 2 MiB |
 | 0x06800000–0x06FFFFFF | LCDC VRAM | 656 KiB zeroed placeholder mirrored in 8 MiB |
 | 0x07000000–0x07001FFF | OAM boundary | 2 KiB zeroed placeholder mirrored in 8 KiB |
-| 0x08000000–0x09FFFFFF | Cartridge ROM boundary | 16 MiB zeroed read-only backing mirrored in 32 MiB; no protocol |
+| 0x08000000–0x09FFFFFF | GBA Slot ROM boundary | 16 MiB zeroed read-only backing mirrored in 32 MiB; no protocol |
 | 0x0A000000–0x0A00FFFF | GBA Slot RAM boundary | 64 KiB zeroed read/write placeholder |
 
 ### ARM7 (ARM7TDMI)
@@ -38,7 +38,7 @@ These are architectural address windows. Backing stores are zero-initialized pla
 | 0x04000000–0x04000FFF | ARM7 I/O | Separate 4 KiB MMIO registry |
 | 0x06000000–0x06FFFFFF | VRAM-as-WRAM boundary | 256 KiB zeroed placeholder mirrored in 16 MiB |
 | 0x08000000–0x09FFFFFF | Cartridge ROM boundary | Same GBA Slot read-only placeholder backing |
-| 0x0A000000–0x0A00FFFF | Cartridge SRAM boundary | 64 KiB GBA Slot RAM placeholder |
+| 0x0A000000–0x0A00FFFF | GBA Slot RAM boundary | 64 KiB GBA Slot RAM placeholder |
 
 These cartridge address windows are the GBA Slot ROM/RAM region, not a Nintendo DS card-ROM command/data interface. The actual DS cartridge protocol is deferred. The ARM7 BIOS region at 0x00000000 is deliberately unmapped: P3 includes no BIOS or firmware. Wireless windows and other unlisted hardware remain unmapped and report invalid access. The 4 KiB MMIO boundary is a framework scope, not a claim that all DS I/O is modeled.
 
