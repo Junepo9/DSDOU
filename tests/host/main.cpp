@@ -41,3 +41,36 @@ TEST_CASE("unsupported instruction preserves raw opcode"){
 TEST_CASE("Thumb decoder explicitly reports deferred"){
  auto d=cpu::interp::decodeThumb(0x2001);REQUIRE_FALSE(d.implemented);REQUIRE(d.raw==0x2001);
 }
+
+TEST_CASE("ARM data processing covers MVN logical masks and shifted operands"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(64);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));
+ const uint32_t code[]={0xE3A000F0,0xE3E01000,0xE0002001,0xE0213000,0xE1814000,0xE1C15000,0xE1110000,0xE0806080};
+ for(unsigned i=0;i<8;++i)REQUIRE(b.write32(0x1000+i*4,code[i],CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x1000;
+ for(int i=0;i<8;++i)REQUIRE(cpu::interp::stepArm(c,b).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0xF0);REQUIRE(c.r[1]==0xFFFFFFFF);REQUIRE(c.r[2]==0xF0);REQUIRE(c.r[3]==0xFFFFFF0F);REQUIRE(c.r[4]==0xFFFFFFFF);REQUIRE(c.r[5]==0xFFFFFF0F);REQUIRE(c.r[6]==0x1E0);
+}
+TEST_CASE("ARM byte transfers support negative immediate offsets"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(128);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));
+ const uint32_t code[]={0xE3A000AA,0xE5410001,0xE5512001};
+ for(unsigned i=0;i<3;++i)REQUIRE(b.write32(0x1000+i*4,code[i],CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x1000;c.r[1]=0x1040;
+ for(int i=0;i<3;++i)REQUIRE(cpu::interp::stepArm(c,b).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[2]==0xAA);
+}
+TEST_CASE("BX switches ARM to Thumb and aligns the target PC"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(32);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));REQUIRE(b.write32(0x1000,0xE12FFF10,CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x1000;c.r[0]=0x2001;auto r=cpu::interp::stepArm(c,b);
+ REQUIRE(r.status==cpu::interp::StepStatus::Branch);REQUIRE(c.cpsr.t());REQUIRE(c.currentPc()==0x2000);
+}
+TEST_CASE("ARM branch with link stores return address"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(32);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));REQUIRE(b.write32(0x1000,0xEB000001,CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x1000;auto r=cpu::interp::stepArm(c,b);
+ REQUIRE(r.status==cpu::interp::StepStatus::Branch);REQUIRE(c.r[14]==0x1004);REQUIRE(c.currentPc()==0x100C);
+}
+TEST_CASE("Instruction fetch requires executable mapping permission"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(16);ram->permissions=Read|Write;MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x4000,ram));BusError error=BusError::None;b.setInvalidAccessHandler([&](uint32_t,unsigned,AccessKind,BusError e){error=e;});uint32_t opcode=0;REQUIRE_FALSE(b.fetch32(0x4000,opcode,CpuArm9));REQUIRE(error==BusError::Permission);
+}
+TEST_CASE("ARM7 mode banking and SPSR storage remain distinct"){
+ cpu::Arm7State s;s.r[13]=0x1111;s.banked.spsr_irq=0xA5A5;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2222;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1111);REQUIRE(s.banked.spsr_irq==0xA5A5);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2222);
+}
