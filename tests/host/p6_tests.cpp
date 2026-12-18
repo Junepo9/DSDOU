@@ -420,3 +420,20 @@ TEST_CASE("P6 synthetic ARM homebrew configures both engines, waits for VBlank, 
  REQUIRE(topHash==15735726055021216643ull);
  REQUIRE(bottomHash==12123984889228346243ull);
 }
+
+TEST_CASE("P6 touch-only updates do not retrigger a held keypad IRQ") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write16(0x04000132,0x8001,memory::CpuArm9)); // IRQ on A
+ map.setInput(1u,0,false,0,0);
+ uint32_t flags=0;
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))!=0);
+ REQUIRE(bus.write32(0x04000214,1u<<12,memory::CpuArm9));
+ map.setInput(1u,1u,true,0x345,0xABC); // same key state, only touch/X changed
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))==0);
+ map.setInput(0,1u,true,0x346,0xABD);
+ map.setInput(1u,1u,true,0x346,0xABD);
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))!=0);
+}
