@@ -464,6 +464,15 @@ TEST_CASE("P6 VRAM banks E through I route to Engine A and Engine B windows") {
  REQUIRE(bus.read16(0x06000000,value,memory::CpuArm9));REQUIRE(value==0x1111);
  REQUIRE(bus.read16(0x06010000,value,memory::CpuArm9));REQUIRE(value==0x2222);
  REQUIRE(bus.read16(0x06014000,value,memory::CpuArm9));REQUIRE(value==0x3333);
+ REQUIRE(bus.write8(0x04000244,0x82,memory::CpuArm9)); // E -> Engine A OBJ
+ REQUIRE(bus.write8(0x04000245,0x92,memory::CpuArm9)); // F -> Engine A OBJ offset 0x10000
+ REQUIRE(bus.write8(0x04000246,0x9A,memory::CpuArm9)); // G -> Engine A OBJ offset 0x14000
+ REQUIRE(bus.write16(0x06400000,0xE001,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06410000,0xF002,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06414000,0x7003,memory::CpuArm9));
+ REQUIRE(bus.read16(0x06400000,value,memory::CpuArm9));REQUIRE(value==0xE001);
+ REQUIRE(bus.read16(0x06410000,value,memory::CpuArm9));REQUIRE(value==0xF002);
+ REQUIRE(bus.read16(0x06414000,value,memory::CpuArm9));REQUIRE(value==0x7003);
  REQUIRE(bus.write8(0x04000248,0x81,memory::CpuArm9)); // H -> Engine B BG offset 0
  REQUIRE(bus.write8(0x04000249,0x81,memory::CpuArm9)); // I -> Engine B BG offset 0x8000
  REQUIRE(bus.write16(0x06200000,0x4444,memory::CpuArm9));
