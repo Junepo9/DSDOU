@@ -166,13 +166,17 @@ TEST_CASE("memory bus reports alignment and bounds failures through invalid hand
     uint32_t word = 0;
     REQUIRE_FALSE(bus.read32(0x1010, word, memory::CpuArm9));
     REQUIRE(lastError == memory::BusError::Unmapped);
-    REQUIRE(invalidCount == 2);\n    REQUIRE_FALSE(bus.read16(0x100F, half, memory::CpuArm9));\n    REQUIRE(lastError == memory::BusError::OutOfBounds);\n    REQUIRE(invalidCount == 3);
+    REQUIRE(invalidCount == 2);
+    REQUIRE_FALSE(bus.read16(0x100F, half, memory::CpuArm9));
+    REQUIRE(lastError == memory::BusError::OutOfBounds);
+    REQUIRE(invalidCount == 3);
 }
 
 TEST_CASE("Thumb decoder recognizes common 16-bit instruction classes") {
     REQUIRE(cpu::interp::decodeThumb(0x2007).implemented);
     REQUIRE(cpu::interp::decodeThumb(0x2807).implemented);
-    REQUIRE(cpu::interp::decodeThumb(0x1882).implemented);\n    REQUIRE_FALSE(cpu::interp::decodeThumb(0x4148).implemented); // ADC is outside the P3 subset
+    REQUIRE(cpu::interp::decodeThumb(0x1882).implemented);
+    REQUIRE_FALSE(cpu::interp::decodeThumb(0x4148).implemented); // ADC is outside the P3 subset
     REQUIRE(cpu::interp::decodeThumb(0x6000).implemented);
     REQUIRE(cpu::interp::decodeThumb(0xD001).implemented);
     REQUIRE_FALSE(cpu::interp::decodeThumb(0xB400).implemented);
