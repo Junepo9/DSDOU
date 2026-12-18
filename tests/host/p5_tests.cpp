@@ -217,3 +217,20 @@ TEST_CASE("P5 ARM7 DISPSTAT/VCOUNT mirror display timing and route VBlank IRQ") 
         [&]{state.enterException(cpu::ExceptionKind::Irq);}));
     REQUIRE(state.currentPc()==0x18);
 }
+
+TEST_CASE("P5 synthetic ARM homebrew configures BG0, waits for VBlank, and renders red") {
+    Emulator emulator;
+    REQUIRE(emulator.init());
+    const auto image=testdata::makeSyntheticP5HomebrewImage();
+    REQUIRE(emulator.startImage(image.data(),image.size()));
+    REQUIRE(emulator.runFrame()==1);
+    REQUIRE(emulator.debugCompletedFrames()==1);
+    REQUIRE(emulator.debugArm9Mode()==cpu::ProcessorMode::Irq);
+    REQUIRE((emulator.debugArm9If()&1u)!=0);
+    REQUIRE(emulator.debugArm9Instructions()>0);
+    REQUIRE(emulator.debugArm7Instructions()>0);
+    REQUIRE(emulator.framebuffer().pixels.size()==256u*192u);
+    REQUIRE(emulator.framebuffer().pixels.front()==0xFFFF0000u);
+    REQUIRE(emulator.framebuffer().pixels.back()==0xFFFF0000u);
+    for(uint32_t pixel:emulator.framebuffer().pixels)REQUIRE(pixel==0xFFFF0000u);
+}

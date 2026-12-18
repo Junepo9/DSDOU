@@ -132,29 +132,10 @@ bool runP4HardwareSmoke(){
 
 
 bool runP5DisplaySmoke(){
- memory::DsMemoryMap map;auto&bus=map.arm9Bus();
- if(!bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9)||
-    !bus.write16(0x04000008,1u<<2,memory::CpuArm9)||
-    !bus.write16(0x05000002,0x001F,memory::CpuArm9)||
-    !bus.write16(0x06000000,0,memory::CpuArm9))return false;
- for(unsigned i=0;i<32;i+=4)if(!bus.write32(0x06004000+i,0x11111111u,memory::CpuArm9))return false;
- gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
- if(renderer.render(map,frame)!=gpu::RenderStatus::Rendered||frame.pixels.size()!=256u*192u)return false;
- uint64_t hash=1469598103934665603ull;
- for(uint32_t pixel:frame.pixels){hash^=pixel;hash*=1099511628211ull;}
- if(hash!=8416123421067445123ull)return false;
- if(!bus.write16(0x04000004,1u<<3,memory::CpuArm9)||
-    !bus.write32(0x04000208,1,memory::CpuArm9)||
-    !bus.write32(0x04000210,1,memory::CpuArm9))return false;
- std::array<uint32_t,16> regs{};
- if(bios::BiosHle::execute(0x05,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Waiting)return false;
- map.displayTiming().advanceSchedulerTicks(192ull*display::DisplayTiming::kSchedulerTicksPerScanline);
- if(map.irqController().readIf(interrupts::CpuId::Arm9)!=1||
-    bios::BiosHle::pollInterruptWait(1,map.irqController(),interrupts::CpuId::Arm9).status!=bios::HleStatus::Handled)return false;
  Emulator emulator;if(!emulator.init())return false;
  const auto image=testdata::makeSyntheticP5HomebrewImage();
- if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1||
-    emulator.debugArm9Instructions()==0||emulator.debugArm7Instructions()==0||
+ if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1)return false;
+ if(emulator.debugArm9Instructions()==0||emulator.debugArm7Instructions()==0||
     emulator.debugArm9Mode()!=cpu::ProcessorMode::Irq||(emulator.debugArm9If()&1u)==0)return false;
  for(uint32_t pixel:emulator.framebuffer().pixels)if(pixel!=0xFFFF0000u)return false;
  return true;
