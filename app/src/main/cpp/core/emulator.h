@@ -29,6 +29,6 @@ private:
  std::unique_ptr<scheduler::DeterministicScheduler> scheduler_;
  gpu::SoftwareRenderer renderer_;
  gpu::Framebuffer framebuffer_;
- uint32_t frameCount_=0;
+ uint32_t frameCount_=0;\n bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;\n uint32_t waitMaskArm9_=0,waitMaskArm7_=0;
 };
 }

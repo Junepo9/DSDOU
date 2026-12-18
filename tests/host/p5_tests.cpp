@@ -73,7 +73,7 @@ TEST_CASE("P5 renderer scroll registers change the tile sample deterministically
     REQUIRE(bus.write16(0x05000004, 0x03E0, memory::CpuArm9));
     REQUIRE(bus.write16(0x06000000, 0, memory::CpuArm9));
     for (unsigned y = 0; y < 8; ++y) {
-        REQUIRE(bus.write32(0x06004000 + y * 32, 0x11111121u, memory::CpuArm9));
+        REQUIRE(bus.write32(0x06004000 + y * 4, 0x11111121u, memory::CpuArm9));
         REQUIRE(bus.write8(0x06004001 + y * 4, 0x11, memory::CpuArm9));
         REQUIRE(bus.write8(0x06004002 + y * 4, 0x11, memory::CpuArm9));
         REQUIRE(bus.write8(0x06004003 + y * 4, 0x11, memory::CpuArm9));

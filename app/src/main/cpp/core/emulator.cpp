@@ -17,14 +17,14 @@ uint32_t executeCpu(Cpu&cpu,memory::MemoryBus&bus,memory::AccessKind access,
   const bool ready=waitMask?(irq.readIf(id)&waitMask)!=0:irq.pendingEnabled(id)!=0;
   if(!ready)return 1;
   waiting=false;waitMask=0;
-  if(cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+  if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
  }
- if(irq.dispatchIfUnmasked(id,cpu.cpsr.i(),[&]{cpu.enterException(cpu::ExceptionKind::Irq);}))return 3;
- const auto step=cpu::interp::stepArm(cpu,bus,access);
+ if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{state.enterException(cpu::ExceptionKind::Irq);}))return 3;
+ const auto step=cpu::interp::stepArm(state,bus,access);
  if(step.status==cpu::interp::StepStatus::Exception){
-  const uint8_t swi=cpu.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
+  const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
-  const auto hle=bios::BiosHle::execute(swi,cpu.r,bus,access,irq);
+  const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
    waiting=true;waitMask=swi==0x04?cpu.r[1]:swi==0x05?1u:0u;
    return std::max(1u,step.cycles);
@@ -41,7 +41,7 @@ uint32_t executeCpu(Cpu&cpu,memory::MemoryBus&bus,memory::AccessKind access,
 }
 Emulator::~Emulator(){shutdown();}
 bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;return true;}
-void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
+void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
 bool Emulator::start(const std::string&path){
  if(path.empty())return false;
  std::ifstream input(path,std::ios::binary|std::ios::ate);if(!input)return false;
@@ -64,7 +64,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
  });
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
- framebuffer_=gpu::Framebuffer{};frameCount_=0;running_=true;
+ framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;running_=true;
  return true;
 }
 void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;}
@@ -79,8 +79,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,wait9,mask9,halt9);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,wait7,mask7,halt7);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_);}
   );
  }
  if(map.displayTiming().completedFrames()<target)return 0;
