@@ -1,18 +1,18 @@
 #include "display_timing.h"
 #include <algorithm>
-#include <limits>
 namespace dsdou::display {
 void DisplayTiming::advanceSchedulerTicks(uint64_t ticks){
+ constexpr uint64_t vblankStart=uint64_t(kVBlankFirstScanline)*kSchedulerTicksPerScanline;
  while(ticks){
-  const uint64_t remaining=kSchedulerTicksPerFrame-ticksIntoFrame_;
-  const uint64_t step=std::min(ticks,remaining);
-  const uint64_t old=ticksIntoFrame_;
-  ticksIntoFrame_+=step;ticks-=step;
-  if(ticksIntoFrame_==kSchedulerTicksPerFrame){ticksIntoFrame_=0;++completedFrames_;}
-  const uint32_t oldLine=uint32_t(old/kSchedulerTicksPerScanline);
-  const uint32_t newLine=uint32_t(ticksIntoFrame_/kSchedulerTicksPerScanline);
-  if(newLine==kVBlankFirstScanline && oldLine!=newLine && onVBlank_)onVBlank_();
-  if(old==0 && step==0)break;
+  if(ticksIntoFrame_<vblankStart){
+   const uint64_t step=std::min(ticks,vblankStart-ticksIntoFrame_);
+   ticksIntoFrame_+=step;ticks-=step;
+   if(ticksIntoFrame_==vblankStart&&onVBlank_)onVBlank_();
+  }else{
+   const uint64_t step=std::min(ticks,kSchedulerTicksPerFrame-ticksIntoFrame_);
+   ticksIntoFrame_+=step;ticks-=step;
+   if(ticksIntoFrame_==kSchedulerTicksPerFrame){ticksIntoFrame_=0;++completedFrames_;}
+  }
  }
 }
 }

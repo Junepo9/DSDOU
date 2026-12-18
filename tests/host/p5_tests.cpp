@@ -43,7 +43,7 @@ TEST_CASE("P5 Mode 0 text BG renders a synthetic 4bpp tile and palette") {
 
     gpu::SoftwareRenderer renderer;
     gpu::Framebuffer frame;
-    REQUIRE(renderer.render(map, frame));
+    REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
     REQUIRE(frame.width == 256);
     REQUIRE(frame.height == 192);
     REQUIRE(frame.pixels.size() == 256u * 192u);
@@ -57,7 +57,7 @@ TEST_CASE("P5 force blank produces white output regardless of BG memory") {
     REQUIRE(map.arm9Bus().write32(0x04000000, 1u << 7, memory::CpuArm9));
     gpu::SoftwareRenderer renderer;
     gpu::Framebuffer frame;
-    REQUIRE(renderer.render(map, frame));
+    REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
     REQUIRE(frame.pixels.size() == 256u * 192u);
     REQUIRE(frame.pixels.front() == 0xFFFFFFFFu);
     REQUIRE(frame.pixels.back() == 0xFFFFFFFFu);
@@ -80,7 +80,7 @@ TEST_CASE("P5 renderer scroll registers change the tile sample deterministically
     }
     gpu::SoftwareRenderer renderer;
     gpu::Framebuffer frame;
-    REQUIRE(renderer.render(map, frame));
+    REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
     REQUIRE(frame.pixels[0] == 0xFF00FF00u);
     REQUIRE(frame.pixels[1] == 0xFFFF0000u);
 }
