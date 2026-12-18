@@ -11,7 +11,8 @@ public:
  explicit MemoryBus(AlignmentPolicy p=AlignmentPolicy::Strict):alignment(p){}
  bool map(uint32_t base,std::shared_ptr<Region> region);
  void setInvalidAccessHandler(InvalidAccess h){invalid=std::move(h);}
- bool fetch32(uint32_t,uint32_t&,AccessKind);\n bool read8(uint32_t,uint8_t&,AccessKind);bool read16(uint32_t,uint16_t&,AccessKind);bool read32(uint32_t,uint32_t&,AccessKind);
+ bool fetch32(uint32_t,uint32_t&,AccessKind);
+ bool read8(uint32_t,uint8_t&,AccessKind);bool read16(uint32_t,uint16_t&,AccessKind);bool read32(uint32_t,uint32_t&,AccessKind);
  bool readS8(uint32_t,int8_t&,AccessKind);bool readS16(uint32_t,int16_t&,AccessKind);bool readS32(uint32_t,int32_t&,AccessKind);
  bool write8(uint32_t,uint8_t,AccessKind);bool write16(uint32_t,uint16_t,AccessKind);bool write32(uint32_t,uint32_t,AccessKind);
 private:
