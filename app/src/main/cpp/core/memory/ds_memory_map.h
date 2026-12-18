@@ -24,7 +24,8 @@ public:
  uint8_t wramCnt()const{return wramCnt_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
- std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,vram_,cartRom_,cartSram_;
+ std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,cartRom_,cartSram_;
+ std::shared_ptr<RamRegion> palette_,vramBgA_,vramBgB_,vramObjA_,vramObjB_,vramLcdc_,oam_,arm7Vram_;
  std::array<std::shared_ptr<RamRegion>,2>wram_;
  MmioRegistry arm9Mmio_{0x1000},arm7Mmio_{0x1000};
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
