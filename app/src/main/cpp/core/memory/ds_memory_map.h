@@ -1,0 +1,35 @@
+#pragma once
+#include "memory_bus.h"
+#include "mmio.h"
+#include <array>
+namespace dsdou::memory {
+class WindowRegion final:public Region{
+public:
+ using Translate=std::function<bool(uint32_t,unsigned,AccessKind,bool,uint32_t&)>;
+ WindowRegion(uint32_t size,Translate);
+ bool read(uint32_t,unsigned,AccessKind,uint32_t&)override;
+ bool write(uint32_t,unsigned,AccessKind,uint32_t)override;
+private:Translate translate_;
+};
+class DsMemoryMap{
+public:
+ DsMemoryMap();
+ bool ready()const{return ready_;}
+ MemoryBus& arm9Bus(){return arm9_;}MemoryBus& arm7Bus(){return arm7_;}
+ std::shared_ptr<RamRegion> mainRam()const{return mainRam_;}
+ std::shared_ptr<RamRegion> itcm()const{return itcm_;}
+ std::shared_ptr<RamRegion> dtcm()const{return dtcm_;}
+ std::shared_ptr<RamRegion> arm7Wram()const{return arm7Wram_;}
+ std::shared_ptr<RamRegion> wramBank(unsigned i)const{return i<2?wram_[i]:nullptr;}
+ uint8_t wramCnt()const{return wramCnt_;}
+private:
+ MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
+ std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,vram_,cartRom_,cartSram_;
+ std::array<std::shared_ptr<RamRegion>,2>wram_;
+ MmioRegistry arm9Mmio_{0x1000},arm7Mmio_{0x1000};
+ std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
+ uint8_t wramCnt_=0;bool ready_=false;
+ void configureWram(uint8_t);
+ bool mapCommon(MemoryBus&,bool);
+};
+}
