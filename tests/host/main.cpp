@@ -190,3 +190,17 @@ TEST_CASE("CP15 and exception entry are explicit unsupported boundaries"){
  REQUIRE(arm7.writeCp15(0,1)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::NotImplemented);
 }
+
+#include "smoke_test.h"
+TEST_CASE("P2 synthetic homebrew image executes ten ARM instructions and loops"){
+ const auto result=runHomebrewBootSmokeTest();
+ REQUIRE(result.success);REQUIRE(result.instructionsExecuted==10);
+ REQUIRE(result.arm9Registers[0]==7);REQUIRE(result.arm9Registers[1]==5);
+ REQUIRE(result.arm9Registers[2]==12);REQUIRE(result.arm9Registers[3]==0x02000100);
+ REQUIRE(result.arm9Registers[4]==12);REQUIRE(result.arm9Registers[5]==0x42);
+ REQUIRE(result.storedValue==12);REQUIRE(result.finalPc==0x02000024);
+ REQUIRE(result.arm7Entry==0x03800000);
+}
+TEST_CASE("JNI smoke-test core uses the homebrew boot smoke path"){
+ REQUIRE(nativeSmokeTestCore());
+}
