@@ -1,27 +1,13 @@
 #include "arm9_state.h"
-namespace dsdou::cpu {
-void Arm9State::saveBank(ProcessorMode m){
- auto save=[&](auto& b){b[0]=r[13];b[1]=r[14];};
- switch(m){
- case ProcessorMode::User: case ProcessorMode::System: save(banked.user_sp_lr); break;
- case ProcessorMode::Fiq: save(banked.fiq_sp_lr); for(int i=0;i<5;++i)banked.fiq_r8_r12[i]=r[8+i]; banked.spsr_fiq=cpsr.value; break;
- case ProcessorMode::Irq: save(banked.irq_sp_lr); banked.spsr_irq=cpsr.value; break;
- case ProcessorMode::Supervisor: save(banked.svc_sp_lr); banked.spsr_svc=cpsr.value; break;
- case ProcessorMode::Abort: save(banked.abort_sp_lr); banked.spsr_abt=cpsr.value; break;
- case ProcessorMode::Undefined: save(banked.und_sp_lr); banked.spsr_und=cpsr.value; break;
- }
-}
-void Arm9State::loadBank(ProcessorMode m){
- auto load=[&](const auto& b){r[13]=b[0];r[14]=b[1];};
- switch(m){
- case ProcessorMode::User: case ProcessorMode::System: load(banked.user_sp_lr); for(int i=0;i<5;++i)r[8+i]=banked.fiq_r8_r12[i]; break;
- case ProcessorMode::Fiq: load(banked.fiq_sp_lr); for(int i=0;i<5;++i)r[8+i]=banked.fiq_r8_r12[i]; break;
- case ProcessorMode::Irq: load(banked.irq_sp_lr); break;
- case ProcessorMode::Supervisor: load(banked.svc_sp_lr); break;
- case ProcessorMode::Abort: load(banked.abort_sp_lr); break;
- case ProcessorMode::Undefined: load(banked.und_sp_lr); break;
- }
-}
-void Arm9State::setMode(ProcessorMode mode){auto old=cpsr.mode(); if(old==mode)return; saveBank(old); cpsr.value=(cpsr.value&~0x1fu)|static_cast<uint32_t>(mode); loadBank(mode);}
-void Arm9State::setCpsr(uint32_t value){auto mode=static_cast<ProcessorMode>(value&0x1f); if(mode!=cpsr.mode())setMode(mode); cpsr.value=(value&~0x1fu)|static_cast<uint32_t>(mode);}
+namespace dsdou::cpu{
+void Arm9State::saveBank(ProcessorMode m){auto s=[&](auto&b){b[0]=r[13];b[1]=r[14];};switch(m){
+case ProcessorMode::User:case ProcessorMode::System:s(banked.user_sp_lr);for(int i=0;i<5;++i)banked.user_r8_r12[i]=r[8+i];break;
+case ProcessorMode::Fiq:s(banked.fiq_sp_lr);for(int i=0;i<5;++i)banked.fiq_r8_r12[i]=r[8+i];break;
+case ProcessorMode::Irq:s(banked.irq_sp_lr);break;case ProcessorMode::Supervisor:s(banked.svc_sp_lr);break;case ProcessorMode::Abort:s(banked.abort_sp_lr);break;case ProcessorMode::Undefined:s(banked.und_sp_lr);break;}}
+void Arm9State::loadBank(ProcessorMode m){auto l=[&](const auto&b){r[13]=b[0];r[14]=b[1];};const auto& common=banked.user_r8_r12;
+switch(m){case ProcessorMode::User:case ProcessorMode::System:l(banked.user_sp_lr);for(int i=0;i<5;++i)r[8+i]=common[i];break;
+case ProcessorMode::Fiq:l(banked.fiq_sp_lr);for(int i=0;i<5;++i)r[8+i]=banked.fiq_r8_r12[i];break;
+case ProcessorMode::Irq:l(banked.irq_sp_lr);for(int i=0;i<5;++i)r[8+i]=common[i];break;case ProcessorMode::Supervisor:l(banked.svc_sp_lr);for(int i=0;i<5;++i)r[8+i]=common[i];break;case ProcessorMode::Abort:l(banked.abort_sp_lr);for(int i=0;i<5;++i)r[8+i]=common[i];break;case ProcessorMode::Undefined:l(banked.und_sp_lr);for(int i=0;i<5;++i)r[8+i]=common[i];break;}}
+void Arm9State::setMode(ProcessorMode m){auto old=cpsr.mode();if(old==m)return;saveBank(old);cpsr.value=(cpsr.value&~31u)|static_cast<uint32_t>(m);loadBank(m);}
+void Arm9State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(m!=cpsr.mode())setMode(m);cpsr.value=(v&~31u)|static_cast<uint32_t>(m);}
 }
