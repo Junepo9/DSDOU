@@ -44,7 +44,7 @@ These cartridge address windows are the GBA Slot ROM/RAM region, not a Nintendo 
 
 ### Main RAM and TCM
 
-Both CPU buses map the same 4 MiB Main RAM Region. The ARM9 ITCM mirror window repeats the 32 KiB backing. DTCM is a 16 KiB region at 0x00800000 for this milestone; CP15-configurable TCM relocation/enable behavior is not implemented. Bus accesses are bounds-checked; instruction fetch checks execute permission, and Thumb fetch requires halfword alignment. Invalid/unmapped accesses return failure and invoke the diagnostic handler; they do not silently become successful zero reads.
+Both CPU buses map the same 4 MiB Main RAM Region. The ARM9 ITCM mirror window repeats the 32 KiB backing. DTCM is a 16 KiB region at 0x00800000 for this milestone; CP15-configurable TCM relocation/enable behavior is not implemented. Bus accesses are bounds-checked; ARM instruction fetch requires word alignment and Thumb fetch requires halfword alignment, with execute-permission checks. The CPU memory-map buses currently use a permissive data-access alignment policy; ARM9/ARM7 unaligned data rotation or alignment-abort semantics are not modeled in P3. Invalid/unmapped accesses return failure and invoke the diagnostic handler; they do not silently become successful zero reads.
 
 ## Shared WRAM and WRAMCNT
 
