@@ -7,6 +7,8 @@
 #include "memory/region.h"
 #include "memory/ds_memory_map.h"
 #include "cpu/cpu_boot_status.h"
+#include "cpu/arm9/arm9_state.h"
+#include "cpu/arm7/arm7_state.h"
 #include "bios/bios_hle.h"
 
 #include <cstdint>
