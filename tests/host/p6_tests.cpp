@@ -508,3 +508,15 @@ TEST_CASE("P6 affine BG and 2D or affine OBJ paths report unsupported explicitly
  REQUIRE(bus.write16(0x07000000,1u<<8,memory::CpuArm9)); // affine OBJ
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
 }
+
+TEST_CASE("P6 rejects enabled VRAMCNT modes outside the implemented routing subset") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE_FALSE(bus.write8(0x04000240,0x83,memory::CpuArm9)); // A MST3 texture mapping
+ REQUIRE_FALSE(bus.write8(0x04000248,0x82,memory::CpuArm9)); // H MST2 unsupported
+ REQUIRE_FALSE(bus.write8(0x04000249,0x83,memory::CpuArm9)); // I MST3 unsupported
+ uint8_t value=0xFF;
+ REQUIRE(bus.read8(0x04000240,value,memory::CpuArm9));REQUIRE(value==0);
+ REQUIRE(bus.read8(0x04000248,value,memory::CpuArm9));REQUIRE(value==0);
+ REQUIRE(bus.read8(0x04000249,value,memory::CpuArm9));REQUIRE(value==0);
+ REQUIRE(bus.write8(0x04000240,0x03,memory::CpuArm9)); // disabled bank may retain an unselected MST value
+}
