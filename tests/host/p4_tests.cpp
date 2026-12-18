@@ -139,8 +139,11 @@ TEST_CASE("P4 timer prescaler and cascade use peripheral clock ticks") {
     REQUIRE(timers.readCounter(0) == 0xFFFE);
     REQUIRE(timers.readCounter(1) == 0xFFFE);
     timers.advanceMasterTicks(2);
-    REQUIRE(timers.readCounter(0) == 0xFFFE);
+    REQUIRE(timers.readCounter(0) == 0xFFFF);
     REQUIRE(timers.readCounter(1) == 0xFFFE);
+    timers.advanceMasterTicks(2 * 64);
+    REQUIRE(timers.readCounter(0) == 0xFFFE);
+    REQUIRE(timers.readCounter(1) == 0xFFFF);
 }
 
 TEST_CASE("P4 timer overflow callback is suppressed unless its IRQ bit is set") {
@@ -178,7 +181,7 @@ TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x02000000);
     dma.writeDestination(0, 0x02000010);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | 2u);
+    dma.writeControl(0, (1u << 31) | (1u << 30) | (1u << 26) | 2u);
     uint32_t a = 0, b = 0;
     REQUIRE(bus.read32(0x02000010, a, memory::CpuArm9));
     REQUIRE(bus.read32(0x02000014, b, memory::CpuArm9));
@@ -199,7 +202,7 @@ TEST_CASE("P4 DMA rejects unmapped source or destination without raising complet
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x03000000);
     dma.writeDestination(0, 0x02000000);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | 1u);
+    dma.writeControl(0, (1u << 31) | (1u << 30) | (1u << 26) | 1u);
     REQUIRE(completed == 0);
     REQUIRE(dma.failedTransfers() == 1);
 }
@@ -411,7 +414,7 @@ TEST_CASE("P4 DMA MMIO copies through ARM9 DMA access and raises channel IRQ") {
     REQUIRE(bus.write32(0x02000004,0xAABBCCDD,memory::CpuArm9));
     REQUIRE(bus.write32(0x040000B0,0x02000000,memory::CpuArm9));
     REQUIRE(bus.write32(0x040000B4,0x02000010,memory::CpuArm9));
-    REQUIRE(bus.write32(0x040000B8,(1u<<30)|(1u<<26)|2u,memory::CpuArm9));
+    REQUIRE(bus.write32(0x040000B8,(1u<<31)|(1u<<30)|(1u<<26)|2u,memory::CpuArm9));
     uint32_t a=0,b=0;
     REQUIRE(bus.read32(0x02000010,a,memory::CpuArm9));
     REQUIRE(bus.read32(0x02000014,b,memory::CpuArm9));

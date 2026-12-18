@@ -78,7 +78,7 @@ bool runP4HardwareSmoke(){
  // Channel 0 immediate copy, channel 1 waits for the injected VBlank placeholder.
  if(!bus.write32(0x040000B0,0x02000000,memory::CpuArm9)||
     !bus.write32(0x040000B4,0x02000010,memory::CpuArm9)||
-    !bus.write32(0x040000B8,(1u<<30)|(1u<<26)|2u,memory::CpuArm9))return false;
+    !bus.write32(0x040000B8,(1u<<31)|(1u<<30)|(1u<<26)|2u,memory::CpuArm9))return false;
  if(!bus.write32(0x040000BC,0x02000008,memory::CpuArm9)||
     !bus.write32(0x040000C0,0x02000018,memory::CpuArm9)||
     !bus.write32(0x040000C4,(1u<<31)|(1u<<30)|(1u<<26)|(1u<<27)|1u,memory::CpuArm9))return false;

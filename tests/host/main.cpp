@@ -36,8 +36,8 @@ TEST_CASE("ARM interpreter MOV ADD STR LDR then branch"){
  REQUIRE(c.r[0]==5);REQUIRE(c.r[1]==7);REQUIRE(c.r[2]==12);REQUIRE(c.r[4]==12);uint32_t stored;REQUIRE(b.read32(0x1080,stored,CpuArm9));REQUIRE(stored==12);
  auto branch=cpu::interp::stepArm(c,b);REQUIRE(branch.status==cpu::interp::StepStatus::Branch);
 }
-TEST_CASE("unsupported instruction preserves raw opcode"){
- using namespace memory;auto ram=std::make_shared<RamRegion>(16);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0,ram));REQUIRE(b.write32(0,0xEF000001,CpuArm9));cpu::Arm9State c;c.r[15]=0;auto r=cpu::interp::stepArm(c,b);REQUIRE(r.status==cpu::interp::StepStatus::Unimplemented);REQUIRE(r.raw==0xEF000001);
+TEST_CASE("ARM SWI surfaces exception trap preserving raw opcode"){
+ using namespace memory;auto ram=std::make_shared<RamRegion>(16);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0,ram));REQUIRE(b.write32(0,0xEF000001,CpuArm9));cpu::Arm9State c;c.r[15]=0;auto r=cpu::interp::stepArm(c,b);REQUIRE(r.status==cpu::interp::StepStatus::Exception);REQUIRE(r.raw==0xEF000001);
 }
 TEST_CASE("Thumb decoder explicitly reports deferred"){
  auto d=cpu::interp::decodeThumb(0x2001);REQUIRE(d.implemented);REQUIRE(d.raw==0x2001);
@@ -157,41 +157,40 @@ TEST_CASE("ARM7 homebrew reset enters masked ARM Supervisor state"){
  REQUIRE(s.currentPc()==0x03800000);REQUIRE(s.readPc()==0x03800008);
  REQUIRE(s.banked.spsr_fiq==0);
 }
-TEST_CASE("all ARM9 exception classes return explicit unsupported status without state mutation") {
-    cpu::Arm9State cpu;
-    cpu.r[0] = 0x12345678;
-    cpu.r[13] = 0x02001000;
-    cpu.r[14] = 0xCAFEBABE;
-    cpu.r[15] = 0x02000040;
-    const uint32_t cpsr = cpu.getCpsr();
-    const cpu::ExceptionKind kinds[] = {
-        cpu::ExceptionKind::UndefinedInstruction,
-        cpu::ExceptionKind::SoftwareInterrupt,
-        cpu::ExceptionKind::PrefetchAbort,
-        cpu::ExceptionKind::DataAbort,
-        cpu::ExceptionKind::Irq,
-        cpu::ExceptionKind::Fiq
-    };
-    for (const auto kind : kinds) {
-        REQUIRE(cpu.enterException(kind) == cpu::ExceptionEntryStatus::NotImplemented);
-        REQUIRE(cpu.currentPc() == 0x02000040);
-        REQUIRE(cpu.getCpsr() == cpsr);
-        REQUIRE(cpu.r[0] == 0x12345678);
-        REQUIRE(cpu.r[13] == 0x02001000);
-        REQUIRE(cpu.r[14] == 0xCAFEBABE);
-    }
-}
+TEST_CASE("ARM9 SWI and IRQ entry are implemented while abort and undefined remain deferred") {
+    cpu::Arm9State state;
+    state.resetForHomebrew(0x02000040,0x02001000,0xCAFEBABE);
+    const uint32_t saved=state.getCpsr();
+    REQUIRE(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode()==cpu::ProcessorMode::Supervisor);
+    REQUIRE(state.currentPc()==0x08);
+    REQUIRE(state.r[14]==0x02000044);
+    REQUIRE(state.banked.spsr_svc==saved);
 
-TEST_CASE("CP15 and exception entry are explicit unsupported boundaries"){
+    state.resetForHomebrew(0x02000080,0x02001000,0);
+    const uint32_t irqSaved=state.getCpsr();
+    REQUIRE(state.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode()==cpu::ProcessorMode::Irq);
+    REQUIRE(state.currentPc()==0x18);
+    REQUIRE(state.r[14]==0x02000084);
+    REQUIRE(state.banked.spsr_irq==irqSaved);
+
+    state.resetForHomebrew(0x020000C0);
+    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort)==cpu::ExceptionEntryStatus::NotImplemented);
+    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::NotImplemented);
+    REQUIRE(state.currentPc()==0x020000C0);
+}
+TEST_CASE("CP15 remains explicit boundary while SWI and IRQ exception entry work"){
  cpu::Arm9State arm9;uint32_t value=0x12345678;
  REQUIRE(arm9.readCp15(0,value)==cpu::CpuControlStatus::NotImplemented);REQUIRE(value==0x12345678);
  REQUIRE(arm9.writeCp15(0,1)==cpu::CpuControlStatus::NotImplemented);
  const uint32_t pc=arm9.currentPc(),cpsr=arm9.getCpsr();
- REQUIRE(arm9.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::NotImplemented);
- REQUIRE(arm9.currentPc()==pc);REQUIRE(arm9.getCpsr()==cpsr);
+ REQUIRE(arm9.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered);
+ REQUIRE(arm9.currentPc()==0x08);REQUIRE(arm9.getCpsr()!=cpsr);
  cpu::Arm7State arm7;REQUIRE(arm7.readCp15(0,value)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.writeCp15(0,1)==cpu::CpuControlStatus::NotPresent);
- REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::NotImplemented);
+ REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::Entered);
+ REQUIRE(arm7.currentPc()==0x18);
 }
 
 #include "smoke_test.h"
