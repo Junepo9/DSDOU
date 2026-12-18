@@ -14,7 +14,11 @@ public:
  static constexpr uint64_t kSchedulerTicksPerScanline=uint64_t(kDotsPerScanline)*kSchedulerTicksPerDot;
  static constexpr uint64_t kSchedulerTicksPerFrame=kSchedulerTicksPerScanline*kScanlinesPerFrame;
  using VBlankCallback=std::function<void()>;
+ using HBlankCallback=std::function<void()>;
+ using ScanlineCallback=std::function<void(uint32_t)>;
  void setVBlankCallback(VBlankCallback cb){onVBlank_=std::move(cb);}
+ void setHBlankCallback(HBlankCallback cb){onHBlank_=std::move(cb);}
+ void setScanlineCallback(ScanlineCallback cb){onScanline_=std::move(cb);}
  void advanceSchedulerTicks(uint64_t ticks);
  uint64_t completedFrames()const{return completedFrames_;}
  uint32_t scanline()const{return uint32_t(ticksIntoFrame_/kSchedulerTicksPerScanline);}
@@ -23,6 +27,6 @@ public:
  bool inVBlank()const{return scanline()>=kVBlankFirstScanline&&scanline()<=kVBlankLastScanline;}
 private:
  uint64_t ticksIntoFrame_=0,completedFrames_=0;
- VBlankCallback onVBlank_;
+ VBlankCallback onVBlank_;HBlankCallback onHBlank_;ScanlineCallback onScanline_;
 };
 }

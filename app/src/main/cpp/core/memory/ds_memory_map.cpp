@@ -70,6 +70,18 @@ DsMemoryMap::DsMemoryMap(){
   arm9Dma_->trigger(peripherals::DmaStartEvent::VBlank);
   arm7Dma_->trigger(peripherals::DmaStartEvent::VBlank);
  });
+ displayTiming_.setHBlankCallback([this]{
+  if(dispstatA_&(1u<<4))irq_.raise(interrupts::CpuId::Arm9,1u<<1);
+  if(dispstat7_&(1u<<4))irq_.raise(interrupts::CpuId::Arm7,1u<<1);
+  arm9Dma_->trigger(peripherals::DmaStartEvent::HBlank);
+  arm7Dma_->trigger(peripherals::DmaStartEvent::HBlank);
+ });
+ displayTiming_.setScanlineCallback([this](uint32_t line){
+  const uint32_t compareA=((dispstatA_>>8)&0xFFu)|((dispstatA_&0x80u)?0x100u:0u);
+  const uint32_t compare7=((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u);
+  if((dispstatA_&(1u<<5))&&line==compareA)irq_.raise(interrupts::CpuId::Arm9,1u<<2);
+  if((dispstat7_&(1u<<5))&&line==compare7)irq_.raise(interrupts::CpuId::Arm7,1u<<2);
+ });
  auto registerDisplay=[this](MmioRegistry& registry,uint8_t mask,uint32_t base,bool engineB){
   auto*dc=engineB?&dispcntB_:&dispcntA_;
   auto*ds=engineB?&dispstatB_:&dispstatA_;
