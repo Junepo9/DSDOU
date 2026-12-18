@@ -11,7 +11,7 @@ add_executable(dsdou_host_tests
  ${CORE}/cpu/arm9/arm9_state.cpp
  ${CORE}/cpu/arm7/arm7_state.cpp
  ${CORE}/memory/region.cpp ${CORE}/memory/mmio.cpp ${CORE}/memory/memory_bus.cpp
- ${CORE}/rom/nds_header.cpp
+ ${CORE}/rom/nds_header.cpp ${CORE}/loader/homebrew_loader.cpp
  ${CORE}/cpu/interpreter/arm_decode.cpp ${CORE}/cpu/interpreter/thumb_decode.cpp ${CORE}/cpu/interpreter/interpreter.cpp
  ${CORE}/smoke_test.cpp)
 target_include_directories(dsdou_host_tests PRIVATE ${CORE} ${DSDOU_ROOT})
