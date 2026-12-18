@@ -182,3 +182,8 @@ TEST_CASE("P2 synthetic homebrew image executes ten ARM instructions and loops")
 TEST_CASE("JNI smoke-test core uses the homebrew boot smoke path"){
  REQUIRE(nativeSmokeTestCore());
 }
+
+TEST_CASE("NDS CRC16 matches the standard reflected CRC-16 reference vector"){
+ const uint8_t bytes[]="123456789";
+ REQUIRE(rom::ndsCrc16(bytes,9)==0x4B37);
+}
