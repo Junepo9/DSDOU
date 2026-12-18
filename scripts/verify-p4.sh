@@ -10,7 +10,7 @@ ctest --test-dir "$HOST_BUILD_DIR" --output-on-failure
 
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
   : "${ANDROID_HOME:?Set ANDROID_HOME or ANDROID_NDK_HOME to build Android}"
-  ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.3.11579264"
+  ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
 fi
 test -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
 : "${ANDROID_HOME:?ANDROID_HOME is required by the Android Gradle build}"
