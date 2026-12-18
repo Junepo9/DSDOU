@@ -157,6 +157,31 @@ TEST_CASE("ARM7 homebrew reset enters masked ARM Supervisor state"){
  REQUIRE(s.currentPc()==0x03800000);REQUIRE(s.readPc()==0x03800008);
  REQUIRE(s.banked.spsr_fiq==0);
 }
+TEST_CASE("all ARM9 exception classes return explicit unsupported status without state mutation") {
+    cpu::Arm9State cpu;
+    cpu.r[0] = 0x12345678;
+    cpu.r[13] = 0x02001000;
+    cpu.r[14] = 0xCAFEBABE;
+    cpu.r[15] = 0x02000040;
+    const uint32_t cpsr = cpu.getCpsr();
+    const cpu::ExceptionKind kinds[] = {
+        cpu::ExceptionKind::UndefinedInstruction,
+        cpu::ExceptionKind::SoftwareInterrupt,
+        cpu::ExceptionKind::PrefetchAbort,
+        cpu::ExceptionKind::DataAbort,
+        cpu::ExceptionKind::Irq,
+        cpu::ExceptionKind::Fiq
+    };
+    for (const auto kind : kinds) {
+        REQUIRE(cpu.enterException(kind) == cpu::ExceptionEntryStatus::NotImplemented);
+        REQUIRE(cpu.currentPc() == 0x02000040);
+        REQUIRE(cpu.getCpsr() == cpsr);
+        REQUIRE(cpu.r[0] == 0x12345678);
+        REQUIRE(cpu.r[13] == 0x02001000);
+        REQUIRE(cpu.r[14] == 0xCAFEBABE);
+    }
+}
+
 TEST_CASE("CP15 and exception entry are explicit unsupported boundaries"){
  cpu::Arm9State arm9;uint32_t value=0x12345678;
  REQUIRE(arm9.readCp15(0,value)==cpu::CpuControlStatus::NotImplemented);REQUIRE(value==0x12345678);
