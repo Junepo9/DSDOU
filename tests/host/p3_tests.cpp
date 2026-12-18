@@ -259,7 +259,7 @@ TEST_CASE("Thumb conditional and unconditional branches use current PC plus four
 }
 
 TEST_CASE("BX round trips between Thumb and ARM without changing banked registers") {
-    auto ram = std::make_shared<memory::RamRegion>(64);
+    auto ram = std::make_shared<memory::RamRegion>(0x1040);
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
     REQUIRE(bus.map(0x4000, ram));
     REQUIRE(bus.write16(0x4000, 0x4700, memory::CpuArm9)); // BX r0
