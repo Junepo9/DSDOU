@@ -1,5 +1,6 @@
 #include "ds_memory_map.h"
 #include <cstdio>
+#include <utility>
 namespace dsdou::memory {
 namespace {constexpr uint8_t kBoth=3;constexpr uint64_t kMain=0x4D41494E,kItcm=0x4954434D,kDtcm=0x4454434D,kA7=0x41524D375752414D,kW0=0x5752414D30,kW1=0x5752414D31;}
 WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),translate_(std::move(t)){}
