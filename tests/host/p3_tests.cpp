@@ -79,6 +79,32 @@ TEST_CASE("WRAMCNT routes the two physical 16 KiB banks for all four modes") {
     REQUIRE_FALSE(map.arm9Bus().read32(0x03000000, a9, memory::CpuArm9));
 }
 
+TEST_CASE("ARM7 private WRAM mirrors into the shared window when WRAMCNT allocates zero banks") {
+    memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.arm7Bus().write32(0x03800000, 0xA1B2C3D4, memory::CpuArm7));
+    uint32_t value = 0;
+    REQUIRE(map.arm7Bus().read32(0x03000000, value, memory::CpuArm7));
+    REQUIRE(value == 0xA1B2C3D4);
+    REQUIRE(map.arm7Bus().read32(0x037F0000, value, memory::CpuArm7));
+    REQUIRE(value == 0xA1B2C3D4);
+}
+
+TEST_CASE("VRAM address windows remain CPU-specific placeholders with separate boundaries") {
+    memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.arm9Bus().write32(0x06000000, 0x11111111, memory::CpuArm9));
+    REQUIRE(map.arm9Bus().write32(0x06200000, 0x22222222, memory::CpuArm9));
+    REQUIRE(map.arm7Bus().write32(0x06000000, 0x33333333, memory::CpuArm7));
+    uint32_t a = 0, b = 0, arm7 = 0;
+    REQUIRE(map.arm9Bus().read32(0x06000000, a, memory::CpuArm9));
+    REQUIRE(map.arm9Bus().read32(0x06200000, b, memory::CpuArm9));
+    REQUIRE(map.arm7Bus().read32(0x06000000, arm7, memory::CpuArm7));
+    REQUIRE(a == 0x11111111);
+    REQUIRE(b == 0x22222222);
+    REQUIRE(arm7 == 0x33333333);
+}
+
 TEST_CASE("shared WRAM aliases mirror the allocated bank across each CPU window") {
     memory::DsMemoryMap map;
     REQUIRE(map.ready());
