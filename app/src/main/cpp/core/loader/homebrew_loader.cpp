@@ -81,10 +81,10 @@ LoadResult loadHomebrewImage(const uint8_t* image, std::size_t imageSize,
                     "Could not copy ARM7 image section into guest memory");
     }
 
-    // P2's direct-entry profile starts each interpreter at the header entry.
-    // P2.3 adds the explicit CPU reset helper; this assignment is not BIOS setup.
-    candidate.arm9.r[15] = h.arm9.entryAddress;
-    candidate.arm7.r[15] = h.arm7.entryAddress;
+    // Deterministic P2 direct-entry state. These stack tops belong to the
+    // synthetic placeholder regions, not to a documented retail BIOS setup.
+    candidate.arm9.resetForHomebrew(h.arm9.entryAddress, 0x02400000u, 0);
+    candidate.arm7.resetForHomebrew(h.arm7.entryAddress, 0x03BF8000u, 0);
     candidate.header = h;
 
     destination = std::move(candidate);
