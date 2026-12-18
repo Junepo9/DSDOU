@@ -10,7 +10,7 @@ bool MmioRegistry::registerRegister(uint32_t o,uint8_t widths,uint8_t cpuMask,bo
 bool MmioRegistry::valid(const MmioRegister&r,unsigned w,AccessKind k)const{
  const uint8_t bit=(k==CpuArm9||k==DmaArm9)?1:(k==CpuArm7||k==DmaArm7)?2:0;
  const uint8_t width=static_cast<uint8_t>(w);
- return (r.widths&width)&&((r.cpuMask&bit)!=0)&&((k==Dma)?r.dmaAccess:r.cpuAccess);
+ const bool dma=(k==Dma||k==DmaArm9||k==DmaArm7);return (r.widths&width)&&((r.cpuMask&bit)!=0)&&(dma?r.dmaAccess:r.cpuAccess);
 }
 bool MmioRegistry::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){
  for(auto&r:registers_)if(r.offset==o){if(!valid(r,w,k)||!r.read)return false;return r.read(w,o,k,v);}
