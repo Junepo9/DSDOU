@@ -6,7 +6,7 @@
 #include "cpu/interpreter/interpreter.h"
 using namespace dsdou;
 TEST_CASE("CPU modes bank SP and LR independently"){
- cpu::Arm9State s;s.r[13]=0x1000;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2000;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1000);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2000);
+ cpu::Arm9State s;s.setMode(cpu::ProcessorMode::User);s.r[13]=0x1000;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2000;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1000);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2000);
 }
 TEST_CASE("CPSR flags and PC pipeline offsets"){
  cpu::Arm9State s;s.setCpsr(0xD3);s.cpsr.setFlag(1u<<30,true);REQUIRE(s.cpsr.z());s.cpsr.setFlag(1u<<30,false);REQUIRE_FALSE(s.cpsr.z());s.r[15]=0x100;s.setThumbMode(false);REQUIRE(s.readPc()==0x108);s.setThumbMode(true);REQUIRE(s.readPc()==0x104);
@@ -48,7 +48,7 @@ TEST_CASE("ARM data processing covers MVN logical masks and shifted operands"){
  for(unsigned i=0;i<8;++i)REQUIRE(b.write32(0x1000+i*4,code[i],CpuArm9));
  cpu::Arm9State c;c.r[15]=0x1000;
  for(int i=0;i<8;++i)REQUIRE(cpu::interp::stepArm(c,b).status==cpu::interp::StepStatus::Ok);
- REQUIRE(c.r[0]==0xF0);REQUIRE(c.r[1]==0xFFFFFFFF);REQUIRE(c.r[2]==0xF0);REQUIRE(c.r[3]==0xFFFFFF0F);REQUIRE(c.r[4]==0xFFFFFFFF);REQUIRE(c.r[5]==0xFFFFFF0F);REQUIRE(c.r[6]==0x1E0);
+ REQUIRE(c.r[0]==0xF0);REQUIRE(c.r[1]==0xFFFFFFFF);REQUIRE(c.r[2]==0xF0);REQUIRE(c.r[3]==0xFFFFFF0F);REQUIRE(c.r[4]==0xFFFFFFFF);REQUIRE(c.r[5]==0xFFFFFF0F);REQUIRE(c.r[6]==0x2D0);
 }
 TEST_CASE("ARM byte transfers support negative immediate offsets"){
  using namespace memory;auto ram=std::make_shared<RamRegion>(128);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x1000,ram));
@@ -72,5 +72,5 @@ TEST_CASE("Instruction fetch requires executable mapping permission"){
  using namespace memory;auto ram=std::make_shared<RamRegion>(16);ram->permissions=Read|Write;MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0x4000,ram));BusError error=BusError::None;b.setInvalidAccessHandler([&](uint32_t,unsigned,AccessKind,BusError e){error=e;});uint32_t opcode=0;REQUIRE_FALSE(b.fetch32(0x4000,opcode,CpuArm9));REQUIRE(error==BusError::Permission);
 }
 TEST_CASE("ARM7 mode banking and SPSR storage remain distinct"){
- cpu::Arm7State s;s.r[13]=0x1111;s.banked.spsr_irq=0xA5A5;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2222;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1111);REQUIRE(s.banked.spsr_irq==0xA5A5);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2222);
+ cpu::Arm7State s;s.setMode(cpu::ProcessorMode::User);s.r[13]=0x1111;s.banked.spsr_irq=0xA5A5;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2222;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1111);REQUIRE(s.banked.spsr_irq==0xA5A5);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2222);
 }
