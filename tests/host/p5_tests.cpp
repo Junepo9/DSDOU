@@ -39,12 +39,17 @@ TEST_CASE("P5 Mode 0 text BG renders a synthetic 4bpp tile and palette") {
     memory::DsMemoryMap map;
     auto& bus = map.arm9Bus();
     REQUIRE(bus.write32(0x04000000, (1u << 16) | (1u << 8), memory::CpuArm9));
-    REQUIRE(bus.write16(0x04000008, 1u << 2, memory::CpuArm9)); // BG0 charbase=1, screenbase=0
-    REQUIRE(bus.write16(0x05000002, 0x001F, memory::CpuArm9)); // palette entry 1 = red
-    REQUIRE(bus.write16(0x06000000, 0, memory::CpuArm9)); // map entry: tile 0, palette 0
-    for (unsigned i = 0; i < 32; ++i)
-        if ((i & 3u) == 0) REQUIRE(bus.write32(0x06004000 + i, 0x11111111u, memory::CpuArm9)); // 4bpp pixels all index 1
-
+    REQUIRE(bus.write16(0x04000008, 1u << 2, memory::CpuArm9));
+    REQUIRE(bus.write16(0x05000002, 0x001F, memory::CpuArm9));
+    REQUIRE(bus.write16(0x06000000, 0, memory::CpuArm9));
+    for (unsigned i = 0; i < 32; i += 4)
+        REQUIRE(bus.write32(0x06004000 + i, 0x11111111u, memory::CpuArm9));
+    uint32_t dc=0,tile=0;uint16_t cnt=0,pal=0;uint8_t pixel=0;
+    REQUIRE(bus.read32(0x04000000,dc,memory::CpuArm9)); REQUIRE(dc==((1u<<16)|(1u<<8)));
+    REQUIRE(bus.read16(0x04000008,cnt,memory::CpuArm9)); REQUIRE(cnt==(1u<<2));
+    REQUIRE(bus.read16(0x05000002,pal,memory::CpuArm9)); REQUIRE(pal==0x001F);
+    REQUIRE(bus.read32(0x06004000,tile,memory::CpuArm9)); REQUIRE(tile==0x11111111u);
+    REQUIRE(bus.read8(0x06004000,pixel,memory::CpuArm9)); REQUIRE(pixel==0x11);
     gpu::SoftwareRenderer renderer;
     gpu::Framebuffer frame;
     REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
@@ -54,7 +59,7 @@ TEST_CASE("P5 Mode 0 text BG renders a synthetic 4bpp tile and palette") {
     REQUIRE(frame.pixels[0] == 0xFFFF0000u);
     REQUIRE(frame.pixels[255] == 0xFFFF0000u);
     uint64_t hash=1469598103934665603ull;
-    for(uint32_t pixel:frame.pixels){hash^=pixel;hash*=1099511628211ull;}
+    for(uint32_t pixelValue:frame.pixels){hash^=pixelValue;hash*=1099511628211ull;}
     REQUIRE(hash==8416123421067445123ull);
     REQUIRE(frame.pixels[256u * 191u + 255] == 0xFFFF0000u);
 }
@@ -75,16 +80,12 @@ TEST_CASE("P5 renderer scroll registers change the tile sample deterministically
     auto& bus = map.arm9Bus();
     REQUIRE(bus.write32(0x04000000, (1u << 16) | (1u << 8), memory::CpuArm9));
     REQUIRE(bus.write16(0x04000008, 1u << 2, memory::CpuArm9));
-    REQUIRE(bus.write16(0x04000010, 1, memory::CpuArm9)); // BG0HOFS = 1
+    REQUIRE(bus.write16(0x04000010, 1, memory::CpuArm9));
     REQUIRE(bus.write16(0x05000002, 0x001F, memory::CpuArm9));
     REQUIRE(bus.write16(0x05000004, 0x03E0, memory::CpuArm9));
     REQUIRE(bus.write16(0x06000000, 0, memory::CpuArm9));
-    for (unsigned y = 0; y < 8; ++y) {
+    for (unsigned y = 0; y < 8; ++y)
         REQUIRE(bus.write32(0x06004000 + y * 4, 0x11111121u, memory::CpuArm9));
-        REQUIRE(bus.write8(0x06004001 + y * 4, 0x11, memory::CpuArm9));
-        REQUIRE(bus.write8(0x06004002 + y * 4, 0x11, memory::CpuArm9));
-        REQUIRE(bus.write8(0x06004003 + y * 4, 0x11, memory::CpuArm9));
-    }
     gpu::SoftwareRenderer renderer;
     gpu::Framebuffer frame;
     REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
