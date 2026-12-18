@@ -2,8 +2,31 @@
 #include "cpu/interpreter/interpreter.h"
 #include "loader/homebrew_loader.h"
 #include "tests/fixtures/synthetic_homebrew.h"
+#include "memory/region.h"
+#include "memory/memory_bus.h"
 
 namespace dsdou {
+namespace {
+bool runSyntheticThumbSmoke(HomebrewSmokeResult& result){
+ auto ram=std::make_shared<memory::RamRegion>(256);
+ memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+ if(!bus.map(0x1000,ram))return false;
+ const uint16_t program[]={0x2007,0x2105,0x1842,0x3A02,0x2A0A,0x601A,0x681C,0x2542,0xE7FE};
+ for(unsigned i=0;i<sizeof(program)/sizeof(program[0]);++i)
+  if(!bus.write16(0x1000+i*2,program[i],memory::CpuArm9))return false;
+ cpu::Arm9State cpu;cpu.setThumbMode(true);cpu.r[15]=0x1000;cpu.r[3]=0x1080;
+ bool loop=false;
+ for(unsigned i=0;i<9;++i){
+  const auto step=cpu::interp::stepArm(cpu,bus,memory::CpuArm9);
+  ++result.thumbInstructionsExecuted;
+  if(i==8){loop=step.status==cpu::interp::StepStatus::Branch&&cpu.currentPc()==0x1010;}
+  else if(step.status!=cpu::interp::StepStatus::Ok)return false;
+ }
+ uint32_t stored=0;if(!bus.read32(0x1080,stored,memory::CpuArm9))return false;
+ result.thumbFinalPc=cpu.currentPc();result.thumbStoredValue=stored;
+ return loop&&cpu.r[0]==7&&cpu.r[1]==5&&cpu.r[2]==10&&cpu.r[4]==10&&cpu.r[5]==0x42&&cpu.cpsr.z()&&stored==10;
+}
+}
 HomebrewSmokeResult runHomebrewBootSmokeTest(){
  HomebrewSmokeResult result{};
  const auto image=testdata::makeSyntheticHomebrewImage();
@@ -32,7 +55,7 @@ HomebrewSmokeResult runHomebrewBootSmokeTest(){
  result.finalPc=machine.arm9.currentPc();
  result.arm7Entry=machine.arm7.currentPc();
  result.storedValue=stored;
- result.success=result.instructionsExecuted==10&&loopReached&&
+ result.thumbSmokePassed=runSyntheticThumbSmoke(result);\n result.success=result.thumbSmokePassed&&result.instructionsExecuted==10&&loopReached&&
   result.arm9Registers[0]==7&&result.arm9Registers[1]==5&&
   result.arm9Registers[2]==12&&result.arm9Registers[3]==0x02000100u&&
   result.arm9Registers[4]==12&&result.arm9Registers[5]==0x42&&
