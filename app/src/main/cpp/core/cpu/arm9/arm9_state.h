@@ -7,7 +7,9 @@ enum class InstructionSet:uint8_t{Arm,Thumb};
 struct Arm9Features{static constexpr bool has_blx=true,has_clz=true,has_qadd=true,has_thumb2=false;};
 struct Cpsr{
  uint32_t value=0xD3;
+ // CPSR[31:28]: N,Z,C,V condition flags (ARM ARM, Program Status Registers).
  bool n()const{return value>>31;}bool z()const{return(value>>30)&1;}bool c()const{return(value>>29)&1;}bool v()const{return(value>>28)&1;}
+ // CPSR[7:6]: IRQ/FIQ masks; CPSR[5]: T state; CPSR[4:0]: processor mode.
  bool i()const{return(value>>7)&1;}bool f()const{return(value>>6)&1;}bool t()const{return(value>>5)&1;}
  ProcessorMode mode()const{return static_cast<ProcessorMode>(value&31);}
  void setFlag(uint32_t mask,bool on){value=on?value|mask:value&~mask;}
