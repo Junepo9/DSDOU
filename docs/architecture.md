@@ -1,4 +1,4 @@
-# DSDOU architecture (P3)
+# DSDOU architecture (P4)
 
 ## Platform boundary
 
@@ -132,3 +132,93 @@ CI builds the host suite and Android arm64 APK. No physical Android device test 
 - [Android NDK CMake guide](https://developer.android.com/ndk/guides/cmake)
 - [CMake 3.22.1 CTest reference](https://github.com/kitware/cmake/blob/v3.22.1/Help/command/enable_testing.rst)
 - [Catch2 v3 CMake integration](https://github.com/catchorg/Catch2/blob/v3.8.1/docs/cmake-integration.md)
+
+
+## P4 deterministic scheduling and hardware events
+
+P4 adds a deterministic guest-time scheduler. One scheduler tick is modeled as one nominal ARM9 core cycle (approximately 67.027964 MHz); an ARM7 core cycle and a DS peripheral timer cycle are normalized to two scheduler ticks. Each instruction pair runs ARM9 first and ARM7 second, using the interpreter's reported `StepResult::cycles`. Tick listeners receive elapsed guest ticks before timestamped events at the resulting time are dispatched. Events are ordered by timestamp and then insertion sequence, including events scheduled for the same timestamp. No host wall clock is consulted.
+
+This is deterministic scheduling, not cycle-accurate hardware timing. P3 instruction costs are simplified and do not include DS memory wait states, bus arbitration, cache effects, or per-region sequential/non-sequential timing. Timer clock normalization follows the documented 33.513982 MHz DS peripheral clock; the scheduler's CPU cycle costs remain an approximation until the CPU timing model is improved.
+
+## P4 IRQ controller and MMIO
+
+Each CPU view maps these 32-bit registers:
+
+| Address | Register | Behavior |
+|---|---|---|
+| 0x04000208 | IME | Bit 0 is the master enable |
+| 0x04000210 | IE | Per-source enable mask |
+| 0x04000214 | IF | Pending flags; write-one-to-acknowledge |
+
+The IRQ controller stores independent ARM9 and ARM7 register sets. Timer overflow raises IF bits 3–6; DMA channel completion raises bits 8–11. The VBlank source can be raised by the synthetic display-event placeholder (bit 0). `irqAsserted(cpu)` is true only when IME bit 0 and at least one IE/IF bit overlap. This exposes the hardware IRQ line condition; the emulator's full run loop does not yet continuously sample that line or implement all interrupt priorities and CPSR.I delivery timing. CPU exception entry is available at the execution boundary and remains explicitly invoked by the caller.
+
+## P4 timers
+
+Each CPU has four timer channels at 0x04000100–0x0400010F. Each channel exposes a 16-bit TMxCNT_L reload/current-counter register and a 16-bit TMxCNT_H control register. Implemented control fields are prescaler selection (1, 64, 256, 1024), cascade/count-up, IRQ enable, and timer enable. Disabled-to-enabled transition loads the reload value. Timer 0–3 overflow callbacks raise the corresponding CPU-local IF bit.
+
+Timers are advanced in guest time by registering a `TimerBank::advanceMasterTicks` listener with `DeterministicScheduler`; they never read host time. Cascade behavior is implemented for overflow chaining. The timing model is still limited by the simplified CPU cycle costs and does not model hardware bus contention.
+
+## P4 DMA
+
+Each CPU has four 12-byte DMA channel register blocks beginning at 0x040000B0. SAD, DAD, and CNT are mapped through the corresponding CPU's MMIO registry. The implemented subset supports immediate transfers on both CPUs, VBlank-triggered transfers on both CPUs, and HBlank-triggered transfers on ARM9. Transfers support 16/32-bit width, increment/decrement/fixed source modes, destination increment/decrement/fixed/increment-reload encodings, CPU-specific transfer-count widths, and completion IRQ flags. Main RAM and shared-WRAM windows preserve the DMA access kind through the memory bus.
+
+The following are not implemented: ARM7 wireless/GBA-slot trigger modes, DS cartridge-slot DMA, display FIFO and geometry FIFO modes, ARM9 fill registers, DMA bus arbitration/CPU stalls, exact timing, and complete region-specific DMA access restrictions. Invalid source/destination accesses terminate the channel and are counted as failed transfers; they do not raise a completion IRQ.
+
+## P4 exceptions and BIOS HLE boundary
+
+IRQ entry uses vector 0x18 and IRQ mode; SWI entry uses vector 0x08 and Supervisor mode. Entry saves CPSR into the selected banked SPSR, saves a banked LR, forces ARM state, and sets CPSR.I. IRQ return is modeled by `returnFromIrq()`, equivalent to `SUBS PC, LR, #4` with SPSR restoration. ARM and Thumb SWI instructions are surfaced by the interpreter as `StepStatus::Exception`; the interpreter does not call BIOS HLE directly. Undefined-instruction and abort entry remain NotImplemented. FIQ entry is also not implemented.
+
+The clean-room BIOS HLE dispatcher implements these Nintendo DS SWI numbers without bundling or copying Nintendo BIOS code:
+
+- 03h WaitByLoop: deterministic estimated guest cycles; not BIOS-instruction timing.
+- 04h IntrWait and 05h VBlankIntrWait: IME setup and IF-based wait/poll result. The BIOS-maintained RAM interrupt-check flags are not modeled; this is a documented approximation.
+- 06h Halt: reports whether enabled pending IF/IE state permits immediate wake or requires scheduler waiting.
+- 09h Div: signed 32-bit quotient/remainder and absolute quotient. Divide-by-zero returns an explicit HLE error instead of reproducing a BIOS hang; INT32_MIN / -1 is handled deterministically.
+- 0Bh CpuSet: copy/fill in halfword or word units, with fixed-source fill and alignment validation.
+- 0Ch CpuFastSet: copy/fill in word units; NDS word counts need not be rounded to eight words.
+- 0Dh Sqrt: unsigned 32-bit integer square root.
+
+Other SWIs return Unimplemented. The current HLE API returns Handled, Waiting, or an explicit error; it does not block a host thread. The synthetic native smoke path demonstrates ARM and Thumb SWI trap -> exception entry -> HLE dispatch, along with scheduler, timer, IRQ, and DMA interaction. This is an integration test, not a retail BIOS boot or playable game.
+
+## P4 verification
+
+Host tests and Android arm64 APK build:
+
+~~~sh
+cmake -S tests/host -B build/host -DCMAKE_BUILD_TYPE=Release
+cmake --build build/host --parallel
+ctest --test-dir build/host --output-on-failure
+./build/host/dsdou_host_tests --reporter compact
+gradle --no-daemon :app:assembleDebug
+~~~
+
+Combined milestone verification:
+
+~~~sh
+bash scripts/verify-p4.sh
+~~~
+
+No physical Android device/runtime test is claimed. A successful APK build establishes compilation and packaging only.
+
+## P4 deferred beyond this milestone
+
+- Automatic CPU IRQ polling/delivery in the main emulator execution loop, complete interrupt priorities and CPSR mask timing
+- Full BIOS interrupt-check RAM semantics and exact WaitByLoop timing
+- Full ARM7/ARM9 DMA trigger matrices, bus arbitration, CPU stalls, fill mode, cartridge/FIFO modes, and complete access restrictions
+- Accurate timer/DMA cycle timing, bus wait states, sequential/non-sequential memory timing
+- GPU engines, 2D/3D rendering, VBlank/HBlank display timing, VRAM bank control
+- Audio, cartridge protocol and real DS ROM loading
+- Full CP15, cache, MPU, TCM configuration and exception/abort handling
+- Complete ARM/Thumb ISA, AOT, save states, and physical device testing
+
+## P4 hardware references
+
+- [GBATEK — DS Interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm)
+- [GBATEK — DS Timers](https://problemkaputt.de/gbatek-ds-timers.htm)
+- [GBATEK — DS DMA Transfers](https://problemkaputt.de/gbatek-ds-dma-transfers.htm)
+- [GBATEK — ARM CPU Exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm)
+- [GBATEK — BIOS Function Summary](https://problemkaputt.de/gbatek-bios-function-summary.htm)
+- [GBATEK — BIOS Memory Copy](https://problemkaputt.de/gbatek-bios-memory-copy.htm)
+- [GBATEK — BIOS Arithmetic Functions](https://problemkaputt.de/gbatek-bios-arithmetic-functions.htm)
+- [GBATEK — BIOS Halt Functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm)
+- [GBATEK — BIOS Misc Functions](https://problemkaputt.de/gbatek-bios-misc-functions.htm)
