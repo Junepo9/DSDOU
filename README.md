@@ -14,15 +14,15 @@ The interpreter now has a tested Thumb subset for common ALU, shift, load/store,
 
 P3 is not a Nintendo DS hardware boot. There is no BIOS HLE, firmware, DS cartridge protocol, GPU, audio, timers, or DMA behavior. Emulator::start() is not connected to the loader, and runFrame() remains a frame-counter placeholder. No retail DS game boots or runs.
 
-**P3 CI evidence:** [GitHub Actions run #50360765649](https://github.com/Junepo9/DSDOU/actions/runs/50360765649) — conclusion: **success**. Both the host core test job and Android arm64 APK build job passed.
+**P3 CI evidence:** [GitHub Actions run #108](https://github.com/Junepo9/DSDOU/actions/runs/50361250138) — conclusion: **success** on commit `2695e8738d18e5b07d78ad19898993ad25081652`. Both the host core test job and Android arm64 APK build job passed.
 
 Raw Catch2 output from that run:
 ~~~text
-RNG seed: 3742548974
+RNG seed: 1513856371
 All tests passed (444 assertions in 52 test cases)
 ~~~
 
-Latest P3 implementation commit (before this dedicated README documentation commit): `a4b7e75f200ca7086181b03856dabc339a970d52`.
+Latest P3 implementation commit: `a4b7e75f200ca7086181b03856dabc339a970d52`. Latest pre-README follow-up commit on `main`: `2695e8738d18e5b07d78ad19898993ad25081652`. This README update is committed separately as a documentation-only commit.
 
 ## Platform targets
 
