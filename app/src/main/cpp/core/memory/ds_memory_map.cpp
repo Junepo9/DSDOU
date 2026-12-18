@@ -1,4 +1,5 @@
 #include "ds_memory_map.h"
+#include <cstdio>
 namespace dsdou::memory {
 namespace {constexpr uint8_t kBoth=3;constexpr uint64_t kMain=0x4D41494E,kItcm=0x4954434D,kDtcm=0x4454434D,kA7=0x41524D375752414D,kW0=0x5752414D30,kW1=0x5752414D31;}
 WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),translate_(std::move(t)){}
@@ -22,6 +23,8 @@ DsMemoryMap::DsMemoryMap(){
  [](unsigned,uint32_t,AccessKind,uint32_t){return true;});
  arm9Io_=std::make_shared<MmioRegion>(arm9Mmio_);arm7Io_=std::make_shared<MmioRegion>(arm7Mmio_);
  ready_=mapCommon(arm9_,true)&&mapCommon(arm7_,false);
+ auto invalid=[](uint32_t a,unsigned w,AccessKind k,BusError e){std::fprintf(stderr,"DSDOU invalid bus access: addr=0x%08X width=%u kind=%u error=%u\\n",a,w,unsigned(k),unsigned(e));};
+ arm9_.setInvalidAccessHandler(invalid);arm7_.setInvalidAccessHandler(invalid);
  configureWram(0);
 }
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
