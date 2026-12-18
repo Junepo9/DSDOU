@@ -79,6 +79,7 @@ TEST_CASE("P5 force blank produces white output regardless of BG memory") {
 TEST_CASE("P5 renderer scroll registers change the tile sample deterministically") {
     memory::DsMemoryMap map;
     auto& bus = map.arm9Bus();
+    REQUIRE(bus.write8(0x04000240, 0x81, memory::CpuArm9));
     REQUIRE(bus.write32(0x04000000, (1u << 16) | (1u << 8), memory::CpuArm9));
     REQUIRE(bus.write16(0x04000008, 1u << 2, memory::CpuArm9));
     REQUIRE(bus.write16(0x04000010, 1, memory::CpuArm9));

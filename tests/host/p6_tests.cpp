@@ -57,12 +57,12 @@ TEST_CASE("P6 Engine B BG and OBJ windows require their documented physical bank
     REQUIRE(value == 0x369C);
 }
 
-TEST_CASE("P6 unsupported VRAM bank function does not alias a graphics window") {
+TEST_CASE("P6 invalid VRAM bank offset is rejected without creating an alias") {
     memory::DsMemoryMap map;
     auto& bus = map.arm9Bus();
     uint16_t value = 0;
 
-    REQUIRE_FALSE(bus.write8(0x04000240, 0x87, memory::CpuArm9)); // A: reserved MST=7 is rejected
+    REQUIRE_FALSE(bus.write8(0x04000240, 0x92, memory::CpuArm9)); // A: OBJ OFS=2 is unsupported
     REQUIRE_FALSE(bus.read16(0x06000000, value, memory::CpuArm9));
     REQUIRE_FALSE(bus.read16(0x06800000, value, memory::CpuArm9));
 }
