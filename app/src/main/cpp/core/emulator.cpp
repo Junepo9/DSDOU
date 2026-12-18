@@ -4,12 +4,10 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
-#include <limits>
-#include <utility>
 namespace dsdou {
 namespace {
-template<class Cpu>
-uint32_t executeCpu(Cpu&cpu,memory::MemoryBus&bus,memory::AccessKind access,
+template<class CpuState>
+uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
  interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted){
  auto&irq=map.irqController();
  if(halted)return 1;
@@ -23,14 +21,14 @@ uint32_t executeCpu(Cpu&cpu,memory::MemoryBus&bus,memory::AccessKind access,
  const auto step=cpu::interp::stepArm(state,bus,access);
  if(step.status==cpu::interp::StepStatus::Exception){
   const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
-  if(cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
+  if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
-   waiting=true;waitMask=swi==0x04?cpu.r[1]:swi==0x05?1u:0u;
+   waiting=true;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
    return std::max(1u,step.cycles);
   }
   if(hle.status==bios::HleStatus::Handled||hle.status==bios::HleStatus::DivideByZero){
-   if(cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
+   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
    return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
   }
   halted=true;return 1;
@@ -73,8 +71,6 @@ std::uint32_t Emulator::runFrame(){
  if(!initialized_||!running_||!machine_||!scheduler_)return 0;
  auto&map=*machine_->memoryMap;
  const uint64_t target=map.displayTiming().completedFrames()+1;
- bool wait9=false,wait7=false,halt9=false,halt7=false;
- uint32_t mask9=0,mask7=0;
  constexpr uint64_t kMaxPairsPerFrame=1000000;
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
