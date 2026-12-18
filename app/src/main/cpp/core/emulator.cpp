@@ -81,10 +81,10 @@ std::uint32_t Emulator::runFrame(){
    [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_);}
   );
  }
- if(map.displayTiming().completedFrames()<target)return 0;
+ if(map.displayTiming().completedFrames()<target){running_=false;return 0;}
  frameCount_=uint32_t(map.displayTiming().completedFrames());
  const auto rendered=renderer_.render(map,framebuffer_);
- if(rendered==gpu::RenderStatus::InvalidMemory)return 0;
+ if(rendered==gpu::RenderStatus::InvalidMemory){running_=false;return 0;}
  return frameCount_;
 }
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
