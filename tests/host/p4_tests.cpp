@@ -1,0 +1,89 @@
+#include <catch2/catch_test_macros.hpp>
+#include "scheduler/deterministic_scheduler.h"
+#include "interrupts/irq_controller.h"
+
+#include <cstdint>
+#include <vector>
+
+using namespace dsdou;
+
+TEST_CASE("P4 scheduler advances in a fixed ARM9 then ARM7 order") {
+    scheduler::DeterministicScheduler clock;
+    std::vector<int> order;
+    auto arm9 = [&]() -> uint32_t { order.push_back(9); return 2; };
+    auto arm7 = [&]() -> uint32_t { order.push_back(7); return 1; };
+
+    clock.stepInstructionPair(arm9, arm7);
+
+    REQUIRE(order == std::vector<int>{9, 7});
+    REQUIRE(clock.now() == 4); // ARM9 cycles are 1 master tick; ARM7 cycles are 2.
+}
+
+TEST_CASE("P4 scheduler dispatches equal-timestamp events in insertion order") {
+    scheduler::DeterministicScheduler clock;
+    std::vector<int> events;
+    clock.scheduleAt(2, [&] { events.push_back(1); });
+    clock.scheduleAt(2, [&] { events.push_back(2); });
+    clock.scheduleAt(4, [&] { events.push_back(3); });
+
+    clock.stepInstructionPair([] { return 2u; }, [] { return 1u; });
+
+    REQUIRE(events == std::vector<int>{1, 2, 3});
+    REQUIRE(clock.now() == 4);
+}
+
+TEST_CASE("P4 scheduler produces identical event traces across repeated runs") {
+    const auto run = [] {
+        scheduler::DeterministicScheduler clock;
+        std::vector<uint64_t> trace;
+        clock.scheduleAt(1, [&] { trace.push_back(clock.now()); });
+        clock.scheduleAt(3, [&] { trace.push_back(clock.now()); });
+        clock.stepInstructionPair([] { return 1u; }, [] { return 1u; });
+        clock.stepInstructionPair([] { return 1u; }, [] { return 1u; });
+        return trace;
+    };
+    REQUIRE(run() == run());
+}
+
+TEST_CASE("IRQ controller requires IME and an enabled pending source") {
+    interrupts::IrqController irq;
+    constexpr uint32_t timer0 = 1u << 3;
+    irq.raise(interrupts::CpuId::Arm9, timer0);
+    irq.writeIe(interrupts::CpuId::Arm9, timer0);
+    REQUIRE_FALSE(irq.irqAsserted(interrupts::CpuId::Arm9));
+    irq.writeIme(interrupts::CpuId::Arm9, 1);
+    REQUIRE(irq.irqAsserted(interrupts::CpuId::Arm9));
+    irq.writeIe(interrupts::CpuId::Arm9, 0);
+    REQUIRE_FALSE(irq.irqAsserted(interrupts::CpuId::Arm9));
+}
+
+TEST_CASE("IRQ IF is write-one-to-acknowledge and CPU controllers are isolated") {
+    interrupts::IrqController irq;
+    constexpr uint32_t timer0 = 1u << 3;
+    constexpr uint32_t dma0 = 1u << 8;
+    irq.raise(interrupts::CpuId::Arm9, timer0 | dma0);
+    irq.raise(interrupts::CpuId::Arm7, dma0);
+    irq.writeIf(interrupts::CpuId::Arm9, timer0);
+
+    REQUIRE(irq.readIf(interrupts::CpuId::Arm9) == dma0);
+    REQUIRE(irq.readIf(interrupts::CpuId::Arm7) == dma0);
+    irq.writeIf(interrupts::CpuId::Arm7, dma0);
+    REQUIRE(irq.readIf(interrupts::CpuId::Arm7) == 0);
+    REQUIRE(irq.readIf(interrupts::CpuId::Arm9) == dma0);
+}
+
+TEST_CASE("IRQ controller reports the enabled pending bitmask per CPU") {
+    interrupts::IrqController irq;
+    constexpr uint32_t timer0 = 1u << 3;
+    constexpr uint32_t timer1 = 1u << 4;
+    irq.writeIme(interrupts::CpuId::Arm9, 1);
+    irq.writeIe(interrupts::CpuId::Arm9, timer0 | timer1);
+    irq.raise(interrupts::CpuId::Arm9, timer0 | timer1);
+    irq.writeIe(interrupts::CpuId::Arm7, timer1);
+    irq.raise(interrupts::CpuId::Arm7, timer1);
+
+    REQUIRE(irq.pendingEnabled(interrupts::CpuId::Arm9) == (timer0 | timer1));
+    REQUIRE(irq.pendingEnabled(interrupts::CpuId::Arm7) == timer1);
+    REQUIRE(irq.irqAsserted(interrupts::CpuId::Arm9));
+    REQUIRE_FALSE(irq.irqAsserted(interrupts::CpuId::Arm7));
+}
