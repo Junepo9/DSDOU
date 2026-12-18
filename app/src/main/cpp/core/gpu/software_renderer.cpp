@@ -36,18 +36,18 @@ bool sampleTextPixel(memory::MemoryBus& bus,uint32_t charBase,uint32_t mapBase,
  uint32_t px=x&7u,py=y&7u;
  if(hflip)px=7u-px;
  if(vflip)py=7u-py;
- uint32_t paletteIndex=0;
+ uint32_t paletteIndex=0,pixelIndex=0;
  if((cnt&(1u<<7))!=0){
   uint8_t index=0;
   if(!read8(bus,charBase+tile*64u+py*8u+px,index))return false;
-  paletteIndex=index;
+  pixelIndex=index;paletteIndex=index;
  }else{
   uint8_t packed=0;
   if(!read8(bus,charBase+tile*32u+py*4u+(px>>1),packed))return false;
   const uint32_t index=(px&1u)?(packed>>4):(packed&15u);
-  paletteIndex=((entry>>12)&15u)*16u+index;
+  pixelIndex=index;paletteIndex=((entry>>12)&15u)*16u+index;
  }
- if(paletteIndex==0)return true; // color zero is transparent for text BGs
+ if(pixelIndex==0)return true; // color zero is transparent for text BGs
  uint16_t rgb=0;
  if(!read16(bus,paletteBase+paletteIndex*2u,rgb))return false;
  sample.visible=true;sample.color=color(rgb);
@@ -71,6 +71,85 @@ bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBa
  if(!read16(bus,bgBase+screenBase+(y*width+x)*2u,value))return false;
  if((value&0x8000u)==0)return true; // NDS direct-color alpha clear
  sample.visible=true;sample.color=color(value);
+ return true;
+}
+
+bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t mosaic,
+ const std::vector<uint8_t>& bgPriorities,std::vector<uint32_t>& pixels,bool& unsupported){
+ if((dispcnt&(1u<<12))==0)return true;
+ // The current OBJ renderer implements normal 1D tiled sprites. 2D tile mapping,
+ // affine transforms, semi-transparency, OBJ windows, and bitmap OBJs are explicit gaps.
+ if((dispcnt&(1u<<4))==0){unsupported=true;return true;}
+ const uint32_t objBase=engineB?0x06600000u:0x06400000u;
+ const uint32_t paletteBase=engineB?0x05000600u:0x05000200u;
+ const uint32_t oamBase=engineB?0x07000400u:0x07000000u;
+ const uint32_t boundary=32u<<((dispcnt>>20)&3u);
+ std::vector<uint16_t> ranks(pixels.size(),0xFFFFu);
+ std::vector<uint32_t> colors(pixels.size(),0u);
+ static constexpr uint8_t widths[3][4]={{8,16,32,64},{16,32,32,64},{8,8,16,32}};
+ static constexpr uint8_t heights[3][4]={{8,16,32,64},{8,8,16,32},{16,32,32,64}};
+ for(unsigned index=0;index<128;++index){
+  uint16_t attr0=0,attr1=0,attr2=0;
+  if(!read16(bus,oamBase+index*8u,attr0)||
+     !read16(bus,oamBase+index*8u+2u,attr1)||
+     !read16(bus,oamBase+index*8u+4u,attr2))return false;
+  const bool affine=(attr0&(1u<<8))!=0;
+  const bool disabled=!affine&&(attr0&(1u<<9))!=0;
+  const unsigned mode=(attr0>>10)&3u;
+  if(affine){unsupported=true;continue;}
+  if(disabled)continue;
+  if(mode!=0u){unsupported=true;continue;}
+  const unsigned shape=(attr0>>14)&3u,size=(attr1>>14)&3u;
+  if(shape>=3u)continue;
+  const uint32_t width=widths[shape][size],height=heights[shape][size];
+  int originX=int(attr1&0x1FFu);if(originX>=256)originX-=512;
+  int originY=int(attr0&0xFFu);if(originY>=192)originY-=256;
+  const bool color256=(attr0&(1u<<13))!=0;
+  const bool mosaicEnabled=(attr0&(1u<<12))!=0;
+  uint32_t tileNumber=attr2&0x03FFu;
+  if(color256)tileNumber&=~1u;
+  if(!engineB&&(dispcnt&7u)>=3u&&tileNumber<512u)continue;
+  const uint32_t tileBytes=color256?64u:32u;
+  const uint32_t tilesWide=width/8u;
+  const uint32_t tileBase=tileNumber*boundary;
+  const uint32_t rowStride=tilesWide*tileBytes;
+  const unsigned priority=(attr2>>10)&3u;
+  const unsigned paletteBank=(attr2>>12)&15u;
+  const bool hflip=(attr1&(1u<<12))!=0,vflip=(attr1&(1u<<13))!=0;
+  const uint32_t mosaicW=((mosaic>>8)&15u)+1u,mosaicH=((mosaic>>12)&15u)+1u;
+  for(uint32_t localY=0;localY<height;++localY){
+   const int screenY=originY+int(localY);
+   if(screenY<0||screenY>=int(Framebuffer::kHeight))continue;
+   for(uint32_t localX=0;localX<width;++localX){
+    const int screenX=originX+int(localX);
+    if(screenX<0||screenX>=int(Framebuffer::kWidth))continue;
+    uint32_t sx=hflip?(width-1u-localX):localX;
+    uint32_t sy=vflip?(height-1u-localY):localY;
+    if(mosaicEnabled){sx=(sx/mosaicW)*mosaicW;sy=(sy/mosaicH)*mosaicH;}
+    const uint32_t tileX=sx>>3,tileY=sy>>3,px=sx&7u,py=sy&7u;
+    const uint32_t tileAddress=objBase+tileBase+tileY*rowStride+tileX*tileBytes;
+    uint32_t pixelIndex=0;
+    if(color256){
+     uint8_t value=0;if(!read8(bus,tileAddress+py*8u+px,value))return false;
+     pixelIndex=value;
+    }else{
+     uint8_t packed=0;if(!read8(bus,tileAddress+py*4u+(px>>1),packed))return false;
+     pixelIndex=(px&1u)?(packed>>4):(packed&15u);
+    }
+    if(pixelIndex==0)continue;
+    const uint32_t paletteIndex=color256?pixelIndex:paletteBank*16u+pixelIndex;
+    uint16_t raw=0;if(!read16(bus,paletteBase+paletteIndex*2u,raw))return false;
+    const uint32_t outIndex=uint32_t(screenY)*Framebuffer::kWidth+uint32_t(screenX);
+    const uint16_t rank=uint16_t((priority<<7)|index);
+    if(rank<ranks[outIndex]){ranks[outIndex]=rank;colors[outIndex]=color(raw);}
+   }
+  }
+ }
+ for(std::size_t i=0;i<pixels.size();++i){
+  if(ranks[i]==0xFFFFu)continue;
+  const unsigned objPriority=ranks[i]>>7;
+  if(objPriority<=bgPriorities[i])pixels[i]=colors[i]; // OBJ wins equal-priority BG ties
+ }
  return true;
 }
 
@@ -112,6 +191,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  }
 
  bool unsupported=false;
+ std::vector<uint8_t> bgPriorities(pixels.size(),4u);
  for(unsigned y=0;y<Framebuffer::kHeight;++y){
   for(unsigned x=0;x<Framebuffer::kWidth;++x){
    uint32_t bestColor=backdrop;
@@ -149,9 +229,11 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      bestPriority=priority;bestBg=bg;bestColor=sample.color;
     }
    }
-   pixels[y*Framebuffer::kWidth+x]=bestColor;
+   const std::size_t outIndex=y*Framebuffer::kWidth+x;
+   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
   }
  }
+ if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,pixels,unsupported))return RenderStatus::InvalidMemory;
  return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
 }
 }
