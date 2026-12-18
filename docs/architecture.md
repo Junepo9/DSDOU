@@ -1,4 +1,77 @@
-# DSDOU architecture (P4)
+# DSDOU architecture (P6)
+
+
+## P6 current implementation: VRAM, dual-screen 2D, OBJ, timing, and input
+
+This section describes the current P6 implementation. It is a deterministic research-stage subset, not a cycle-accurate or playable retail-game emulator.
+
+### VRAMCNT routing
+
+VRAM banks A-I have independent backing stores. The VRAMCNT registers are A-G at `0x04000240-0x04000246`, followed by WRAMCNT at `0x04000247`, then VRAMCNT_H at `0x04000248` and VRAMCNT_I at `0x04000249`. Bank sizes are A-D 128 KiB, E 64 KiB, F/G 16 KiB, H 32 KiB, and I 16 KiB.
+
+Supported enabled mappings:
+
+| VRAMCNT mode | Supported destination |
+|---|---|
+| MST 0 | LCDC window; banks are concatenated in A-to-I order |
+| MST 1, A-D | Engine A BG window, OFS selects 128 KiB slots |
+| MST 1, E | Engine A BG window at offset 0 |
+| MST 1, F/G | Engine A BG window; OFS selects 16 KiB / 64 KiB offset combinations |
+| MST 1, H | Engine B BG window at offset 0 |
+| MST 1, I | Engine B BG window at offset 32 KiB |
+| MST 2, A/B | Engine A OBJ window; OFS selects 128 KiB slots |
+| MST 2, C/D | ARM7 VRAM window; OFS selects 128 KiB slots |
+| MST 2, E | Engine A OBJ window at offset 0 |
+| MST 2, F/G | Engine A OBJ window; OFS selects 16 KiB / 64 KiB offset combinations |
+| MST 2, I | Engine B OBJ window |
+| MST 4, C | Engine B BG window |
+| MST 4, D | Engine B OBJ window |
+
+An enabled MST/OFS combination outside this routing subset is rejected and logged instead of being silently treated as mapped memory. Disabled banks may retain an MST value without activating a mapping. Extended-palette, texture, and other unsupported destinations are not mapped. ARM9 VRAM byte writes are rejected; halfword and word writes are supported.
+
+### 2D composition and framebuffer handoff
+
+The renderer produces two independent 256×192 ARGB8888 buffers: `Framebuffer::pixels` is the top screen and `Framebuffer::bottomPixels` is the bottom screen. Android presents them as one vertically stacked 256×384 image through the existing native-window path. The frame loop remains scheduler-driven; Android presentation timing does not advance guest time.
+
+Engine A supports Mode 0 BG0-BG3 text/tile layers, 4bpp and 8bpp tiles, per-layer scroll, palette banks, BG priority, and BG mosaic. BG0 wins equal-priority BG ties, followed by BG1, BG2, then BG3. Engine A also supports a direct-color bitmap subset for Modes 3, 4, and 5; bit 15 is used as the transparent/visible flag. Unsupported affine BG paths are reported as `UnsupportedMode`.
+
+Engine B currently supports Mode 0 BG0 text rendering, its own BG VRAM/palette/OAM windows, and force blank. Other Engine B BG layers and bitmap/affine paths are not implemented.
+
+### Normal OBJ subset
+
+Normal non-affine tiled sprites are supported with 1D OBJ tile mapping, 4bpp/8bpp tiles, 4bpp palette-bank selection, transparency, normal size/shape combinations, H/V flips, mosaic, and OBJ priority. Lower OAM index wins between sprites at equal OBJ priority; OBJ wins a tie against a BG layer of the same priority. Engine A and Engine B use separate OBJ VRAM, palette, and OAM windows.
+
+2D OBJ tile mapping, affine OBJ transforms, semi-transparent OBJ, OBJ-window mode, and bitmap OBJ mode are explicitly unsupported. The renderer does not claim full OBJ blending or window accuracy.
+
+### Display timing and interrupts
+
+The deterministic display model uses 355 dots per scanline and 263 scanlines per frame, with 256×192 visible pixels. HBlank begins at dot 256; VBlank begins at scanline 192. The scheduler mapping is 12 ARM9 scheduler ticks per dot, 4,260 ticks per scanline, and 1,120,380 ticks per frame. This mapping is deterministic, not cycle-accurate: instruction timing, wait states, arbitration, cache effects, and DMA stalls remain simplified.
+
+DISPSTAT exposes VBlank/HBlank/VCOUNT-match status. Enabled VBlank, HBlank, and 9-bit VCOUNT-match IRQs route independently to ARM9 and ARM7 using IF bits 0, 1, and 2. HBlank also triggers the existing DMA HBlank event. Exact sub-dot interrupt latency and all display capture/brightness features are not modeled.
+
+### Keypad and touchscreen input
+
+- KEYINPUT at `0x04000130` is active-low for the ten standard keys. The low byte is readable by byte access.
+- KEYCNT at `0x04000132` supports the IRQ-enable bit and OR/AND key-condition subset; keypad IRQ is IF bit 12 and is evaluated on key-state changes.
+- ARM7 EXTKEYIN at `0x04000136` exposes active-low X/Y and pen-down state.
+- ARM7 SPICNT/SPIDATA at `0x040001C0/0x040001C2` expose an immediate-transfer subset for the touchscreen controller. TSC channel 5 returns X and channel 1 returns Y as 12-bit samples. SPI IRQ uses IF bit 23.
+
+The native input API receives state changes from Android key and touch events; it is not called once per rendered frame. Keyboard mappings include Z/X for A/B, Tab/Enter for Select/Start, arrow keys for the D-pad, and Q/W for L/R. C/V map X/Y. Touch coordinates in the lower half of the stacked screen are linearly mapped to an approximate 12-bit ADC range. Firmware calibration, pressure sensing, exact SPI transfer timing, and other SPI devices are not implemented.
+
+### P6 synthetic verification
+
+`makeSyntheticP6HomebrewImage()` is a hand-built homebrew fixture. Its ARM9 program configures Engine A BG0/BG1, Engine B BG0, palette/tile/map data, VBlank IRQ, and reads KEYINPUT into main RAM. Host Catch2 tests verify both screen hashes, the key-state readback, VRAM routing, rendering, IRQ timing, and SPI input. `nativeSmokeTestCore()` runs the same P6 fixture through the native emulator path.
+
+Run `bash scripts/verify-p6.sh` to execute host tests and build the Android arm64 debug APK.
+
+### P6 research references
+
+- GBATEK, [DS Video and display timing](https://problemkaputt.de/gbatek-ds-video-stuff.htm)
+- GBATEK, [DS BG modes and control](https://problemkaputt.de/gbatek-ds-video-bg-modes-control.htm)
+- GBATEK, [DS VRAM memory control](https://problemkaputt.de/gbatek-ds-memory-control-vram.htm)
+- GBATEK, [DS OBJ/OAM attributes](https://problemkaputt.de/gbatek-ds-video-objs.htm)
+- GBATEK, [DS I/O register map](https://problemkaputt.de/gbatek-ds-i-o-maps.htm)
+- Android NDK, [ANativeWindow reference](https://developer.android.com/ndk/reference/group/a-native-window)
 
 ## Platform boundary
 
