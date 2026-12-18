@@ -1,5 +1,6 @@
 #include "software_renderer.h"
 #include "../memory/ds_memory_map.h"
+#include <cstdio>
 namespace dsdou::gpu {
 namespace {
 bool read16(memory::MemoryBus&b,uint32_t a,uint16_t&v){return b.read16(a,v,memory::CpuArm9);}
