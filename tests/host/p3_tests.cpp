@@ -224,6 +224,22 @@ TEST_CASE("Thumb word and byte memory operations use the selected memory bus") {
     REQUIRE(cpu.r[3] == 0xA5);
 }
 
+TEST_CASE("Thumb halfword load and store preserve width and bounds") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x2800, ram));
+    REQUIRE(bus.write16(0x2800, 0x8008, memory::CpuArm9)); // STRH r0,[r1,#0]
+    REQUIRE(bus.write16(0x2802, 0x880A, memory::CpuArm9)); // LDRH r2,[r1,#0]
+    cpu::Arm9State cpu;
+    cpu.setThumbMode(true);
+    cpu.r[15] = 0x2800;
+    cpu.r[0] = 0xBEEF;
+    cpu.r[1] = 0x2830;
+    REQUIRE(cpu::interp::stepArm(cpu, bus).status == cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu::interp::stepArm(cpu, bus).status == cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu.r[2] == 0xBEEF);
+}
+
 TEST_CASE("Thumb conditional and unconditional branches use current PC plus four") {
     auto ram = std::make_shared<memory::RamRegion>(64);
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
