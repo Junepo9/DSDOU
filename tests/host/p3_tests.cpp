@@ -240,6 +240,22 @@ TEST_CASE("Thumb halfword load and store preserve width and bounds") {
     REQUIRE(cpu.r[2] == 0xBEEF);
 }
 
+TEST_CASE("Thumb register shifts handle 32-bit edge counts and carry") {
+    auto ram = std::make_shared<memory::RamRegion>(32);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x2C00, ram));
+    REQUIRE(bus.write16(0x2C00, 0x4088, memory::CpuArm9)); // LSL r0,r1
+    cpu::Arm9State cpu;
+    cpu.setThumbMode(true);
+    cpu.r[15] = 0x2C00;
+    cpu.r[0] = 0x80000001;
+    cpu.r[1] = 32;
+    REQUIRE(cpu::interp::stepArm(cpu, bus).status == cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu.r[0] == 0);
+    REQUIRE(cpu.cpsr.z());
+    REQUIRE(cpu.cpsr.c());
+}
+
 TEST_CASE("Thumb conditional and unconditional branches use current PC plus four") {
     auto ram = std::make_shared<memory::RamRegion>(64);
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
