@@ -64,8 +64,9 @@ std::vector<uint8_t> makeSyntheticP5HomebrewImage(){
  auto movImm=[&](unsigned rd,uint32_t value){code.push_back(0xE3A00000u|(rd<<12)|(value&0xFFu));};
  auto swi=[&](uint8_t number){code.push_back(0xEF000000u|(uint32_t(number)<<16));};
  auto str=[&](unsigned rd,unsigned rn){code.push_back(0xE5800000u|(rn<<16)|(rd<<12));};
+ auto strb=[&](unsigned rd,unsigned rn){code.push_back(0xE5C00000u|(rn<<16)|(rd<<12));};
  // Enable physical bank A as Engine A BG VRAM before touching the BG window.
- ldr(0,55);movImm(1,0x81);str(1,0);
+ ldr(0,55);movImm(1,0x81);strb(1,0);
  // Palette[1] = red (BGR555), BG0CNT = charbase 1, screen map entry = tile 0.
  ldr(0,40);ldr(1,41);movImm(2,1);swi(0x0B);
  ldr(0,42);ldr(1,43);movImm(2,1);swi(0x0B);

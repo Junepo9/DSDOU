@@ -113,6 +113,9 @@ TEST_CASE("ARM7 private WRAM mirrors into the shared window when WRAMCNT allocat
 TEST_CASE("VRAM address windows remain CPU-specific placeholders with separate boundaries") {
     memory::DsMemoryMap map;
     REQUIRE(map.ready());
+    REQUIRE(map.arm9Bus().write8(0x04000240, 0x81, memory::CpuArm9)); // A -> Engine A BG
+    REQUIRE(map.arm9Bus().write8(0x04000242, 0x84, memory::CpuArm9)); // C -> Engine B BG
+    REQUIRE(map.arm9Bus().write8(0x04000243, 0x82, memory::CpuArm9)); // D -> ARM7 VRAM
     REQUIRE(map.arm9Bus().write32(0x06000000, 0x11111111, memory::CpuArm9));
     REQUIRE(map.arm9Bus().write32(0x06200000, 0x22222222, memory::CpuArm9));
     REQUIRE(map.arm7Bus().write32(0x06000000, 0x33333333, memory::CpuArm7));
