@@ -20,6 +20,9 @@ bool MmioRegistry::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){
  for(auto&r:registers_)if(r.offset==o){if(!valid(r,w,k)||!r.write)return false;return r.write(w,o,k,v);}
  if(unmodeled_)unmodeled_(o,w,k,true);return true;
 }
+StubMmioRegion::StubMmioRegion(uint32_t n,ReadHandler r,WriteHandler w,uint64_t id):Region(n,Read|Write,id),onRead_(std::move(r)),onWrite_(std::move(w)){}
+bool StubMmioRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){return onRead_&&onRead_(w,o,k,v);}
+bool StubMmioRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){return onWrite_&&onWrite_(w,o,k,v);}
 MmioRegion::MmioRegion(MmioRegistry&r):Region(0x1000,Read|Write),registry_(r){}
 bool MmioRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){return registry_.read(o,w,k,v);}
 bool MmioRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){return registry_.write(o,w,k,v);}
