@@ -8,7 +8,7 @@ namespace dsdou {
 namespace {
 template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions){
  auto&irq=map.irqController();
  if(halted)return 1;
  if(waiting){
@@ -18,7 +18,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
  }
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{state.enterException(cpu::ExceptionKind::Irq);}))return 3;
- const auto step=cpu::interp::stepArm(state,bus,access);
+ ++instructions;\n const auto step=cpu::interp::stepArm(state,bus,access);
  if(step.status==cpu::interp::StepStatus::Exception){
   const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
@@ -39,7 +39,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
 }
 Emulator::~Emulator(){shutdown();}
 bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;return true;}
-void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
+void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
 bool Emulator::start(const std::string&path){
  if(path.empty())return false;
  std::ifstream input(path,std::ios::binary|std::ios::ate);if(!input)return false;
@@ -62,7 +62,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
  });
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
- framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;running_=true;
+ framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;running_=true;
  return true;
 }
 void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;}
@@ -75,8 +75,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_);}
   );
  }
  if(map.displayTiming().completedFrames()<target)return 0;
@@ -88,5 +88,5 @@ std::uint32_t Emulator::runFrame(){
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
 uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.currentPc():0;}
 uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
-uint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
+uint64_t Emulator::debugArm9Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm9Instructions_;}\nuint64_t Emulator::debugArm7Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm7Instructions_;}\nuint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
 }

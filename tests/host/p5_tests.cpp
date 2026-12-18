@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "display/display_timing.h"
-#include "gpu/software_renderer.h"
+#include "gpu/software_renderer.h"\n#include "emulator.h"\n#include "bios/bios_hle.h"\n#include "cpu/arm9/arm9_state.h"\n#include "tests/fixtures/synthetic_homebrew.h"
 #include "memory/ds_memory_map.h"
 #include <array>
 #include <cstdint>
@@ -83,4 +83,81 @@ TEST_CASE("P5 renderer scroll registers change the tile sample deterministically
     REQUIRE(renderer.render(map, frame) == gpu::RenderStatus::Rendered);
     REQUIRE(frame.pixels[0] == 0xFF00FF00u);
     REQUIRE(frame.pixels[1] == 0xFFFF0000u);
+}
+
+TEST_CASE("P5 display VBlank event raises IRQ and enters the ARM9 IRQ vector") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write16(0x04000004,1u<<3,memory::CpuArm9)); // DISPSTAT VBlank IRQ enable
+    REQUIRE(bus.write32(0x04000208,1,memory::CpuArm9));
+    REQUIRE(bus.write32(0x04000210,1,memory::CpuArm9));
+    map.displayTiming().advanceSchedulerTicks(192ull*display::DisplayTiming::kSchedulerTicksPerScanline);
+    REQUIRE(map.displayTiming().scanline()==192);
+    REQUIRE(map.irqController().readIf(interrupts::CpuId::Arm9)==1);
+    cpu::Arm9State state;
+    state.resetForHomebrew(0x02000000);
+    state.cpsr.setFlag(1u<<7,false);
+    REQUIRE(map.irqController().dispatchIfUnmasked(interrupts::CpuId::Arm9,state.cpsr.i(),
+        [&]{state.enterException(cpu::ExceptionKind::Irq);}));
+    REQUIRE(state.currentPc()==0x18);
+    REQUIRE(state.cpsr.mode()==cpu::ProcessorMode::Irq);
+}
+
+TEST_CASE("P5 VBlankIntrWait remains waiting until the display timing event") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write16(0x04000004,1u<<3,memory::CpuArm9));
+    std::array<uint32_t,16> regs{};
+    REQUIRE(bios::BiosHle::execute(0x05,regs,bus,memory::CpuArm9,map.irqController()).status==bios::HleStatus::Waiting);
+    REQUIRE(bios::BiosHle::pollInterruptWait(1,map.irqController(),interrupts::CpuId::Arm9).status==bios::HleStatus::Waiting);
+    map.displayTiming().advanceSchedulerTicks(192ull*display::DisplayTiming::kSchedulerTicksPerScanline);
+    REQUIRE(bios::BiosHle::pollInterruptWait(1,map.irqController(),interrupts::CpuId::Arm9).status==bios::HleStatus::Handled);
+}
+
+TEST_CASE("P5 Emulator starts a validated image and advances both CPUs by one frame") {
+    Emulator emulator;
+    REQUIRE(emulator.init());
+    const auto image=testdata::makeSyntheticHomebrewImage();
+    REQUIRE(emulator.startImage(image.data(),image.size()));
+    REQUIRE(emulator.isRunning());
+    REQUIRE(emulator.runFrame()==1);
+    REQUIRE(emulator.debugCompletedFrames()==1);
+    REQUIRE(emulator.debugArm9Instructions()>0);
+    REQUIRE(emulator.debugArm7Instructions()>0);
+    REQUIRE(emulator.debugArm9Pc()!=0);
+    REQUIRE(emulator.debugArm7Pc()!=0);
+    emulator.stop();
+    REQUIRE_FALSE(emulator.isRunning());
+    REQUIRE(emulator.runFrame()==0);
+}
+
+TEST_CASE("P5 failed image start is transactional for an already running machine") {
+    Emulator emulator;
+    REQUIRE(emulator.init());
+    const auto image=testdata::makeSyntheticHomebrewImage();
+    REQUIRE(emulator.startImage(image.data(),image.size()));
+    REQUIRE(emulator.runFrame()==1);
+    const auto arm9Pc=emulator.debugArm9Pc();
+    const uint8_t invalid[]={0,1,2,3};
+    REQUIRE_FALSE(emulator.startImage(invalid,sizeof(invalid)));
+    REQUIRE(emulator.isRunning());
+    REQUIRE(emulator.debugArm9Pc()==arm9Pc);
+    REQUIRE(emulator.runFrame()==2);
+}
+
+TEST_CASE("P5 repeated emulator instances produce deterministic frame and CPU state") {
+    const auto image=testdata::makeSyntheticHomebrewImage();
+    Emulator a,b;
+    REQUIRE(a.init());REQUIRE(b.init());
+    REQUIRE(a.startImage(image.data(),image.size()));
+    REQUIRE(b.startImage(image.data(),image.size()));
+    for(uint32_t frame=1;frame<=3;++frame){
+        REQUIRE(a.runFrame()==frame);
+        REQUIRE(b.runFrame()==frame);
+    }
+    REQUIRE(a.debugArm9Pc()==b.debugArm9Pc());
+    REQUIRE(a.debugArm7Pc()==b.debugArm7Pc());
+    REQUIRE(a.debugArm9Instructions()==b.debugArm9Instructions());
+    REQUIRE(a.debugArm7Instructions()==b.debugArm7Instructions());
+    REQUIRE(a.framebuffer().pixels==b.framebuffer().pixels);
 }

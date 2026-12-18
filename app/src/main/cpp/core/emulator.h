@@ -20,7 +20,7 @@ public:
  std::uint32_t runFrame();
  bool isRunning()const;
  const gpu::Framebuffer&framebuffer()const{return framebuffer_;}
- uint32_t debugArm9Pc()const;uint32_t debugArm7Pc()const;
+ uint32_t debugArm9Pc()const;uint32_t debugArm7Pc()const;\n uint64_t debugArm9Instructions()const;uint64_t debugArm7Instructions()const;
  uint64_t debugCompletedFrames()const;
 private:
  mutable std::mutex mutex_;
@@ -29,6 +29,6 @@ private:
  std::unique_ptr<scheduler::DeterministicScheduler> scheduler_;
  gpu::SoftwareRenderer renderer_;
  gpu::Framebuffer framebuffer_;
- uint32_t frameCount_=0;\n bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;\n uint32_t waitMaskArm9_=0,waitMaskArm7_=0;
+ uint32_t frameCount_=0;\n bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;\n uint32_t waitMaskArm9_=0,waitMaskArm7_=0;\n uint64_t arm9Instructions_=0,arm7Instructions_=0;
 };
 }
