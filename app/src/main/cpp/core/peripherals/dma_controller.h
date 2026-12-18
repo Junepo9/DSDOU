@@ -40,6 +40,7 @@ private:
     uint64_t completed_ = 0;
     uint64_t failed_ = 0;
 
+    unsigned startTiming(uint32_t control) const;
     bool eventMatches(uint32_t control, DmaStartEvent event) const;
     bool transfer(unsigned channel);
 };

@@ -16,7 +16,7 @@ void DmaController::writeDestination(unsigned channel, uint32_t address) {
 void DmaController::writeControl(unsigned channel, uint32_t value) {
     if (channel >= channels_.size()) return;
     channels_[channel].control = value;
-    if ((value & 0x80000000u) && ((value >> 27) & 7u) == 0) transfer(channel);
+    if ((value & 0x80000000u) && startTiming(value) == 0u) transfer(channel);
 }
 uint32_t DmaController::readSource(unsigned channel) const {
     return channel < channels_.size() ? channels_[channel].source : 0;
@@ -28,9 +28,13 @@ uint32_t DmaController::readControl(unsigned channel) const {
     return channel < channels_.size() ? channels_[channel].control : 0;
 }
 
+unsigned DmaController::startTiming(uint32_t control) const {
+    return cpu_ == interrupts::CpuId::Arm9 ? ((control >> 27) & 7u)
+                                           : ((control >> 28) & 3u);
+}
+
 bool DmaController::eventMatches(uint32_t control, DmaStartEvent event) const {
-    const unsigned timing = cpu_ == interrupts::CpuId::Arm9
-        ? ((control >> 27) & 7u) : ((control >> 28) & 3u);
+    const unsigned timing = startTiming(control);
     if (timing == 1u) return event == DmaStartEvent::VBlank;
     // H-Blank is a supported ARM9 event. ARM7 timing value 2 is cartridge DMA.
     if (cpu_ == interrupts::CpuId::Arm9 && timing == 2u)
