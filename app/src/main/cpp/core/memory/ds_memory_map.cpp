@@ -27,7 +27,7 @@ DsMemoryMap::DsMemoryMap(){
  [this](unsigned,uint32_t,AccessKind,uint32_t v){configureWram(uint8_t(v&3));return true;});
  arm7Mmio_.registerRegister(0x241,MmioWidth8,2,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_==0?0:wramCnt_==3?3:wramCnt_;return true;},
- [](unsigned,uint32_t,AccessKind,uint32_t){return true;});
+ {});
  arm9Io_=std::make_shared<MmioRegion>(arm9Mmio_);arm7Io_=std::make_shared<MmioRegion>(arm7Mmio_);
  auto unmodeled=[](uint32_t o,unsigned w,AccessKind k,bool wr){std::fprintf(stderr,"DSDOU unmodeled MMIO %s: offset=0x%03X width=%u kind=%u\n",wr?"write":"read",o,w,unsigned(k));};
  arm9Mmio_.setUnmodeledAccessHandler(unmodeled);arm7Mmio_.setUnmodeledAccessHandler(unmodeled);
