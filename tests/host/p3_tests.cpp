@@ -183,8 +183,8 @@ TEST_CASE("Thumb MOV CMP ADD SUB immediate and register forms execute with PC pl
         0x2105, // MOV r1,#5
         0x1842, // ADD r2,r0,r1
         0x3A02, // SUB r2,#2
-        0x2A0A, // CMP r2,#10
-        0x3002  // ADD r0,#2
+        0x3002, // ADD r0,#2
+        0x2A0A  // CMP r2,#10
     };
     for (unsigned i = 0; i < 6; ++i)
         REQUIRE(bus.write16(0x1000 + i * 2, code[i], memory::CpuArm9));
