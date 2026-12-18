@@ -1,6 +1,9 @@
 #pragma once
 #include "memory_bus.h"
 #include "mmio.h"
+#include "../interrupts/irq_controller.h"
+#include "../peripherals/timer_bank.h"
+#include "../peripherals/dma_controller.h"
 #include <array>
 namespace dsdou::memory {
 class WindowRegion final:public Region{
@@ -22,6 +25,11 @@ public:
  std::shared_ptr<RamRegion> arm7Wram()const{return arm7Wram_;}
  std::shared_ptr<RamRegion> wramBank(unsigned i)const{return i<2?wram_[i]:nullptr;}
  uint8_t wramCnt()const{return wramCnt_;}
+ interrupts::IrqController& irqController(){return irq_;}
+ peripherals::TimerBank& arm9Timers(){return *arm9Timers_;}
+ peripherals::TimerBank& arm7Timers(){return *arm7Timers_;}
+ peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
+ peripherals::DmaController& arm7Dma(){return *arm7Dma_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
  std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,cartRom_,cartSram_;
@@ -30,6 +38,9 @@ private:
  MmioRegistry arm9Mmio_{0x1000},arm7Mmio_{0x1000};
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
  uint8_t wramCnt_=0;bool ready_=false;
+ interrupts::IrqController irq_;
+ std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
+ std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  void configureWram(uint8_t);
  bool mapCommon(MemoryBus&,bool);
 };
