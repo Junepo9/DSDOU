@@ -46,6 +46,12 @@ private:
  uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
  std::array<uint8_t,9> vramControl_{};
+ std::array<uint16_t,2> keyCnt_{};
+ uint16_t pressedKeys_=0,pressedExtKeys_=0,touchX_=0,touchY_=0x0FFF;
+ bool touchDown_=false;
+ uint16_t spiCnt_=0,tscResult_=0x0FFF;
+ uint8_t spiData_=0,tscPosition_=0;
+ bool tscSelected_=false;
  std::array<std::shared_ptr<RamRegion>,9> vramBanks_{};
  interrupts::IrqController irq_;
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
@@ -53,6 +59,8 @@ private:
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
+ void updateKeypadIrq(interrupts::CpuId);
+ uint8_t transferTouch(uint8_t);
  bool mapCommon(MemoryBus&,bool);
 };
 }

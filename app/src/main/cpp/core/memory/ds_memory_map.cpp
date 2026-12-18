@@ -148,6 +148,41 @@ DsMemoryMap::DsMemoryMap(){
  };
  registerIrq(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerIrq(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
+ auto registerKeypad=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
+  const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
+  registry.registerRegister(0x130,MmioWidth16,mask,true,false,
+   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(0xFC00u|((~pressedKeys_)&0x03FFu));return true;},{});
+  registry.registerRegister(0x132,MmioWidth16,mask,true,false,
+   [this,index](unsigned,uint32_t,AccessKind,uint32_t&v){v=keyCnt_[index];return true;},
+   [this,cpu,index](unsigned,uint32_t,AccessKind,uint32_t v){keyCnt_[index]=uint16_t(v&0xC3FFu);updateKeypadIrq(cpu);return true;});
+ };
+ registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
+ registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
+ arm7Mmio_.registerRegister(0x136,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   uint16_t value=0xFFFFu;
+   if(pressedExtKeys_&1u)value=uint16_t(value&~1u);
+   if(pressedExtKeys_&2u)value=uint16_t(value&~2u);
+   if(touchDown_)value=uint16_t(value&~(1u<<7));
+   v=value;return true;
+  },{});
+ arm7Mmio_.registerRegister(0x1C0,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(spiCnt_&~(1u<<7));return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){
+   const uint16_t next=uint16_t(v&0xCF03u);
+   if((next&(1u<<15))==0||((spiCnt_^next)&(3u<<8))!=0){tscPosition_=0;tscSelected_=false;}
+   spiCnt_=next;return true;
+  });
+ arm7Mmio_.registerRegister(0x1C2,MmioWidth8,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=spiData_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){
+   if((spiCnt_&(1u<<15))==0)spiData_=0;
+   else if(((spiCnt_>>8)&3u)==2u)spiData_=transferTouch(uint8_t(v));
+   else spiData_=0xFFu;
+   if((spiCnt_&(1u<<11))==0){tscPosition_=0;tscSelected_=false;}
+   if(spiCnt_&(1u<<14))irq_.raise(interrupts::CpuId::Arm7,1u<<23);
+   return true;
+  });
  auto registerTimers=[](MmioRegistry& registry,uint8_t mask,peripherals::TimerBank* bank){
   for(unsigned i=0;i<4;++i){
    const uint32_t base=0x100+i*4;
@@ -231,7 +266,40 @@ bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool
  if(!write)value=combined;
  return true;
 }
-void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){(void)keys;(void)extKeys;(void)touchDown;(void)touchX;(void)touchY;}
+void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
+ pressedKeys_=uint16_t(keys&0x03FFu);
+ pressedExtKeys_=uint16_t(extKeys&3u);
+ touchDown_=touchDown;
+ touchX_=uint16_t(touchX&0x0FFFu);
+ touchY_=uint16_t(touchY&0x0FFFu);
+ updateKeypadIrq(interrupts::CpuId::Arm9);
+ updateKeypadIrq(interrupts::CpuId::Arm7);
+}
+void DsMemoryMap::updateKeypadIrq(interrupts::CpuId cpu){
+ const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
+ const uint16_t control=keyCnt_[index],mask=uint16_t(control&0x03FFu);
+ if((control&(1u<<15))==0||mask==0)return;
+ const uint16_t pressed=uint16_t(pressedKeys_&mask);
+ const bool condition=(control&(1u<<14))?pressed==mask:pressed!=0;
+ if(condition)irq_.raise(cpu,1u<<12);
+}
+uint8_t DsMemoryMap::transferTouch(uint8_t value){
+ if(value&0x80u){
+  const unsigned channel=(value>>4)&7u;
+  if(channel==1u)tscResult_=touchDown_?touchY_:0x0FFFu;
+  else if(channel==5u)tscResult_=touchDown_?touchX_:0u;
+  else if(channel==2u)tscResult_=0;
+  else if(channel==3u)tscResult_=touchDown_?0x0100u:0u;
+  else if(channel==4u)tscResult_=touchDown_?0x0F00u:0x0FFFu;
+  else tscResult_=0x0800u;
+  tscPosition_=0;tscSelected_=true;return 0;
+ }
+ if(!tscSelected_)return 0;
+ if(tscPosition_==0){tscPosition_=1;return uint8_t((tscResult_>>5)&0xFFu);}
+ if(tscPosition_==1){tscPosition_=2;return uint8_t((tscResult_<<3)&0xFFu);}
+ if(tscPosition_!=0xFFu)++tscPosition_;
+ return 0;
+}
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
 bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  auto map=[&](uint32_t base,std::shared_ptr<Region>r){return bus.map(base,std::move(r));};
