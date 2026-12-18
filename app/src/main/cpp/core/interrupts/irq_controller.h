@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace dsdou::interrupts {
@@ -30,7 +31,7 @@ private:
         uint32_t flags = 0;
     };
     std::array<Registers, 2> registers_{};
-    static size_t index(CpuId cpu);
+    static std::size_t index(CpuId cpu);
 };
 
 } // namespace dsdou::interrupts
