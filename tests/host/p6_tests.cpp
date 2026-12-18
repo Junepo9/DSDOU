@@ -337,3 +337,58 @@ TEST_CASE("P6 normal OBJ supports H/V flips and 8bpp palette indices") {
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF0000FFu);
 }
+
+TEST_CASE("P6 BG mosaic repeats source pixels and 4bpp bank color zero stays transparent") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000008,(1u<<6)|(1u<<2),memory::CpuArm9)); // mosaic, charbase 1
+ REQUIRE(bus.write16(0x0400004C,1,memory::CpuArm9)); // 2-pixel horizontal mosaic
+ REQUIRE(bus.write16(0x05000000,0x7C00,memory::CpuArm9)); // blue backdrop
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // red
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9)); // green
+ REQUIRE(bus.write16(0x05000020,0x001F,memory::CpuArm9)); // palette bank 1, index 1
+ REQUIRE(bus.write16(0x06000000,0x1000,memory::CpuArm9)); // palette bank 1, tile 0
+ REQUIRE(bus.write32(0x06004000,0x00000021,memory::CpuArm9)); // source pixel 0=1, pixel 1=2
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF0000FFu); // banked color index zero remains transparent
+ REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[1]==0xFFFF0000u); // mosaic repeats pixel 0
+}
+
+TEST_CASE("P6 Engine B OBJ uses its own OAM VRAM and OBJ palette windows") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000243,0x84,memory::CpuArm9)); // D -> Engine B OBJ
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000602,0x03FF,memory::CpuArm9)); // Engine B OBJ palette[1]
+ writeSolid4bppTile(bus,0x06600020,1);
+ REQUIRE(bus.write16(0x07000400,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000402,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000404,1,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.bottomPixels[0]==0xFFFFF8F8u);
+ REQUIRE(frame.pixels[0]==0xFFFFFFFFu);
+}
+
+TEST_CASE("P6 VCOUNT IRQ uses the ninth scanline bit and routes ARM7 HBlank independently") {
+ memory::DsMemoryMap map;
+ auto& a9=map.arm9Bus();
+ REQUIRE(a9.write16(0x04000004,uint16_t((1u<<7)|(1u<<5)),memory::CpuArm9)); // compare line 256
+ map.displayTiming().advanceSchedulerTicks(256ull*display::DisplayTiming::kSchedulerTicksPerScanline);
+ uint32_t flags=0;
+ REQUIRE(map.displayTiming().scanline()==256);
+ REQUIRE(a9.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<2))!=0);
+
+ memory::DsMemoryMap arm7Map;auto& a7=arm7Map.arm7Bus();
+ REQUIRE(a7.write16(0x04000004,uint16_t((1u<<4)|(1u<<5)|(1u<<8)),memory::CpuArm7)); // line 1
+ arm7Map.displayTiming().advanceSchedulerTicks(display::DisplayTiming::kSchedulerTicksPerScanline+
+  256u*display::DisplayTiming::kSchedulerTicksPerDot);
+ REQUIRE(a7.read32(0x04000214,flags,memory::CpuArm7));
+ REQUIRE((flags&(1u<<1))!=0);
+ REQUIRE((flags&(1u<<2))!=0);
+}
