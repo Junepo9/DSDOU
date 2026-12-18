@@ -1,22 +1,13 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(DSDOU LANGUAGES CXX)
-
 add_library(dsdou SHARED
-    jni/jni_bridge.cpp
-    core/emulator.cpp
-)
-
-target_include_directories(dsdou PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/core
-)
-
+ jni/jni_bridge.cpp core/emulator.cpp core/smoke_test.cpp
+ core/cpu/arm9/arm9_state.cpp core/cpu/arm7/arm7_state.cpp
+ core/memory/region.cpp core/memory/mmio.cpp core/memory/memory_bus.cpp
+ core/cpu/interpreter/arm_decode.cpp core/cpu/interpreter/thumb_decode.cpp core/cpu/interpreter/interpreter.cpp)
+target_include_directories(dsdou PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_compile_features(dsdou PRIVATE cxx_std_17)
 target_compile_options(dsdou PRIVATE -Wall -Wextra -Wpedantic)
-
 find_library(log-lib log)
 find_library(android-lib android)
-
-target_link_libraries(dsdou PRIVATE
-    ${log-lib}
-    ${android-lib}
-)
+target_link_libraries(dsdou PRIVATE ${log-lib} ${android-lib})
