@@ -232,5 +232,5 @@ TEST_CASE("P5 synthetic ARM homebrew configures BG0, waits for VBlank, and rende
     REQUIRE(emulator.framebuffer().pixels.size()==256u*192u);
     REQUIRE(emulator.framebuffer().pixels.front()==0xFFFF0000u);
     REQUIRE(emulator.framebuffer().pixels.back()==0xFFFF0000u);
-    for(uint32_t pixel:emulator.framebuffer().pixels)REQUIRE(pixel==0xFFFF0000u);
+    uint64_t hash=1469598103934665603ull;\n    for(uint32_t pixel:emulator.framebuffer().pixels){hash^=pixel;hash*=1099511628211ull;}\n    REQUIRE(hash==8416123421067445123ull);
 }
