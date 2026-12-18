@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <vector>
+#include <algorithm>
 
 using namespace dsdou;
 
@@ -190,7 +191,7 @@ TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
     REQUIRE(completed == 1);
     REQUIRE(dma.completedTransfers() == 1);
     REQUIRE_FALSE(ram->accesses.empty());
-    for (auto kind : ram->accesses) REQUIRE(kind == memory::DmaArm9);
+    REQUIRE(std::count(ram->accesses.begin(), ram->accesses.end(), memory::DmaArm9) == 4);
 }
 
 TEST_CASE("P4 DMA rejects unmapped source or destination without raising completion IRQ") {

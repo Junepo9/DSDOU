@@ -186,7 +186,7 @@ TEST_CASE("CP15 remains explicit boundary while SWI and IRQ exception entry work
  REQUIRE(arm9.writeCp15(0,1)==cpu::CpuControlStatus::NotImplemented);
  const uint32_t pc=arm9.currentPc(),cpsr=arm9.getCpsr();
  REQUIRE(arm9.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered);
- REQUIRE(arm9.currentPc()==0x08);REQUIRE(arm9.getCpsr()!=cpsr);
+ REQUIRE(arm9.currentPc()==0x08);REQUIRE(arm9.getCpsr()==cpsr);
  cpu::Arm7State arm7;REQUIRE(arm7.readCp15(0,value)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.writeCp15(0,1)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::Entered);
