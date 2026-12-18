@@ -543,3 +543,20 @@ TEST_CASE("P6 touchscreen SPI IRQ and released-pen ADC values are deterministic"
  REQUIRE(bus.read16(0x04000136,ext,memory::CpuArm7));
  REQUIRE((ext&(1u<<7))!=0); // pen released
 }
+
+TEST_CASE("P6 Engine B BG0 renders independently and honors force blank") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000242,0x84,memory::CpuArm9)); // C -> Engine B BG
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04001008,1u<<2,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000402,0x7C00,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06200000,0,memory::CpuArm9));
+ writeSolid4bppTile(bus,0x06204000,1);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.bottomPixels[0]==0xFF0000FFu);
+ REQUIRE(frame.pixels[0]==0xFFFFFFFFu); // Engine A remains display-off
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8)|(1u<<7),memory::CpuArm9));
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.bottomPixels[0]==0xFFFFFFFFu); // Engine B force blank
+}
