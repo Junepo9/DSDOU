@@ -75,3 +75,66 @@ TEST_CASE("Instruction fetch requires executable mapping permission"){
 TEST_CASE("ARM7 mode banking and SPSR storage remain distinct"){
  cpu::Arm7State s;s.setMode(cpu::ProcessorMode::User);s.r[13]=0x1111;s.banked.spsr_irq=0xA5A5;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2222;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1111);REQUIRE(s.banked.spsr_irq==0xA5A5);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2222);
 }
+
+#include "rom/nds_header.h"
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <vector>
+
+namespace {
+void put16(std::vector<uint8_t>& b,size_t o,uint16_t v){b[o]=uint8_t(v);b[o+1]=uint8_t(v>>8);}
+void put32(std::vector<uint8_t>& b,size_t o,uint32_t v){for(unsigned i=0;i<4;++i)b[o+i]=uint8_t(v>>(i*8));}
+uint16_t testCrc16(const uint8_t* p,size_t n){uint16_t crc=0xFFFF;for(size_t i=0;i<n;++i){crc^=p[i];for(int bit=0;bit<8;++bit)crc=(crc&1)?uint16_t((crc>>1)^0xA001):uint16_t(crc>>1);}return crc;}
+std::vector<uint8_t> makeSyntheticNdsImage(){
+ std::vector<uint8_t> image(0x8008,0);
+ const char title[]="DSDOU TEST";std::copy(title,title+sizeof(title)-1,image.begin());
+ const char game[]="TST0";std::copy(game,game+4,image.begin()+0x0C);
+ image[0x10]='0';image[0x11]='0';image[0x12]=0;
+ put32(image,0x20,0x4000);put32(image,0x24,0x02000000);put32(image,0x28,0x02000000);put32(image,0x2C,28);
+ put32(image,0x30,0x8000);put32(image,0x34,0x03800000);put32(image,0x38,0x03800000);put32(image,0x3C,8);
+ put32(image,0x40,0x200);put32(image,0x44,0x20);put32(image,0x48,0x220);put32(image,0x4C,0x20);
+ put32(image,0x50,0x240);put32(image,0x54,8);put32(image,0x58,0x248);put32(image,0x5C,8);
+ put32(image,0x80,uint32_t(image.size()));put32(image,0x84,0x4000);
+ // Generate an arbitrary non-logo byte sequence whose CRC matches the documented
+ // fixed logo checksum. No Nintendo logo bytes or ROM data are used.
+ bool found=false;
+ for(uint32_t patch=0;patch<=0xFFFF;++patch){
+  image[0x15A]=uint8_t(patch);image[0x15B]=uint8_t(patch>>8);
+  if(testCrc16(image.data()+0xC0,0x9C)==0xCF56){found=true;break;}
+ }
+ if(!found)throw std::runtime_error("could not synthesize logo-checksum test bytes");
+ put16(image,0x15C,0xCF56);put16(image,0x15E,testCrc16(image.data(),0x15E));
+ const uint32_t arm9[]={0xE3A00007,0xE3A01005,0xE0802001,0xE5832000,0xE5934000,0xE354000C,0xEAFFFFFE};
+ for(size_t i=0;i<7;++i)put32(image,0x4000+i*4,arm9[i]);
+ put32(image,0x8000,0xE3A00003);put32(image,0x8004,0xEAFFFFFE);
+ return image;
+}
+}
+TEST_CASE("NDS header parser reads documented fields and validates checksums"){
+ auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);REQUIRE(parsed.header.title[0]=='D');REQUIRE(parsed.header.gameCode[0]=='T');REQUIRE(parsed.header.makerCode[0]=='0');REQUIRE(parsed.header.unitCode==0);
+ REQUIRE(parsed.header.arm9.romOffset==0x4000);REQUIRE(parsed.header.arm9.entryAddress==0x02000000);REQUIRE(parsed.header.arm9.loadAddress==0x02000000);REQUIRE(parsed.header.arm9.size==28);
+ REQUIRE(parsed.header.arm7.romOffset==0x8000);REQUIRE(parsed.header.arm7.entryAddress==0x03800000);REQUIRE(parsed.header.arm7.loadAddress==0x03800000);REQUIRE(parsed.header.arm7.size==8);
+ REQUIRE(parsed.header.fnt.offset==0x200);REQUIRE(parsed.header.fat.offset==0x220);REQUIRE(parsed.header.arm9Overlay.offset==0x240);REQUIRE(parsed.header.arm7Overlay.offset==0x248);
+}
+TEST_CASE("NDS header parser rejects truncated header"){
+ auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),0x1FF);REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::TruncatedHeader);
+}
+TEST_CASE("NDS header parser rejects bad header checksum"){
+ auto image=makeSyntheticNdsImage();image[0x30]^=1;auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::HeaderChecksumMismatch);
+}
+TEST_CASE("NDS header parser rejects bad logo checksum bytes"){
+ auto image=makeSyntheticNdsImage();image[0xC0]^=1;put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::LogoChecksumMismatch);
+}
+TEST_CASE("NDS header parser rejects unsupported DSi unit code"){
+ auto image=makeSyntheticNdsImage();image[0x12]=2;put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::UnsupportedUnitCode);
+}
+TEST_CASE("NDS header parser rejects ARM9 and ARM7 file sections outside image"){
+ auto image=makeSyntheticNdsImage();put32(image,0x20,0xFFFFFFF0);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9SectionOutOfBounds);
+ image=makeSyntheticNdsImage();put32(image,0x30,0xFFFFFFF0);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm7SectionOutOfBounds);
+}
+TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed section table"){
+ auto image=makeSyntheticNdsImage();put32(image,0x24,0x02000100);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9EntryOutsideSection);
+ image=makeSyntheticNdsImage();put32(image,0x44,0xFFFFFFFF);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::FntSectionOutOfBounds);
+}
