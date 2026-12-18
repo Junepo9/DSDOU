@@ -212,7 +212,7 @@ TEST_CASE("P4 event-triggered DMA waits for its matching scheduler event") {
     peripherals::DmaController dma(interrupts::CpuId::Arm7, bus);
     dma.writeSource(0, 0x02000000);
     dma.writeDestination(0, 0x02000004);
-    dma.writeControl(0, (1u << 31) | (1u << 26) | (2u << 21) | (2u << 23) | (1u << 27) | 1u);
+    dma.writeControl(0, (1u << 31) | (1u << 26) | (2u << 21) | (2u << 23) | (1u << 28) | 1u);
     uint32_t value = 0;
     REQUIRE(bus.read32(0x02000004, value, memory::CpuArm7));
     REQUIRE(value == 0);
