@@ -437,3 +437,51 @@ TEST_CASE("P6 touch-only updates do not retrigger a held keypad IRQ") {
  REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
  REQUIRE((flags&(1u<<12))!=0);
 }
+
+TEST_CASE("P6 VRAM banks E through I route to Engine A and Engine B windows") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000244,0x81,memory::CpuArm9)); // E -> Engine A BG, offset 0
+ REQUIRE(bus.write8(0x04000245,0x91,memory::CpuArm9)); // F -> Engine A BG, offset 0x10000
+ REQUIRE(bus.write8(0x04000246,0x99,memory::CpuArm9)); // G -> Engine A BG, offset 0x14000
+ REQUIRE(bus.write16(0x06000000,0x1111,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06010000,0x2222,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06014000,0x3333,memory::CpuArm9));
+ uint16_t value=0;
+ REQUIRE(bus.read16(0x06000000,value,memory::CpuArm9));REQUIRE(value==0x1111);
+ REQUIRE(bus.read16(0x06010000,value,memory::CpuArm9));REQUIRE(value==0x2222);
+ REQUIRE(bus.read16(0x06014000,value,memory::CpuArm9));REQUIRE(value==0x3333);
+ REQUIRE(bus.write8(0x04000247,0x81,memory::CpuArm9)); // H -> Engine B BG offset 0
+ REQUIRE(bus.write8(0x04000248,0x81,memory::CpuArm9)); // I -> Engine B BG offset 0x8000
+ REQUIRE(bus.write16(0x06200000,0x4444,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06208000,0x5555,memory::CpuArm9));
+ REQUIRE(bus.read16(0x06200000,value,memory::CpuArm9));REQUIRE(value==0x4444);
+ REQUIRE(bus.read16(0x06208000,value,memory::CpuArm9));REQUIRE(value==0x5555);
+ REQUIRE(bus.write8(0x04000248,0x82,memory::CpuArm9)); // I -> Engine B OBJ
+ REQUIRE(bus.write16(0x06600000,0x6666,memory::CpuArm9));
+ REQUIRE(bus.read16(0x06600000,value,memory::CpuArm9));REQUIRE(value==0x6666);
+}
+
+TEST_CASE("P6 VRAM banks C and D can be routed into the ARM7 VRAM window") {
+ memory::DsMemoryMap map;auto&arm9=map.arm9Bus();auto&arm7=map.arm7Bus();
+ REQUIRE(arm9.write8(0x04000242,0x82,memory::CpuArm9)); // C -> ARM7 VRAM offset 0
+ REQUIRE(arm9.write8(0x04000243,0x8A,memory::CpuArm9)); // D -> ARM7 VRAM offset 0x20000
+ REQUIRE(arm7.write16(0x06000000,0xCAFE,memory::CpuArm7));
+ REQUIRE(arm7.write16(0x06020000,0xD00D,memory::CpuArm7));
+ uint16_t value=0;
+ REQUIRE(arm7.read16(0x06000000,value,memory::CpuArm7));REQUIRE(value==0xCAFE);
+ REQUIRE(arm7.read16(0x06020000,value,memory::CpuArm7));REQUIRE(value==0xD00D);
+}
+
+TEST_CASE("P6 affine BG and 2D or affine OBJ paths report unsupported explicitly") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,1u|(1u<<16)|(1u<<11),memory::CpuArm9)); // Mode 1 BG3 affine
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12),memory::CpuArm9)); // OBJ enabled, 2D mapping
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9)); // B -> Engine A OBJ
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12)|(1u<<4),memory::CpuArm9)); // 1D mapping
+ REQUIRE(bus.write16(0x07000000,1u<<8,memory::CpuArm9)); // affine OBJ
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
+}
