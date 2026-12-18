@@ -4,6 +4,10 @@
 #include "tests/fixtures/synthetic_homebrew.h"
 #include "memory/region.h"
 #include "memory/memory_bus.h"
+#include "memory/ds_memory_map.h"
+#include "scheduler/deterministic_scheduler.h"
+#include "bios/bios_hle.h"
+#include "cpu/interpreter/interpreter.h"
 
 namespace dsdou {
 namespace {
@@ -64,5 +68,63 @@ HomebrewSmokeResult runHomebrewBootSmokeTest(){
   arm7First==0xE3A00003u;
  return result;
 }
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success;}catch(...){return false;}}
+
+bool runP4HardwareSmoke(){
+ memory::DsMemoryMap map;if(!map.ready())return false;
+ auto& bus=map.arm9Bus();
+ if(!bus.write32(0x02000000,0x11223344,memory::CpuArm9)||
+    !bus.write32(0x02000004,0x55667788,memory::CpuArm9)||
+    !bus.write32(0x02000008,0xA1B2C3D4,memory::CpuArm9))return false;
+ // Channel 0 immediate copy, channel 1 waits for the injected VBlank placeholder.
+ if(!bus.write32(0x040000B0,0x02000000,memory::CpuArm9)||
+    !bus.write32(0x040000B4,0x02000010,memory::CpuArm9)||
+    !bus.write32(0x040000B8,(1u<<30)|(1u<<26)|2u,memory::CpuArm9))return false;
+ if(!bus.write32(0x040000BC,0x02000008,memory::CpuArm9)||
+    !bus.write32(0x040000C0,0x02000018,memory::CpuArm9)||
+    !bus.write32(0x040000C4,(1u<<31)|(1u<<30)|(1u<<26)|(1u<<27)|1u,memory::CpuArm9))return false;
+ if(!bus.write16(0x04000100,0xFFFE,memory::CpuArm9)||
+    !bus.write16(0x04000102,0x00C0,memory::CpuArm9))return false;
+ constexpr uint32_t irqMask=1u|(1u<<3)|(1u<<8)|(1u<<9);
+ if(!bus.write32(0x04000210,irqMask,memory::CpuArm9)||
+    !bus.write32(0x04000208,1,memory::CpuArm9))return false;
+ scheduler::DeterministicScheduler clock;
+ clock.addTickListener([&](uint64_t ticks){map.arm9Timers().advanceMasterTicks(ticks);});
+ clock.scheduleAt(4,[&]{map.irqController().raise(interrupts::CpuId::Arm9,1u);map.arm9Dma().trigger(peripherals::DmaStartEvent::VBlank);});
+ clock.stepInstructionPair([]{return 4u;},[]{return 0u;});
+ const uint32_t expectedFlags=irqMask;
+ if(clock.now()!=4||clock.dispatchedEvents()!=1||
+    map.irqController().readIf(interrupts::CpuId::Arm9)!=expectedFlags||
+    !map.irqController().irqAsserted(interrupts::CpuId::Arm9))return false;
+ uint32_t copied0=0,copied1=0,eventCopy=0;
+ if(!bus.read32(0x02000010,copied0,memory::CpuArm9)||
+    !bus.read32(0x02000014,copied1,memory::CpuArm9)||
+    !bus.read32(0x02000018,eventCopy,memory::CpuArm9))return false;
+ if(copied0!=0x11223344||copied1!=0x55667788||eventCopy!=0xA1B2C3D4)return false;
+ std::array<uint32_t,16> regs{};
+ regs[0]=0;regs[1]=1;
+ if(bios::BiosHle::execute(0x04,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
+ regs[0]=100;regs[1]=7;
+ if(bios::BiosHle::execute(0x09,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||regs[0]!=14||regs[1]!=2)return false;
+ // Synthetic ARM SWI CpuSet enters SVC and is handled by the separate HLE dispatcher.
+ if(!bus.write32(0x02001000,0xEF0B0000,memory::CpuArm9)||
+    !bus.write16(0x02001004,0xDF0D,memory::CpuArm9))return false;
+ cpu::Arm9State cpu;cpu.resetForHomebrew(0x02001000);
+ cpu.r[0]=0x02000000;cpu.r[1]=0x02000020;cpu.r[2]=(1u<<26)|2u;
+ auto armTrap=cpu::interp::stepArm(cpu,bus,memory::CpuArm9);
+ if(armTrap.status!=cpu::interp::StepStatus::Exception||
+    cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered)return false;
+ if(bios::BiosHle::execute(uint8_t((armTrap.raw>>16)&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
+ uint32_t swiCopy=0;if(!bus.read32(0x02000020,swiCopy,memory::CpuArm9)||swiCopy!=0x11223344)return false;
+ // Thumb SWI Sqrt uses the same exception/HLE boundary and preserves Thumb return address.
+ cpu.setThumbMode(true);cpu.r[15]=0x02001004;cpu.r[0]=81;
+ auto thumbTrap=cpu::interp::stepArm(cpu,bus,memory::CpuArm9);
+ if(thumbTrap.status!=cpu::interp::StepStatus::Exception||
+    cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered)return false;
+ if(bios::BiosHle::execute(uint8_t(thumbTrap.raw&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||cpu.r[0]!=9)return false;
+ if(cpu.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered||
+    cpu.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned)return false;
+ return true;
+}
+
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke();}catch(...){return false;}}
 }
