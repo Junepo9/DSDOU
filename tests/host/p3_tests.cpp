@@ -28,6 +28,22 @@ TEST_CASE("DS memory map shares main RAM and mirrors the documented windows") {
     REQUIRE_FALSE(map.arm7Bus().read32(0x00800000, value, memory::CpuArm7));
 }
 
+TEST_CASE("TCM and GBA Slot boundaries use the correct CPU views") {
+    memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.arm9Bus().write32(0x00800000, 0xD7C0FFEE, memory::CpuArm9));
+    uint32_t value = 0;
+    REQUIRE(map.arm9Bus().read32(0x00803FFC, value, memory::CpuArm9));
+    REQUIRE_FALSE(map.arm7Bus().read32(0x00800000, value, memory::CpuArm7));
+
+    REQUIRE(map.arm9Bus().read32(0x08000000, value, memory::CpuArm9));
+    REQUIRE(value == 0);
+    REQUIRE_FALSE(map.arm9Bus().write32(0x08000000, 1, memory::CpuArm9));
+    REQUIRE(map.arm9Bus().write32(0x0A000000, 0x1234ABCD, memory::CpuArm9));
+    REQUIRE(map.arm7Bus().read32(0x0A000000, value, memory::CpuArm7));
+    REQUIRE(value == 0x1234ABCD);
+}
+
 TEST_CASE("ARM9 and ARM7 see distinct physical memory at 0x03800000") {
     memory::DsMemoryMap map;
     REQUIRE(map.ready());
