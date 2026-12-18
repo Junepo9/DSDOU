@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "scheduler/deterministic_scheduler.h"
 #include "interrupts/irq_controller.h"
+#include "peripherals/timer_bank.h"
 
 #include <cstdint>
 #include <vector>
@@ -86,4 +87,42 @@ TEST_CASE("IRQ controller reports the enabled pending bitmask per CPU") {
     REQUIRE(irq.pendingEnabled(interrupts::CpuId::Arm7) == timer1);
     REQUIRE(irq.irqAsserted(interrupts::CpuId::Arm9));
     REQUIRE_FALSE(irq.irqAsserted(interrupts::CpuId::Arm7));
+}
+
+TEST_CASE("P4 timers reload and overflow at the selected prescaler") {
+    std::vector<unsigned> overflows;
+    peripherals::TimerBank timers(interrupts::CpuId::Arm9,
+        [&](unsigned index) { overflows.push_back(index); });
+    timers.writeReload(0, 0xFFFE);
+    timers.writeControl(0, 0x00C0); // enabled, IRQ, prescaler 1
+    timers.advanceMasterTicks(4); // two 33.5 MHz timer ticks
+    REQUIRE(timers.readCounter(0) == 0xFFFE);
+    REQUIRE(overflows == std::vector<unsigned>{0});
+}
+
+TEST_CASE("P4 timer prescaler and cascade use peripheral clock ticks") {
+    peripherals::TimerBank timers(interrupts::CpuId::Arm7);
+    timers.writeReload(0, 0xFFFE);
+    timers.writeReload(1, 0xFFFE);
+    timers.writeControl(0, 0x0081); // enabled, prescaler 64
+    timers.writeControl(1, 0x0084); // enabled, cascade from timer 0
+    timers.advanceMasterTicks(2 * 63);
+    REQUIRE(timers.readCounter(0) == 0xFFFE);
+    REQUIRE(timers.readCounter(1) == 0xFFFE);
+    timers.advanceMasterTicks(2);
+    REQUIRE(timers.readCounter(0) == 0xFFFE);
+    REQUIRE(timers.readCounter(1) == 0xFFFE);
+}
+
+TEST_CASE("P4 timer overflow callback is suppressed unless its IRQ bit is set") {
+    unsigned irqCount = 0;
+    peripherals::TimerBank timers(interrupts::CpuId::Arm7,
+        [&](unsigned) { ++irqCount; });
+    timers.writeReload(2, 0xFFFF);
+    timers.writeControl(2, 0x0080);
+    timers.advanceMasterTicks(2);
+    REQUIRE(irqCount == 0);
+    timers.writeControl(2, 0x00C0);
+    timers.advanceMasterTicks(2);
+    REQUIRE(irqCount == 1);
 }
