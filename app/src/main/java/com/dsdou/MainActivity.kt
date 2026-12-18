@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val keyBit = when (event.keyCode) {
             KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> 0
             KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_BUTTON_B -> 1
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_SELECT -> 2
+            KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_BUTTON_SELECT -> 2
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_START -> 3
             KeyEvent.KEYCODE_DPAD_RIGHT -> 4
             KeyEvent.KEYCODE_DPAD_LEFT -> 5
