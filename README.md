@@ -1,79 +1,77 @@
 # DSDOU
 
-DSDOU is a clean-room Nintendo DS emulator research project targeting Android 10 (API 29) and newer, with a Kotlin shell and native C++17 core.
+DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Android shell and a native C++17 core.
 
 ## Current milestone and status
 
-**P2 — verified homebrew boot foundation. Not a playable emulator.**
+**P3 — CI-verified DS memory-map, MMIO-boundary, and Thumb-execution foundation. Not a playable emulator.**
 
-P2 parses and validates the standard 0x200-byte NDS header, loads ARM9/ARM7 sections into synthetic RAM placeholders, establishes deterministic direct-entry CPU state, and runs a ten-instruction hand-encoded ARM9 smoke program. The program stores a known value in guest RAM and branches to a stable loop. ARM7 section loading and its entry state are checked too.
+P3 replaces the P2 synthetic RAM placeholders with separate ARM9 and ARM7 bus views over the documented DS memory layout. The implementation includes ARM9 ITCM and DTCM windows, shared 4 MiB Main RAM, WRAMCNT-controlled shared-WRAM banks and mirrors, the ARM7's private 64 KiB WRAM, separate CPU I/O boundaries, VRAM placeholder windows, and GBA Slot ROM/RAM boundaries. Main RAM and shared WRAM use shared physical backing where appropriate.
 
-This is not a Nintendo DS hardware boot. No BIOS or firmware is emulated. The loader is not connected to `nativeStart()` or `runFrame()`; `runFrame()` remains a frame-counter placeholder. No retail DS game boots or runs.
+Each CPU has an MMIO registry with register-width, CPU-identity, and CPU-vs-DMA access checks. WRAMCNT and a simplified ARM7 WRAMSTAT placeholder support the WRAM mapping tests. Unmodeled MMIO and invalid bus accesses have explicit diagnostic paths.
 
-**P2 CI evidence:** [GitHub Actions run #33](https://github.com/Junepo9/DSDOU/actions/runs/50354594914) — conclusion: **success** (host tests and Android arm64 APK build).
+The interpreter now has a tested Thumb subset for common ALU, shift, load/store, branch, and BX operations. Thumb BLX-register is supported on ARM9 and explicitly unimplemented on ARM7. ARM/Thumb PC semantics, BX state changes, and banked-register preservation are tested. The synthetic startup smoke path runs hand-encoded ARM and Thumb programs. CP15 and exception entry remain explicit unimplemented boundaries.
 
-Raw Catch2 output:
-```
-RNG seed: 3573981624
-All tests passed (205 assertions in 31 test cases)
-```
+P3 is not a Nintendo DS hardware boot. There is no BIOS HLE, firmware, DS cartridge protocol, GPU, audio, timers, or DMA behavior. Emulator::start() is not connected to the loader, and runFrame() remains a frame-counter placeholder. No retail DS game boots or runs.
 
-P2 implementation commit: `5defb2c10288a8fd0adaf38f8ced5524892fb299`.
+**P3 CI evidence:** [GitHub Actions run #50360765649](https://github.com/Junepo9/DSDOU/actions/runs/50360765649) — conclusion: **success**. Both the host core test job and Android arm64 APK build job passed.
 
-## Targets
+Raw Catch2 output from that run:
+~~~text
+RNG seed: 3742548974
+All tests passed (444 assertions in 52 test cases)
+~~~
+
+Latest P3 implementation commit (before this dedicated README documentation commit): `a4b7e75f200ca7086181b03856dabc339a970d52`.
+
+## Platform targets
 
 - Android 10 / API 29 minimum; target SDK 29
 - Primary ABI: arm64-v8a
-- Native library: `libdsdou.so`
 - Kotlin package: `com.dsdou`
-- JNI class: `com.dsdou.EmulatorController`
+- Native library: `libdsdou.so`
 - App-private storage: `files/dsdou/`
-- C++17
+- C++17, Android NDK, and CMake
 
 ## Build and test
 
 Host tests:
-```sh
+~~~sh
 cmake -S tests/host -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host --parallel
 ctest --test-dir build/host --output-on-failure
 ./build/host/dsdou_host_tests --reporter compact
-```
+~~~
 
-Android debug APK (Android SDK, NDK, and Gradle installed):
-```sh
+Android debug APK (Android SDK, NDK 26.3.11579264, and Gradle installed):
+~~~sh
 gradle --no-daemon :app:assembleDebug
-```
+~~~
 
-Combined P2 verification (Android SDK, NDK 26.3.11579264, and Gradle installed):
-```sh
-./scripts/verify-p2.sh
-```
+Combined P3 verification:
+~~~sh
+bash scripts/verify-p3.sh
+~~~
 
-The standalone host project uses Catch2 v3 (Boost Software License 1.0) and does not require Android. The app calls `nativeSmokeTest()` at startup; it executes the same synthetic homebrew smoke path as the host test, not a full emulation test.
+The standalone host suite uses Catch2 v3.7.1 (Boost Software License 1.0) and does not require Android. The Android APK build is CI-verified, but no physical Android device/runtime test is claimed.
 
-## P2 boundaries
+## Deferred beyond P3
 
-P2 accepts standard DS unit code 0 only. The parser validates the logo checksum sentinel and header CRC-16; the NDS header has no conventional ASCII magic string. The loader uses a 4 MiB main-RAM placeholder at 0x02000000 and a separate 4 MiB synthetic ARM7-WRAM-range placeholder at 0x037F8000. The latter is not the real DS 64 KiB ARM7 WRAM map or alias behavior.
-
-The direct-entry profile uses Supervisor mode, ARM state, CPSR 0xD3, header entry PC, LR zero, and stack pointers at the tops of the placeholders. Other registers and banked state are cleared for deterministic tests. These are emulator policies, not retail BIOS initialization. ARM9 CP15 is present in hardware but unimplemented; ARM7 has no CP15. Exception entry is unimplemented.
-
-## Deferred beyond P2
-
-- Accurate ARM9 ITCM/DTCM and real ARM7/shared WRAM mapping and aliases
-- Hardware MMIO registry and register behavior
-- Thumb instruction decoding/execution
-- Actual cartridge protocol and Android ROM-file integration
-- BIOS HLE and exception entry; CP15 emulation
-- Timers, DMA, GPU, and audio
-- AOT backend, execution cache, and save states
+- BIOS HLE, Nintendo BIOS/firmware, and the physical reset/firmware boot sequence
+- Nintendo DS cartridge protocol, card command/control registers, secure area, card DMA, and Android ROM-file integration
+- Full CP15, configurable TCM relocation/enable, MPU, and cache behavior
+- Full exception entry/vectoring and interrupt controller
+- Timers and DMA behavior
+- GPU engines, 2D/3D rendering, VRAM bank control, and display timing
+- Audio, IPC, Wi-Fi, SPI, keypad, touch, and remaining hardware MMIO
+- Complete ARM/Thumb ISA, Thumb PUSH/POP, and ARMv5TE edge cases
+- AOT backend, execution cache, save states, and performance optimization
+- Physical Android device/emulator runtime validation
 
 ## Legal policy
 
-No Nintendo BIOS, firmware, commercial ROMs, Nintendo logo assets, encryption keys, or copied Nintendo/emulator code are included or distributed. Use only user-supplied legally obtained dumps where lawful and homebrew that you are authorized to use. Do not share or distribute copyrighted dumps. DSDOU is not affiliated with Nintendo. The synthetic fixture contains hand-encoded instructions and generated checksum bytes, not Nintendo logo bytes or a ROM dump. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
+No Nintendo BIOS, firmware, commercial ROMs, Nintendo logo assets, encryption keys, or copied Nintendo/emulator code are bundled or distributed. Use only user-supplied legally obtained dumps where lawful and homebrew that you are authorized to use. Do not share or distribute copyrighted dumps. DSDOU is not affiliated with Nintendo. P3's fixtures are synthetic hand-encoded test data; they contain no Nintendo code, logo bytes, firmware, or commercial ROM content. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
 
 ## Repository
 
 https://github.com/Junepo9/DSDOU
-
-Latest P2 implementation commit: `5defb2c10288a8fd0adaf38f8ced5524892fb299`.
