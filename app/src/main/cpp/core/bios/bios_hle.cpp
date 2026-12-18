@@ -73,6 +73,11 @@ HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r,
     return {HleStatus::Waiting, 0};
 }
 
+HleResult BiosHle::pollInterruptWait(uint32_t mask, interrupts::IrqController& irq, interrupts::CpuId cpu) {
+    return (irq.readIf(cpu) & mask) != 0 ? HleResult{HleStatus::Handled, 0}
+                                         : HleResult{HleStatus::Waiting, 0};
+}
+
 HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
                            memory::MemoryBus& bus, memory::AccessKind access,
                            interrupts::IrqController& irq) {

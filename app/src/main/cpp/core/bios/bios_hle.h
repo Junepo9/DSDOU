@@ -16,6 +16,7 @@ struct HleResult {
 
 class BiosHle {
 public:
+    static HleResult pollInterruptWait(uint32_t mask, interrupts::IrqController& irq, interrupts::CpuId cpu);
     static HleResult execute(uint8_t swi, std::array<uint32_t, 16>& registers,
                              memory::MemoryBus& bus, memory::AccessKind access,
                              interrupts::IrqController& irq);

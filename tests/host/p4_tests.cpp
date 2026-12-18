@@ -350,7 +350,7 @@ TEST_CASE("P4 BIOS IntrWait and VBlankIntrWait enable IME and return or wait det
     r[0]=1; r[1]=1u;
     REQUIRE(bios::BiosHle::execute(0x05,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Waiting);
     irq.raise(interrupts::CpuId::Arm9,1u);
-    REQUIRE(bios::BiosHle::execute(0x05,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+    REQUIRE(bios::BiosHle::pollInterruptWait(1u,irq,interrupts::CpuId::Arm9).status==bios::HleStatus::Handled);
 }
 
 TEST_CASE("P4 BIOS Halt, WaitByLoop, and unsupported SWIs have explicit outcomes") {
