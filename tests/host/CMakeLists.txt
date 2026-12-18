@@ -8,6 +8,7 @@ set(CORE ../../app/src/main/cpp/core)
 set(DSDOU_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_executable(dsdou_host_tests
  main.cpp
+ ${DSDOU_ROOT}/tests/fixtures/synthetic_homebrew.cpp
  ${CORE}/cpu/arm9/arm9_state.cpp
  ${CORE}/cpu/arm7/arm7_state.cpp
  ${CORE}/memory/region.cpp ${CORE}/memory/mmio.cpp ${CORE}/memory/memory_bus.cpp

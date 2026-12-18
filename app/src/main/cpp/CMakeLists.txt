@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(DSDOU LANGUAGES CXX)
 get_filename_component(DSDOU_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 add_library(dsdou SHARED
- jni/jni_bridge.cpp core/emulator.cpp core/smoke_test.cpp
+ jni/jni_bridge.cpp core/emulator.cpp core/smoke_test.cpp ${DSDOU_ROOT}/tests/fixtures/synthetic_homebrew.cpp
  core/cpu/arm9/arm9_state.cpp core/cpu/arm7/arm7_state.cpp
  core/memory/region.cpp core/memory/mmio.cpp core/memory/memory_bus.cpp
  core/rom/nds_header.cpp core/loader/homebrew_loader.cpp
