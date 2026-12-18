@@ -125,7 +125,7 @@ TEST_CASE("P3 loader maps architectural RAM and copies ARM9 and ARM7 binaries"){
  REQUIRE(machine.arm9MainRam->size==0x400000);REQUIRE(machine.arm7PrivateWram->size==0x10000);
  uint32_t arm9First=0,arm7First=0;REQUIRE(machine.arm9Bus().read32(0x02000000,arm9First,memory::CpuArm9));REQUIRE(arm9First==0xE3A00007);
  REQUIRE(machine.arm7Bus().read32(0x03800000,arm7First,memory::CpuArm7));REQUIRE(arm7First==0xE3A00003);
- uint32_t sharedRead=0;REQUIRE(machine.arm7Bus.read32(0x02000000,sharedRead,memory::CpuArm7));REQUIRE(sharedRead==arm9First);
+ uint32_t sharedRead=0;REQUIRE(machine.arm7Bus().read32(0x02000000,sharedRead,memory::CpuArm7));REQUIRE(sharedRead==arm9First);
 }
 TEST_CASE("P2 loader rejects invalid image without replacing existing machine"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto first=loader::loadHomebrewImage(image.data(),image.size(),machine);REQUIRE(first);
@@ -150,10 +150,10 @@ TEST_CASE("ARM9 homebrew reset enters masked ARM Supervisor state"){
 }
 TEST_CASE("ARM7 homebrew reset enters masked ARM Supervisor state"){
  cpu::Arm7State s;s.setMode(cpu::ProcessorMode::Fiq);s.r[8]=0xDEADBEEF;s.setThumbMode(true);
- s.resetForHomebrew(0x03800000,0x03BF8000,0);
+ s.resetForHomebrew(0x03800000,0x03810000,0);
  REQUIRE(s.getCpsr()==0xD3);REQUIRE(s.cpsr.mode()==cpu::ProcessorMode::Supervisor);
  REQUIRE(s.cpsr.i());REQUIRE(s.cpsr.f());REQUIRE_FALSE(s.cpsr.t());
- REQUIRE(s.r[8]==0);REQUIRE(s.r[13]==0x03BF8000);REQUIRE(s.r[14]==0);
+ REQUIRE(s.r[8]==0);REQUIRE(s.r[13]==0x03810000);REQUIRE(s.r[14]==0);
  REQUIRE(s.currentPc()==0x03800000);REQUIRE(s.readPc()==0x03800008);
  REQUIRE(s.banked.spsr_fiq==0);
 }
