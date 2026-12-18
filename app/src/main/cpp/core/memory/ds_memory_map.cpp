@@ -42,7 +42,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  if(a9){
   if(!map(0x00000000,itcm_))return false;
   if(!map(0x00800000,dtcm_))return false;
-  if(!map(0x01000000,std::make_shared<WindowRegion>(0x8000,[this](uint32_t o,unsigned w,AccessKind,bool wr,uint32_t&v){if(wr)return itcm_->write(o,w,CpuArm9,v);return itcm_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x01000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind,bool wr,uint32_t&v){o&=0x7fff;if(wr)return itcm_->write(o,w,CpuArm9,v);return itcm_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind,bool wr,uint32_t&v){o&=0x3fffff;return wr?mainRam_->write(o,w,CpuArm9,v):mainRam_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,CpuArm9,v):wram_[bank]->read(off,w,CpuArm9,v);})))return false;
   if(!map(0x04000000,arm9Io_))return false;
