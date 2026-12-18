@@ -520,3 +520,26 @@ TEST_CASE("P6 rejects enabled VRAMCNT modes outside the implemented routing subs
  REQUIRE(bus.read8(0x04000249,value,memory::CpuArm9));REQUIRE(value==0);
  REQUIRE(bus.write8(0x04000240,0x03,memory::CpuArm9)); // disabled bank may retain an unselected MST value
 }
+
+TEST_CASE("P6 touchscreen SPI IRQ and released-pen ADC values are deterministic") {
+ memory::DsMemoryMap map;auto&bus=map.arm7Bus();
+ map.setInput(0,0,false,0x345,0xABC);
+ REQUIRE(bus.write16(0x040001C0,uint16_t((2u<<8)|(1u<<11)|(1u<<14)|(1u<<15)),memory::CpuArm7));
+ REQUIRE(bus.write8(0x040001C2,0xD0,memory::CpuArm7)); // X channel
+ uint32_t flags=0;
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm7));
+ REQUIRE((flags&(1u<<23))!=0);
+ uint8_t data=0;
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));REQUIRE(data==0);
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));REQUIRE(data==0);
+ REQUIRE(bus.write8(0x040001C2,0x90,memory::CpuArm7)); // released Y channel
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));REQUIRE(data==0x7F);
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));REQUIRE(data==0xF8);
+ uint16_t ext=0;
+ REQUIRE(bus.read16(0x04000136,ext,memory::CpuArm7));
+ REQUIRE((ext&(1u<<7))!=0); // pen released
+}
