@@ -13,7 +13,8 @@ struct MmioRegister{
 class MmioRegistry{
 public:
  using UnmodeledHandler=std::function<void(uint32_t,unsigned,AccessKind,bool)>;
- explicit MmioRegistry(uint32_t size):size_(size){}\n uint32_t size()const{return size_;}
+ explicit MmioRegistry(uint32_t size):size_(size){}
+ uint32_t size()const{return size_;}
  bool registerRegister(uint32_t,uint8_t,uint8_t,bool,bool,
   std::function<bool(unsigned,uint32_t,AccessKind,uint32_t&)>,
   std::function<bool(unsigned,uint32_t,AccessKind,uint32_t)>);
