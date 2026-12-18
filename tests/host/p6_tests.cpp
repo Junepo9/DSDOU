@@ -62,7 +62,7 @@ TEST_CASE("P6 unsupported VRAM bank function does not alias a graphics window") 
     auto& bus = map.arm9Bus();
     uint16_t value = 0;
 
-    REQUIRE(bus.write8(0x04000240, 0x87, memory::CpuArm9)); // A: enabled, reserved MST=7
+    REQUIRE_FALSE(bus.write8(0x04000240, 0x87, memory::CpuArm9)); // A: reserved MST=7 is rejected
     REQUIRE_FALSE(bus.read16(0x06000000, value, memory::CpuArm9));
     REQUIRE_FALSE(bus.read16(0x06800000, value, memory::CpuArm9));
 }

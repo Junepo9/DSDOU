@@ -38,6 +38,7 @@ TEST_CASE("P5 display timing completes deterministic 263-line frames") {
 TEST_CASE("P5 Mode 0 text BG renders a synthetic 4bpp tile and palette") {
     memory::DsMemoryMap map;
     auto& bus = map.arm9Bus();
+    REQUIRE(bus.write8(0x04000240, 0x81, memory::CpuArm9));
     REQUIRE(bus.write32(0x04000000, (1u << 16) | (1u << 8), memory::CpuArm9));
     REQUIRE(bus.write16(0x04000008, 1u << 2, memory::CpuArm9));
     REQUIRE(bus.write16(0x05000002, 0x001F, memory::CpuArm9));
@@ -240,6 +241,7 @@ TEST_CASE("P5 synthetic ARM homebrew configures BG0, waits for VBlank, and rende
 TEST_CASE("P5 Mode 0 renderer fetches 8bpp tiles and direct palette indices") {
     memory::DsMemoryMap map;
     auto& bus=map.arm9Bus();
+    REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
     REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
     REQUIRE(bus.write16(0x04000008,(1u<<7)|(1u<<2),memory::CpuArm9));
     REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));

@@ -64,6 +64,8 @@ std::vector<uint8_t> makeSyntheticP5HomebrewImage(){
  auto movImm=[&](unsigned rd,uint32_t value){code.push_back(0xE3A00000u|(rd<<12)|(value&0xFFu));};
  auto swi=[&](uint8_t number){code.push_back(0xEF000000u|(uint32_t(number)<<16));};
  auto str=[&](unsigned rd,unsigned rn){code.push_back(0xE5800000u|(rn<<16)|(rd<<12));};
+ // Enable physical bank A as Engine A BG VRAM before touching the BG window.
+ ldr(0,55);movImm(1,0x81);str(1,0);
  // Palette[1] = red (BGR555), BG0CNT = charbase 1, screen map entry = tile 0.
  ldr(0,40);ldr(1,41);movImm(2,1);swi(0x0B);
  ldr(0,42);ldr(1,43);movImm(2,1);swi(0x0B);
@@ -80,12 +82,12 @@ std::vector<uint8_t> makeSyntheticP5HomebrewImage(){
  swi(0x05);
  code.push_back(0xEAFFFFFEu);
  for(std::size_t i=0;i<code.size();++i)put32(image,0x4000+i*4,code[i]);
- const uint32_t literals[15]={
+ const uint32_t literals[16]={
   0x020000E0,0x05000002,0x020000E2,0x04000008,0x020000E4,
   0x06000000,0x020000E8,0x06004000,(1u<<26)|8u,0x04000000,
-  (1u<<16)|(1u<<8),0x020000E6,0x04000004,0x04000210,0x04000208
+  (1u<<16)|(1u<<8),0x020000E6,0x04000004,0x04000210,0x04000208,0x04000240
  };
- for(unsigned i=0;i<15;++i)put32(image,0x4000+(40+i)*4,literals[i]);
+ for(unsigned i=0;i<16;++i)put32(image,0x4000+(40+i)*4,literals[i]);
  put16(image,0x4000+0xE0,0x001F);
  put16(image,0x4000+0xE2,0x0004);
  put16(image,0x4000+0xE4,0x0000);

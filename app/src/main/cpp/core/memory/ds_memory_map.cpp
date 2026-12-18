@@ -2,7 +2,43 @@
 #include <cstdio>
 #include <utility>
 namespace dsdou::memory {
-namespace {constexpr uint8_t kBoth=3;constexpr uint64_t kMain=0x4D41494E,kItcm=0x4954434D,kDtcm=0x4454434D,kA7=0x41524D375752414D,kW0=0x5752414D30,kW1=0x5752414D31;}
+namespace {
+constexpr uint8_t kBoth=3;
+constexpr uint64_t kMain=0x4D41494E,kItcm=0x4954434D,kDtcm=0x4454434D,kA7=0x41524D375752414D,kW0=0x5752414D30,kW1=0x5752414D31;
+constexpr std::array<uint32_t,9> kVramSizes{{0x20000,0x20000,0x20000,0x20000,0x10000,0x4000,0x4000,0x8000,0x4000}};
+struct VramWindow { uint32_t base=0,offset=0; };
+bool bankWindow(unsigned bank,uint8_t control,bool arm7,VramWindow&out){
+ if(bank>=9||(control&0x80u)==0)return false;
+ const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(control&3u):(control&7u);
+ const uint32_t ofs=(control>>3)&3u;
+ if(arm7){
+  if((bank==2||bank==3)&&mst==2u){out={0x06000000u,(ofs&1u)*0x20000u};return true;}
+  return false;
+ }
+ if(mst==0u){
+  uint32_t offset=0;for(unsigned i=0;i<bank;++i)offset+=kVramSizes[i];
+  out={0x06800000u,offset};return true;
+ }
+ if(mst==1u){
+  if(bank<=3){out={0x06000000u,ofs*0x20000u};return true;}
+  if(bank==4){out={0x06000000u,0};return true;}
+  if(bank==5||bank==6){out={0x06000000u,(ofs&1u)*0x4000u+((ofs>>1)&1u)*0x10000u};return true;}
+  if(bank==7){out={0x06200000u,0};return true;}
+  if(bank==8){out={0x06200000u,0x8000u};return true;}
+ }
+ if(mst==2u){
+  if(bank<=1){out={0x06400000u,(ofs&1u)*0x20000u};return true;}
+  if(bank==4){out={0x06400000u,0};return true;}
+  if(bank==5||bank==6){out={0x06400000u,(ofs&1u)*0x4000u+((ofs>>1)&1u)*0x10000u};return true;}
+  if(bank==8){out={0x06600000u,0};return true;}
+ }
+ if(mst==4u){
+  if(bank==2){out={0x06200000u,0};return true;}
+  if(bank==3){out={0x06600000u,0};return true;}
+ }
+ return false; // extended palettes and texture destinations are not CPU mapped in this subset
+}
+}
 WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),translate_(std::move(t)){}
 bool WindowRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){uint32_t p=0;if(!translate_(o,w,k,false,p))return false;v=p;return true;}
 bool WindowRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){uint32_t p=v;if(!translate_(o,w,k,true,p))return false;return true;}
@@ -11,6 +47,7 @@ DsMemoryMap::DsMemoryMap(){
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
  arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
+ for(unsigned i=0;i<9;++i)vramBanks_[i]=std::make_shared<RamRegion>(kVramSizes[i]);
  wram_[0]=std::make_shared<RamRegion>(0x4000,kW0);
  wram_[1]=std::make_shared<RamRegion>(0x4000,kW1);
  palette_=std::make_shared<RamRegion>(0x800);
@@ -78,7 +115,7 @@ DsMemoryMap::DsMemoryMap(){
   for(unsigned i=0;i<9;++i){const uint32_t offset=0x240+i+(i>=7?1:0);
    registry.registerRegister(offset,MmioWidth8,mask,true,false,
     [this,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=vramControl_[i];return true;},
-    [this,i](unsigned,uint32_t,AccessKind,uint32_t v){vramControl_[i]=uint8_t(v);return true;});
+    [this,i](unsigned,uint32_t,AccessKind,uint32_t v){return writeVramControl(i,uint8_t(v));});
   }
  };
  registerVram(arm9Mmio_,MmioArm9);
@@ -127,6 +164,11 @@ DsMemoryMap::DsMemoryMap(){
  arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
  [this](unsigned,uint32_t,AccessKind,uint32_t v){configureWram(uint8_t(v&3));return true;});
+ arm7Mmio_.registerRegister(0x240,MmioWidth8,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   const uint32_t c=vramControl_[2],d=vramControl_[3];
+   v=((c&0x80u)&&(c&7u)==2u?1u:0u)|((d&0x80u)&&(d&7u)==2u?2u:0u);return true;
+  },{});
  arm7Mmio_.registerRegister(0x241,MmioWidth8,2,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_==0?0:wramCnt_==3?3:wramCnt_;return true;},
  {});
@@ -137,6 +179,41 @@ DsMemoryMap::DsMemoryMap(){
  auto invalid=[](uint32_t a,unsigned w,AccessKind k,BusError e){std::fprintf(stderr,"DSDOU invalid bus access: addr=0x%08X width=%u kind=%u error=%u\n",a,w,unsigned(k),unsigned(e));};
  arm9_.setInvalidAccessHandler(invalid);arm7_.setInvalidAccessHandler(invalid);
  configureWram(0);
+}
+bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
+ if(bank>=9)return false;
+ const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(value&3u):(value&7u);
+ const uint32_t ofs=(value>>3)&3u;
+ const uint32_t maxMst=bank<=1?3u:(bank<=3?4u:(bank==4?4u:(bank<=6?5u:(bank==7?2u:3u))));
+ if(mst>maxMst||((bank<=1)&&mst==2u&&ofs>1u)||((bank==2||bank==3)&&mst==2u&&ofs>1u)||((bank==5||bank==6)&&mst==4u&&ofs>1u)){
+  std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (unsupported MST/OFS)\\n",char('A'+bank),value);
+  return false;
+ }
+ vramControl_[bank]=uint8_t(value&0x9Fu); // bits 5-6 are unused
+ return true;
+}
+bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool write,uint32_t&value,bool arm7){
+ if(write&&width==1&&!arm7)return false; // ARM9 VRAM byte writes are ignored
+ bool matched=false;uint32_t combined=0;bool success=true;
+ for(unsigned i=0;i<9;++i){
+  VramWindow window{};
+  if(!bankWindow(i,vramControl_[i],arm7,window))continue;
+  const uint64_t first=uint64_t(window.base)+window.offset;
+  const uint64_t last=first+kVramSizes[i];
+  if(uint64_t(address)<first||uint64_t(address)+width>last)continue;
+  const uint32_t offset=uint32_t(uint64_t(address)-first);
+  matched=true;
+  if(write){
+   if(!vramBanks_[i]->write(offset,width,kind,value))success=false;
+  }else{
+   uint32_t part=0;
+   if(!vramBanks_[i]->read(offset,width,kind,part))success=false;
+   combined|=part;
+  }
+ }
+ if(!matched||!success)return false;
+ if(!write)value=combined;
+ return true;
 }
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
 bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
@@ -149,11 +226,11 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);})))return false;
   if(!map(0x04000000,arm9Io_))return false;
   if(!map(0x05000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=palette_->size;if(wr&&w==1)return false;return wr?palette_->write(o,w,CpuArm9,v):palette_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x06000000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=vramBgA_->size;if(wr&&w==1)return false;return wr?vramBgA_->write(o,w,CpuArm9,v):vramBgA_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x06200000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=vramBgB_->size;if(wr&&w==1)return false;return wr?vramBgB_->write(o,w,CpuArm9,v):vramBgB_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x06400000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=vramObjA_->size;if(wr&&w==1)return false;return wr?vramObjA_->write(o,w,CpuArm9,v):vramObjA_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x06600000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=vramObjB_->size;if(wr&&w==1)return false;return wr?vramObjB_->write(o,w,CpuArm9,v):vramObjB_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x06800000,std::make_shared<WindowRegion>(0x800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=vramLcdc_->size;if(wr&&w==1)return false;return wr?vramLcdc_->write(o,w,CpuArm9,v):vramLcdc_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x06000000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x80000u),w,k,wr,v);})))return false;
+  if(!map(0x06200000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06200000u+(o%0x20000u),w,k,wr,v);})))return false;
+  if(!map(0x06400000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06400000u+(o%0x40000u),w,k,wr,v);})))return false;
+  if(!map(0x06600000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06600000u+(o%0x20000u),w,k,wr,v);})))return false;
+  if(!map(0x06800000,std::make_shared<WindowRegion>(0x800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06800000u+o,w,k,wr,v);})))return false;
   if(!map(0x07000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=oam_->size;if(wr&&w==1)return false;return wr?oam_->write(o,w,CpuArm9,v):oam_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm9,v):cartSram_->read(o,w,CpuArm9,v);})))return false;
@@ -169,7 +246,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   })))return false;
   if(!map(0x03800000,arm7Wram_))return false;
   if(!map(0x04000000,arm7Io_))return false;
-  if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=arm7Vram_->size;return wr?arm7Vram_->write(o,w,CpuArm7,v):arm7Vram_->read(o,w,CpuArm7,v);})))return false;
+  if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x40000u),w,k,wr,v,true);})))return false;
   if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm7,v);})))return false;
   if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm7,v):cartSram_->read(o,w,CpuArm7,v);})))return false;
  }
