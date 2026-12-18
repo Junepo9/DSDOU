@@ -1,4 +1,5 @@
 #include "mmio.h"
+#include <utility>
 namespace dsdou::memory {
 bool MmioRegistry::registerRegister(uint32_t o,uint8_t widths,uint8_t cpuMask,bool cpu,bool dma,
  std::function<bool(unsigned,uint32_t,AccessKind,uint32_t&)> r,
