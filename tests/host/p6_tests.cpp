@@ -171,3 +171,61 @@ TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffe
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.bottomPixels.front()==0xFFFFFFFFu);
 }
+
+TEST_CASE("P6 HBlank status and IRQ begin at dot 256 on each scanline") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ REQUIRE(bus.write16(0x04000004,1u<<4,memory::CpuArm9));
+ map.displayTiming().advanceSchedulerTicks(255u*display::DisplayTiming::kSchedulerTicksPerDot);
+ uint16_t status=0;uint32_t flags=0;
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<1))==0);
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<1))==0);
+ map.displayTiming().advanceSchedulerTicks(display::DisplayTiming::kSchedulerTicksPerDot);
+ REQUIRE(map.displayTiming().dot()==256);
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<1))!=0);
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<1))!=0);
+ map.displayTiming().advanceSchedulerTicks(99u*display::DisplayTiming::kSchedulerTicksPerDot);
+ REQUIRE(map.displayTiming().scanline()==1);
+ REQUIRE(map.displayTiming().dot()==0);
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<1))==0);
+}
+
+TEST_CASE("P6 VCOUNT match raises IRQ at the configured scanline") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ constexpr uint32_t target=42;
+ REQUIRE(bus.write16(0x04000004,uint16_t((target<<8)|(1u<<5)),memory::CpuArm9));
+ map.displayTiming().advanceSchedulerTicks(uint64_t(target)*display::DisplayTiming::kSchedulerTicksPerScanline);
+ uint16_t status=0;uint32_t flags=0;
+ REQUIRE(map.displayTiming().scanline()==target);
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<2))!=0);
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<2))!=0);
+ map.displayTiming().advanceSchedulerTicks(display::DisplayTiming::kSchedulerTicksPerScanline);
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<2))==0);
+}
+
+TEST_CASE("P6 VBlank HBlank and VCOUNT IRQs coexist deterministically") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ constexpr uint32_t line=192;
+ const uint16_t control=uint16_t((1u<<3)|(1u<<4)|(1u<<5)|(line<<8));
+ REQUIRE(bus.write16(0x04000004,control,memory::CpuArm9));
+ map.displayTiming().advanceSchedulerTicks(uint64_t(line)*display::DisplayTiming::kSchedulerTicksPerScanline+
+  256u*display::DisplayTiming::kSchedulerTicksPerDot);
+ uint16_t status=0;uint32_t flags=0;
+ REQUIRE(map.displayTiming().scanline()==line);
+ REQUIRE(map.displayTiming().dot()==256);
+ REQUIRE(map.displayTiming().inVBlank());
+ REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+ REQUIRE((status&7u)==7u);
+ REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&7u)==7u);
+}
