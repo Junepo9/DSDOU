@@ -455,3 +455,16 @@ TEST_CASE("P4 ARM SWI return restores saved CPSR and resumes after the instructi
     REQUIRE(state.currentPc()==0x02003004);
     REQUIRE(state.getCpsr()==oldCpsr);
 }
+
+TEST_CASE("P4 IRQ dispatch requires IME IE IF and an unmasked CPU CPSR") {
+    interrupts::IrqController irq;
+    constexpr uint32_t timer0=1u<<3;
+    irq.writeIme(interrupts::CpuId::Arm9,1);
+    irq.writeIe(interrupts::CpuId::Arm9,timer0);
+    irq.raise(interrupts::CpuId::Arm9,timer0);
+    bool entered=false;
+    REQUIRE_FALSE(irq.dispatchIfUnmasked(interrupts::CpuId::Arm9,true,[&]{entered=true;}));
+    REQUIRE_FALSE(entered);
+    REQUIRE(irq.dispatchIfUnmasked(interrupts::CpuId::Arm9,false,[&]{entered=true;}));
+    REQUIRE(entered);
+}
