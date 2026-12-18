@@ -231,6 +231,7 @@ bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool
  if(!write)value=combined;
  return true;
 }
+void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){(void)keys;(void)extKeys;(void)touchDown;(void)touchX;(void)touchY;}
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
 bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  auto map=[&](uint32_t base,std::shared_ptr<Region>r){return bus.map(base,std::move(r));};

@@ -32,6 +32,7 @@ public:
  peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
  peripherals::DmaController& arm7Dma(){return *arm7Dma_;}
  display::DisplayTiming& displayTiming(){return displayTiming_;}
+ void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};

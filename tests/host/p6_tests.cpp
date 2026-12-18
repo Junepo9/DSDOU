@@ -229,3 +229,64 @@ TEST_CASE("P6 VBlank HBlank and VCOUNT IRQs coexist deterministically") {
  REQUIRE(bus.read32(0x04000214,flags,memory::CpuArm9));
  REQUIRE((flags&7u)==7u);
 }
+
+TEST_CASE("P6 KEYINPUT is active-low and EXTKEYIN exposes X and pen state") {
+ memory::DsMemoryMap map;
+ map.setInput((1u<<0)|(1u<<9),1u,true,0x345,0xABC);
+ uint16_t arm9Keys=0,arm7Keys=0,ext=0;
+ REQUIRE(map.arm9Bus().read16(0x04000130,arm9Keys,memory::CpuArm9));
+ REQUIRE(map.arm7Bus().read16(0x04000130,arm7Keys,memory::CpuArm7));
+ REQUIRE(arm9Keys==0xFDFE);
+ REQUIRE(arm7Keys==0xFDFE);
+ REQUIRE(map.arm7Bus().read16(0x04000136,ext,memory::CpuArm7));
+ REQUIRE(ext==0xFF7E);
+ map.setInput(0,0,false,0,0);
+ REQUIRE(map.arm7Bus().read16(0x04000136,ext,memory::CpuArm7));
+ REQUIRE(ext==0xFFFF);
+}
+
+TEST_CASE("P6 KEYCNT supports per-CPU AND and OR keypad IRQ conditions") {
+ memory::DsMemoryMap map;
+ auto& a9=map.arm9Bus();
+ uint32_t flags=0;
+ map.setInput(0,0,false,0,0);
+ REQUIRE(a9.write16(0x04000132,0xC003,memory::CpuArm9)); // IRQ enable, AND, A+B
+ map.setInput(1u,0,false,0,0);
+ REQUIRE(a9.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))==0);
+ map.setInput(3u,0,false,0,0);
+ REQUIRE(a9.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))!=0);
+ uint32_t arm7Flags=0;
+ REQUIRE(map.arm7Bus().read32(0x04000214,arm7Flags,memory::CpuArm7));
+ REQUIRE((arm7Flags&(1u<<12))==0);
+ REQUIRE(a9.write32(0x04000214,1u<<12,memory::CpuArm9)); // acknowledge
+ REQUIRE(a9.write16(0x04000132,0x8003,memory::CpuArm9)); // IRQ enable, OR, A+B
+ map.setInput(2u,0,false,0,0);
+ REQUIRE(a9.read32(0x04000214,flags,memory::CpuArm9));
+ REQUIRE((flags&(1u<<12))!=0);
+}
+
+TEST_CASE("P6 touchscreen X and Y are returned through the ARM7 SPI TSC protocol") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm7Bus();
+ map.setInput(0,0,true,0x345,0xABC);
+ REQUIRE(bus.write16(0x040001C0,uint16_t((2u<<8)|(1u<<11)|(1u<<15)),memory::CpuArm7));
+ uint8_t data=0;
+ REQUIRE(bus.write8(0x040001C2,0xD0,memory::CpuArm7)); // channel 5: X
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7)); REQUIRE(data==0);
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7)); const uint8_t xHigh=data;
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));
+ REQUIRE(((uint16_t(xHigh)<<5)|(data>>3))==0x345);
+ REQUIRE(bus.write8(0x040001C2,0x90,memory::CpuArm7)); // channel 1: Y
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7)); const uint8_t yHigh=data;
+ REQUIRE(bus.write8(0x040001C2,0,memory::CpuArm7));
+ REQUIRE(bus.read8(0x040001C2,data,memory::CpuArm7));
+ REQUIRE(((uint16_t(yHigh)<<5)|(data>>3))==0xABC);
+ uint16_t ext=0;
+ REQUIRE(bus.read16(0x04000136,ext,memory::CpuArm7));
+ REQUIRE((ext&(1u<<7))==0);
+}
