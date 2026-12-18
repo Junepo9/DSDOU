@@ -121,8 +121,9 @@ bool runP4HardwareSmoke(){
  if(thumbTrap.status!=cpu::interp::StepStatus::Exception||
     cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered)return false;
  if(bios::BiosHle::execute(uint8_t(thumbTrap.raw&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||cpu.r[0]!=9||cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)return false;
- if(cpu.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered||
-    cpu.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned)return false;
+ cpu.cpsr.setFlag(1u<<7,false);
+ if(!map.irqController().dispatchIfUnmasked(interrupts::CpuId::Arm9,cpu.cpsr.i(),[&]{cpu.enterException(cpu::ExceptionKind::Irq);})||
+    cpu.cpsr.mode()!=cpu::ProcessorMode::Irq||cpu.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned)return false;
  return true;
 }
 

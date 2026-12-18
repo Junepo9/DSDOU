@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 
 namespace dsdou::interrupts {
 
@@ -23,6 +24,7 @@ public:
     uint32_t readIf(CpuId cpu) const;
     uint32_t pendingEnabled(CpuId cpu) const;
     bool irqAsserted(CpuId cpu) const;
+    bool dispatchIfUnmasked(CpuId cpu, bool cpsrIrqMasked, const std::function<void()>& enter);
 
 private:
     struct Registers {

@@ -40,6 +40,12 @@ uint32_t IrqController::pendingEnabled(CpuId cpu) const {
     return regs.ie & regs.flags;
 }
 
+bool IrqController::dispatchIfUnmasked(CpuId cpu, bool cpsrIrqMasked, const std::function<void()>& enter) {
+    if (cpsrIrqMasked || !irqAsserted(cpu) || !enter) return false;
+    enter();
+    return true;
+}
+
 bool IrqController::irqAsserted(CpuId cpu) const {
     const auto& regs = registers_[index(cpu)];
     return (regs.ime & 1u) != 0 && (regs.ie & regs.flags) != 0;
