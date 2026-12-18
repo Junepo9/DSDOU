@@ -172,6 +172,20 @@ TEST_CASE("memory bus reports alignment and bounds failures through invalid hand
     REQUIRE(invalidCount == 3);
 }
 
+TEST_CASE("instruction fetch enforces ARM word and Thumb halfword alignment") {
+    auto ram = std::make_shared<memory::RamRegion>(16);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x1200, ram));
+    memory::BusError error = memory::BusError::None;
+    bus.setInvalidAccessHandler([&](uint32_t, unsigned, memory::AccessKind, memory::BusError e) { error = e; });
+    uint32_t armOpcode = 0;
+    uint16_t thumbOpcode = 0;
+    REQUIRE_FALSE(bus.fetch32(0x1202, armOpcode, memory::CpuArm9));
+    REQUIRE(error == memory::BusError::Alignment);
+    REQUIRE_FALSE(bus.fetch16(0x1201, thumbOpcode, memory::CpuArm9));
+    REQUIRE(error == memory::BusError::Alignment);
+}
+
 TEST_CASE("Thumb decoder recognizes common 16-bit instruction classes") {
     REQUIRE(cpu::interp::decodeThumb(0x2007).implemented);
     REQUIRE(cpu::interp::decodeThumb(0x2807).implemented);
