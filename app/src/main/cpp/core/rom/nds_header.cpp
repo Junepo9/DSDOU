@@ -1,0 +1,220 @@
+#include "nds_header.h"
+
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
+namespace dsdou::rom {
+namespace {
+
+uint16_t read16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0] | (uint16_t(p[1]) << 8));
+}
+
+uint32_t read32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+           (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+bool rangeWithin(uint32_t offset, uint32_t size, std::size_t limit) {
+    return offset <= limit && size <= limit - offset;
+}
+
+bool validText(const char* text, std::size_t size, bool requireNonEmpty) {
+    bool found = false;
+    bool ended = false;
+    for (std::size_t i = 0; i < size; ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == 0) {
+            ended = true;
+            continue;
+        }
+        if (ended || c < 0x20 || c > 0x7E) return false;
+        found = true;
+    }
+    return !requireNonEmpty || found;
+}
+
+bool validCode(const char* text, std::size_t size) {
+    for (std::size_t i = 0; i < size; ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == 0) continue; // Homebrew may leave the code zero-filled.
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+    }
+    return true;
+}
+
+HeaderParseResult fail(HeaderError error) {
+    HeaderParseResult result;
+    result.error = error;
+    result.message = headerErrorMessage(error);
+    return result;
+}
+
+bool validArm9LoadRange(uint32_t address, uint32_t size) {
+    const uint64_t end = uint64_t(address) + size;
+    return address >= 0x02000000u && end <= 0x023BFE00ull && end > address;
+}
+
+bool validArm7LoadRange(uint32_t address, uint32_t size) {
+    const uint64_t end = uint64_t(address) + size;
+    const bool mainRam = address >= 0x02000000u && end <= 0x023BFE00ull;
+    const bool arm7WramWindow = address >= 0x037F8000u && end <= 0x03807E00ull;
+    return end > address && (mainRam || arm7WramWindow);
+}
+
+bool validEntry(uint32_t entry, uint32_t load, uint32_t size) {
+    const uint64_t end = uint64_t(load) + size;
+    return (entry & 3u) == 0 && entry >= load && uint64_t(entry) < end;
+}
+
+bool validOptionalSection(const RomSection& section, std::size_t limit) {
+    if (section.size == 0) return true;
+    return section.offset >= kNdsHeaderBytes &&
+           rangeWithin(section.offset, section.size, limit);
+}
+
+} // namespace
+
+uint16_t ndsCrc16(const uint8_t* bytes, std::size_t size) {
+    // BIOS GetCRC16-compatible reflected CRC-16 (initial 0xFFFF, polynomial 0xA001).
+    uint16_t crc = 0xFFFF;
+    for (std::size_t i = 0; i < size; ++i) {
+        crc ^= bytes[i];
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            crc = (crc & 1u) ? uint16_t((crc >> 1) ^ 0xA001u)
+                             : uint16_t(crc >> 1);
+        }
+    }
+    return crc;
+}
+
+HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
+    if (image == nullptr) return fail(HeaderError::NullInput);
+    if (imageSize < kNdsHeaderBytes) return fail(HeaderError::TruncatedHeader);
+
+    NdsHeader h{};
+    std::memcpy(h.title.data(), image + 0x000, h.title.size());
+    std::memcpy(h.gameCode.data(), image + 0x00C, h.gameCode.size());
+    std::memcpy(h.makerCode.data(), image + 0x010, h.makerCode.size());
+    h.unitCode = image[0x012];
+    h.deviceType = image[0x013];
+    h.deviceCapacity = image[0x014];
+    h.regionCode = image[0x01D];
+    h.romVersion = image[0x01E];
+    h.flags = image[0x01F];
+
+    h.arm9 = {read32(image + 0x020), read32(image + 0x024),
+              read32(image + 0x028), read32(image + 0x02C)};
+    h.arm7 = {read32(image + 0x030), read32(image + 0x034),
+              read32(image + 0x038), read32(image + 0x03C)};
+    h.fnt = {read32(image + 0x040), read32(image + 0x044)};
+    h.fat = {read32(image + 0x048), read32(image + 0x04C)};
+    h.arm9Overlay = {read32(image + 0x050), read32(image + 0x054)};
+    h.arm7Overlay = {read32(image + 0x058), read32(image + 0x05C)};
+    h.bannerOffset = read32(image + 0x068);
+    h.romSize = read32(image + 0x080);
+    h.headerSize = read32(image + 0x084);
+    h.logoChecksum = read16(image + 0x15C);
+    h.headerChecksum = read16(image + 0x15E);
+    h.debugRomOffset = read32(image + 0x160);
+    h.debugSize = read32(image + 0x164);
+    h.debugRamAddress = read32(image + 0x168);
+
+    if (!validText(h.title.data(), h.title.size(), true))
+        return fail(HeaderError::InvalidTitle);
+    if (!validCode(h.gameCode.data(), h.gameCode.size()))
+        return fail(HeaderError::InvalidGameCode);
+    if (!validCode(h.makerCode.data(), h.makerCode.size()))
+        return fail(HeaderError::InvalidMakerCode);
+
+    // P2 supports standard NDS unit code 0 only; DSi extended headers are deferred.
+    if (h.unitCode != 0) return fail(HeaderError::UnsupportedUnitCode);
+    if (h.headerSize != kNdsRomHeaderSize) return fail(HeaderError::InvalidHeaderSize);
+    if (h.romSize != 0 && (h.romSize < kNdsHeaderBytes || h.romSize > imageSize))
+        return fail(HeaderError::InvalidRomSize);
+
+    // The NDS header has no conventional magic string. The fixed logo CRC field
+    // (0xCF56) and header CRC are the documented integrity sentinels.
+    if (h.logoChecksum != kNdsLogoChecksum ||
+        ndsCrc16(image + 0x0C0, 0x9C) != h.logoChecksum)
+        return fail(HeaderError::LogoChecksumMismatch);
+    if (ndsCrc16(image, 0x15E) != h.headerChecksum)
+        return fail(HeaderError::HeaderChecksumMismatch);
+
+    const std::size_t limit = h.romSize == 0 ? imageSize : h.romSize;
+    if (h.arm9.romOffset < 0x4000u || (h.arm9.romOffset & 0xFFFu) != 0)
+        return fail(HeaderError::InvalidArm9RomOffset);
+    if (h.arm7.romOffset < 0x8000u || (h.arm7.romOffset & 3u) != 0)
+        return fail(HeaderError::InvalidArm7RomOffset);
+    if (h.arm9.size == 0) return fail(HeaderError::EmptyArm9Binary);
+    if (h.arm7.size == 0) return fail(HeaderError::EmptyArm7Binary);
+    if (!rangeWithin(h.arm9.romOffset, h.arm9.size, limit))
+        return fail(HeaderError::Arm9SectionOutOfBounds);
+    if (!rangeWithin(h.arm7.romOffset, h.arm7.size, limit))
+        return fail(HeaderError::Arm7SectionOutOfBounds);
+
+    if (!validArm9LoadRange(h.arm9.loadAddress, h.arm9.size))
+        return fail(HeaderError::InvalidArm9LoadRange);
+    if (!validArm7LoadRange(h.arm7.loadAddress, h.arm7.size))
+        return fail(HeaderError::InvalidArm7LoadRange);
+    if (!validEntry(h.arm9.entryAddress, h.arm9.loadAddress, h.arm9.size))
+        return fail(HeaderError::Arm9EntryOutsideSection);
+    if (!validEntry(h.arm7.entryAddress, h.arm7.loadAddress, h.arm7.size))
+        return fail(HeaderError::Arm7EntryOutsideSection);
+
+    if (!validOptionalSection(h.fnt, limit))
+        return fail(HeaderError::FntSectionOutOfBounds);
+    if (!validOptionalSection(h.fat, limit))
+        return fail(HeaderError::FatSectionOutOfBounds);
+    if (!validOptionalSection(h.arm9Overlay, limit))
+        return fail(HeaderError::Arm9OverlayOutOfBounds);
+    if (!validOptionalSection(h.arm7Overlay, limit))
+        return fail(HeaderError::Arm7OverlayOutOfBounds);
+    if (h.bannerOffset != 0 &&
+        (h.bannerOffset < kNdsHeaderBytes || h.bannerOffset >= limit))
+        return fail(HeaderError::BannerOffsetOutOfBounds);
+    if (h.debugSize != 0 &&
+        (h.debugRomOffset < kNdsHeaderBytes ||
+         !rangeWithin(h.debugRomOffset, h.debugSize, limit)))
+        return fail(HeaderError::DebugSectionOutOfBounds);
+
+    HeaderParseResult result;
+    result.header = h;
+    return result;
+}
+
+const char* headerErrorMessage(HeaderError error) {
+    switch (error) {
+    case HeaderError::None: return "No error";
+    case HeaderError::NullInput: return "ROM image pointer is null";
+    case HeaderError::TruncatedHeader: return "ROM image is shorter than the 0x200-byte NDS header";
+    case HeaderError::InvalidTitle: return "NDS title is not valid printable ASCII";
+    case HeaderError::InvalidGameCode: return "NDS game code contains invalid characters";
+    case HeaderError::InvalidMakerCode: return "NDS maker code contains invalid characters";
+    case HeaderError::UnsupportedUnitCode: return "P2 supports standard NDS unit code 0 only; DSi is unsupported";
+    case HeaderError::InvalidHeaderSize: return "NDS ROM header-size field is not 0x4000";
+    case HeaderError::InvalidRomSize: return "NDS total ROM size is outside the supplied image";
+    case HeaderError::InvalidArm9RomOffset: return "ARM9 ROM offset must be at least 0x4000 and 0x1000-aligned";
+    case HeaderError::InvalidArm7RomOffset: return "ARM7 ROM offset must be at least 0x8000 and word-aligned";
+    case HeaderError::EmptyArm9Binary: return "ARM9 binary size is zero";
+    case HeaderError::EmptyArm7Binary: return "ARM7 binary size is zero";
+    case HeaderError::Arm9SectionOutOfBounds: return "ARM9 ROM section exceeds the supplied image";
+    case HeaderError::Arm7SectionOutOfBounds: return "ARM7 ROM section exceeds the supplied image";
+    case HeaderError::InvalidArm9LoadRange: return "ARM9 load range is outside the supported main-RAM window";
+    case HeaderError::InvalidArm7LoadRange: return "ARM7 load range is outside supported main-RAM and ARM7-WRAM windows";
+    case HeaderError::Arm9EntryOutsideSection: return "ARM9 entry address is unaligned or outside its loaded binary";
+    case HeaderError::Arm7EntryOutsideSection: return "ARM7 entry address is unaligned or outside its loaded binary";
+    case HeaderError::FntSectionOutOfBounds: return "FNT section exceeds the supplied image";
+    case HeaderError::FatSectionOutOfBounds: return "FAT section exceeds the supplied image";
+    case HeaderError::Arm9OverlayOutOfBounds: return "ARM9 overlay table exceeds the supplied image";
+    case HeaderError::Arm7OverlayOutOfBounds: return "ARM7 overlay table exceeds the supplied image";
+    case HeaderError::BannerOffsetOutOfBounds: return "Banner offset is outside the supplied image";
+    case HeaderError::DebugSectionOutOfBounds: return "Debug binary section exceeds the supplied image";
+    case HeaderError::LogoChecksumMismatch: return "NDS logo checksum must match its 156-byte field and equal 0xCF56";
+    case HeaderError::HeaderChecksumMismatch: return "NDS header CRC-16 does not match bytes 0x000-0x15D";
+    }
+    return "Unknown NDS header error";
+}
+
+} // namespace dsdou::rom
