@@ -6,6 +6,7 @@
 #include "memory/memory_bus.h"
 #include "memory/region.h"
 #include "cpu/cpu_boot_status.h"
+#include "bios/bios_hle.h"
 
 #include <cstdint>
 #include <vector>
@@ -254,4 +255,117 @@ TEST_CASE("P4 abort and undefined exception entry remain explicit unimplemented 
     REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort) == cpu::ExceptionEntryStatus::NotImplemented);
     REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction) == cpu::ExceptionEntryStatus::NotImplemented);
     REQUIRE(state.r[15] == 0x1000);
+}
+
+TEST_CASE("P4 BIOS HLE Div returns signed quotient remainder and absolute quotient") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    std::array<uint32_t,16> r{};
+    r[0] = static_cast<uint32_t>(-1234);
+    r[1] = 10;
+    auto result = bios::BiosHle::execute(0x09, r, bus, memory::CpuArm9, irq);
+    REQUIRE(result.status == bios::HleStatus::Handled);
+    REQUIRE(static_cast<int32_t>(r[0]) == -123);
+    REQUIRE(static_cast<int32_t>(r[1]) == -4);
+    REQUIRE(r[3] == 123);
+}
+
+TEST_CASE("P4 BIOS HLE Div by zero returns deterministic error without hanging") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    std::array<uint32_t,16> r{};
+    r[0] = 99; r[1] = 0;
+    auto result = bios::BiosHle::execute(0x09, r, bus, memory::CpuArm9, irq);
+    REQUIRE(result.status == bios::HleStatus::DivideByZero);
+    REQUIRE(r[0] == 99);
+    REQUIRE(r[1] == 0);
+}
+
+TEST_CASE("P4 BIOS HLE Sqrt returns floor integer square root at boundaries") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    std::array<uint32_t,16> r{};
+    r[0] = 0xFFFFFFFFu;
+    REQUIRE(bios::BiosHle::execute(0x0D, r, bus, memory::CpuArm9, irq).status == bios::HleStatus::Handled);
+    REQUIRE(r[0] == 65535);
+    r[0] = 2;
+    bios::BiosHle::execute(0x0D, r, bus, memory::CpuArm9, irq);
+    REQUIRE(r[0] == 1);
+}
+
+TEST_CASE("P4 BIOS CpuSet copies words and fills halfwords") {
+    auto ram = std::make_shared<memory::RamRegion>(128);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    REQUIRE(bus.write32(0x02000000, 0x12345678, memory::CpuArm9));
+    REQUIRE(bus.write32(0x02000004, 0xAABBCCDD, memory::CpuArm9));
+    std::array<uint32_t,16> r{};
+    r[0]=0x02000000; r[1]=0x02000020; r[2]=(1u<<26)|2u;
+    REQUIRE(bios::BiosHle::execute(0x0B,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+    uint32_t a=0,b=0;
+    REQUIRE(bus.read32(0x02000020,a,memory::CpuArm9));
+    REQUIRE(bus.read32(0x02000024,b,memory::CpuArm9));
+    REQUIRE(a==0x12345678); REQUIRE(b==0xAABBCCDD);
+    r[0]=0x02000000; r[1]=0x02000030; r[2]=(1u<<24)|2u;
+    REQUIRE(bios::BiosHle::execute(0x0B,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+    uint16_t h0=0,h1=0;
+    REQUIRE(bus.read16(0x02000030,h0,memory::CpuArm9));
+    REQUIRE(bus.read16(0x02000032,h1,memory::CpuArm9));
+    REQUIRE(h0==0x5678); REQUIRE(h1==0x5678);
+}
+
+TEST_CASE("P4 BIOS CpuFastSet supports non-multiple-of-eight NDS word counts") {
+    auto ram = std::make_shared<memory::RamRegion>(128);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    REQUIRE(bus.write32(0x02000000,0xCAFEBABE,memory::CpuArm7));
+    std::array<uint32_t,16> r{};
+    r[0]=0x02000000; r[1]=0x02000004; r[2]=(1u<<24)|3u;
+    REQUIRE(bios::BiosHle::execute(0x0C,r,bus,memory::CpuArm7,irq).status==bios::HleStatus::Handled);
+    uint32_t a=0,b=0,c=0;
+    REQUIRE(bus.read32(0x02000004,a,memory::CpuArm7));
+    REQUIRE(bus.read32(0x02000008,b,memory::CpuArm7));
+    REQUIRE(bus.read32(0x0200000C,c,memory::CpuArm7));
+    REQUIRE(a==0xCAFEBABE); REQUIRE(b==a); REQUIRE(c==a);
+}
+
+TEST_CASE("P4 BIOS IntrWait and VBlankIntrWait enable IME and return or wait deterministically") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    std::array<uint32_t,16> r{};
+    r[0]=0; r[1]=1u<<3;
+    irq.raise(interrupts::CpuId::Arm9,1u<<3);
+    REQUIRE(bios::BiosHle::execute(0x04,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+    REQUIRE(irq.readIme(interrupts::CpuId::Arm9)==1);
+    r[0]=1; r[1]=1u;
+    REQUIRE(bios::BiosHle::execute(0x05,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Waiting);
+    irq.raise(interrupts::CpuId::Arm9,1u);
+    REQUIRE(bios::BiosHle::execute(0x05,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+}
+
+TEST_CASE("P4 BIOS Halt, WaitByLoop, and unsupported SWIs have explicit outcomes") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    interrupts::IrqController irq;
+    std::array<uint32_t,16> r{};
+    REQUIRE(bios::BiosHle::execute(0x06,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Waiting);
+    irq.raise(interrupts::CpuId::Arm9,1u<<3);
+    irq.writeIe(interrupts::CpuId::Arm9,1u<<3);
+    REQUIRE(bios::BiosHle::execute(0x06,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+    r[0]=20;
+    auto wait=bios::BiosHle::execute(0x03,r,bus,memory::CpuArm9,irq);
+    REQUIRE(wait.status==bios::HleStatus::Handled);
+    REQUIRE(wait.guestCycles>0);
+    REQUIRE(bios::BiosHle::execute(0x7F,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Unimplemented);
 }
