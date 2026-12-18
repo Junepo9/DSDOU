@@ -96,7 +96,7 @@ TEST_CASE("MMIO registry validates CPU, access kind, and width and logs unmodele
     unsigned reads = 0, writes = 0, unmodeled = 0;
     REQUIRE(registry.registerRegister(
         0x100, memory::MmioWidth8 | memory::MmioWidth32,
-        memory::MmioArm9, true, true,
+        memory::MmioArm9, true, false,
         [&](unsigned, uint32_t, memory::AccessKind, uint32_t& value) {
             ++reads; value = 0x5A; return true;
         },
