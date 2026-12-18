@@ -46,8 +46,9 @@ TEST_CASE("WRAMCNT routes the two physical 16 KiB banks for all four modes") {
     REQUIRE(map.wramBank(0)->size == 0x4000);
     REQUIRE(map.wramBank(1)->size == 0x4000);
 
-    REQUIRE(map.wramBank(0)->write(0, 4, memory::CpuArm9, *new uint32_t(0x11111111)));
-    REQUIRE(map.wramBank(1)->write(0, 4, memory::CpuArm9, *new uint32_t(0x22222222)));
+    uint32_t bank0Value = 0x11111111, bank1Value = 0x22222222;
+    REQUIRE(map.wramBank(0)->write(0, 4, memory::CpuArm9, bank0Value));
+    REQUIRE(map.wramBank(1)->write(0, 4, memory::CpuArm9, bank1Value));
 
     uint32_t a9 = 0, a7 = 0;
     REQUIRE(map.arm9Bus().write8(0x04000247, 0, memory::CpuArm9));
@@ -84,9 +85,9 @@ TEST_CASE("shared WRAM aliases mirror the allocated bank across each CPU window"
     REQUIRE(map.arm9Bus().write8(0x04000247, 2, memory::CpuArm9));
     REQUIRE(map.arm9Bus().write32(0x03000000, 0xCAFEBABE, memory::CpuArm9));
     uint32_t value = 0;
-    REQUIRE(map.arm9Bus().read32(0x03FFF000, value, memory::CpuArm9));
+    REQUIRE(map.arm9Bus().read32(0x03FFC000, value, memory::CpuArm9));
     REQUIRE(value == 0xCAFEBABE);
-    REQUIRE(map.arm7Bus().read32(0x037FF000, value, memory::CpuArm7));
+    REQUIRE(map.arm7Bus().read32(0x037FC000, value, memory::CpuArm7));
     REQUIRE(value != 0xCAFEBABE);
 }
 
@@ -202,7 +203,7 @@ TEST_CASE("Thumb conditional and unconditional branches use current PC plus four
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
     REQUIRE(bus.map(0x3000, ram));
     REQUIRE(bus.write16(0x3000, 0xD001, memory::CpuArm9)); // BEQ +2
-    REQUIRE(bus.write16(0x3002, 0xE001, memory::CpuArm9)); // B +2
+    REQUIRE(bus.write16(0x3006, 0xE001, memory::CpuArm9)); // B +2
     cpu::Arm9State cpu;
     cpu.setThumbMode(true);
     cpu.r[15] = 0x3000;
