@@ -2,6 +2,9 @@
 #include "scheduler/deterministic_scheduler.h"
 #include "interrupts/irq_controller.h"
 #include "peripherals/timer_bank.h"
+#include "peripherals/dma_controller.h"
+#include "memory/memory_bus.h"
+#include "memory/region.h"
 
 #include <cstdint>
 #include <vector>
@@ -136,4 +139,60 @@ TEST_CASE("P4 timers receive guest-time advancement from the central scheduler")
     clock.stepInstructionPair([] { return 2u; }, [] { return 0u; });
     REQUIRE(timers.readCounter(0) == 0xFFFF);
     REQUIRE(clock.now() == 2);
+}
+
+TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
+    auto ram = std::make_shared<memory::RamRegion>(128);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    std::vector<memory::AccessKind> accesses;
+    bus.setInvalidAccessHandler([&](uint32_t, unsigned, memory::AccessKind kind, memory::BusError) {
+        accesses.push_back(kind);
+    });
+    REQUIRE(bus.write32(0x02000000, 0x12345678, memory::CpuArm9));
+    REQUIRE(bus.write32(0x02000004, 0xAABBCCDD, memory::CpuArm9));
+    unsigned completed = 0;
+    peripherals::DmaController dma(interrupts::CpuId::Arm9, bus,
+        [&](unsigned) { ++completed; });
+    dma.writeSource(0, 0x02000000);
+    dma.writeDestination(0, 0x02000010);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | (2u << 27) | 2u);
+    uint32_t a = 0, b = 0;
+    REQUIRE(bus.read32(0x02000010, a, memory::CpuArm9));
+    REQUIRE(bus.read32(0x02000014, b, memory::CpuArm9));
+    REQUIRE(a == 0x12345678);
+    REQUIRE(b == 0xAABBCCDD);
+    REQUIRE(completed == 1);
+    REQUIRE(dma.completedTransfers() == 1);
+}
+
+TEST_CASE("P4 DMA rejects unmapped source or destination without raising completion IRQ") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    unsigned completed = 0;
+    peripherals::DmaController dma(interrupts::CpuId::Arm7, bus,
+        [&](unsigned) { ++completed; });
+    dma.writeSource(0, 0x03000000);
+    dma.writeDestination(0, 0x02000000);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | (2u << 27) | 1u);
+    REQUIRE(completed == 0);
+    REQUIRE(dma.failedTransfers() == 1);
+}
+
+TEST_CASE("P4 event-triggered DMA waits for its matching scheduler event") {
+    auto ram = std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x02000000, ram));
+    REQUIRE(bus.write32(0x02000000, 0xCAFEBABE, memory::CpuArm7));
+    peripherals::DmaController dma(interrupts::CpuId::Arm7, bus);
+    dma.writeSource(0, 0x02000000);
+    dma.writeDestination(0, 0x02000004);
+    dma.writeControl(0, (1u << 31) | (1u << 26) | (2u << 21) | (2u << 23) | (1u << 27) | 1u);
+    uint32_t value = 0;
+    REQUIRE(bus.read32(0x02000004, value, memory::CpuArm7));
+    REQUIRE(value == 0);
+    dma.trigger(peripherals::DmaStartEvent::VBlank);
+    REQUIRE(bus.read32(0x02000004, value, memory::CpuArm7));
+    REQUIRE(value == 0xCAFEBABE);
 }
