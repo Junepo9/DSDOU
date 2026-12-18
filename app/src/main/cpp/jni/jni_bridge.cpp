@@ -48,6 +48,10 @@ jboolean nativeStart(JNIEnv*e,jobject,jstring p){
  return g_emulator&&g_emulator->start(path)?JNI_TRUE:JNI_FALSE;
 }
 void nativeStop(JNIEnv*,jobject){std::lock_guard<std::mutex>l(g_emulatorMutex);if(g_emulator)g_emulator->stop();}
+void nativeSetInput(JNIEnv*,jobject,jint keys,jint extKeys,jboolean down,jint x,jint y){
+ std::lock_guard<std::mutex>l(g_emulatorMutex);
+ if(g_emulator)g_emulator->setInput(uint16_t(keys),uint16_t(extKeys),down==JNI_TRUE,uint16_t(x),uint16_t(y));
+}
 jint nativeRunFrame(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(!g_emulator)return 0;
@@ -69,6 +73,7 @@ JNINativeMethod kMethods[]={
  {const_cast<char*>("nativeShutdown"),const_cast<char*>("()V"),reinterpret_cast<void*>(nativeShutdown)},
  {const_cast<char*>("nativeStart"),const_cast<char*>("(Ljava/lang/String;)Z"),reinterpret_cast<void*>(nativeStart)},
  {const_cast<char*>("nativeStop"),const_cast<char*>("()V"),reinterpret_cast<void*>(nativeStop)},
+ {const_cast<char*>("nativeSetInput"),const_cast<char*>("(IIZII)V"),reinterpret_cast<void*>(nativeSetInput)},
  {const_cast<char*>("nativeRunFrame"),const_cast<char*>("()I"),reinterpret_cast<void*>(nativeRunFrame)},
  {const_cast<char*>("nativeSetSurface"),const_cast<char*>("(Landroid/view/Surface;)V"),reinterpret_cast<void*>(nativeSetSurface)},
  {const_cast<char*>("nativeSmokeTest"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeSmokeTest)}};

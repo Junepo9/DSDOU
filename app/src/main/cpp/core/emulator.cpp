@@ -64,10 +64,17 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
  });
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
+ machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;running_=true;
  return true;
 }
 void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;}
+void Emulator::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
+ std::lock_guard<std::mutex>lock(mutex_);
+ inputKeys_=uint16_t(keys&0x03FFu);inputExtKeys_=uint16_t(extKeys&3u);
+ inputTouchDown_=touchDown;inputTouchX_=uint16_t(touchX&0x0FFFu);inputTouchY_=uint16_t(touchY&0x0FFFu);
+ if(machine_&&machine_->memoryMap)machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
+}
 std::uint32_t Emulator::runFrame(){
  std::lock_guard<std::mutex>lock(mutex_);
  if(!initialized_||!running_||!machine_||!scheduler_)return 0;

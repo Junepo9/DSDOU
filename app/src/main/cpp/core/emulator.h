@@ -17,6 +17,7 @@ public:
  bool start(const std::string&romPath);
  bool startImage(const uint8_t*image,std::size_t size);
  void stop();
+ void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  std::uint32_t runFrame();
  bool isRunning()const;
  const gpu::Framebuffer&framebuffer()const{return framebuffer_;}
@@ -33,6 +34,8 @@ private:
  gpu::SoftwareRenderer renderer_;
  gpu::Framebuffer framebuffer_;
  uint32_t frameCount_=0;
+ uint16_t inputKeys_=0,inputExtKeys_=0,inputTouchX_=0x800,inputTouchY_=0x800;
+ bool inputTouchDown_=false;
  bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;
  uint32_t waitMaskArm9_=0,waitMaskArm7_=0;
  uint64_t arm9Instructions_=0,arm7Instructions_=0;

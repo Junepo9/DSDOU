@@ -3,6 +3,8 @@ package com.dsdou
 import android.content.Intent
 import android.os.Bundle
 import android.view.Choreographer
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Button
@@ -18,6 +20,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var screen: SurfaceView
     private var selectedRom: File? = null
     private var running = false
+    private var pressedKeys = 0
+    private var pressedExtKeys = 0
+    private var touchDown = false
+    private var touchX = 0x800
+    private var touchY = 0x800
+
+    private fun pushInput() {
+        emulator.nativeSetInput(pressedKeys, pressedExtKeys, touchDown, touchX, touchY)
+    }
     private val worker = Executors.newSingleThreadExecutor()
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -43,6 +54,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         emulator = EmulatorController()
         val initialized = emulator.nativeInit()
+        pushInput()
         status = TextView(this).apply {
             text = if (initialized) "DSDOU ready. Select a homebrew image you are authorized to use."
                    else "Native initialization failed."
@@ -52,6 +64,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen = SurfaceView(this).apply {
             holder.addCallback(this@MainActivity)
             setBackgroundColor(android.graphics.Color.BLACK)
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        val viewWidth = width.coerceAtLeast(1).toFloat()
+                        val viewHeight = height.coerceAtLeast(1).toFloat()
+                        val px = (event.x / viewWidth * 256f).toInt().coerceIn(0, 255)
+                        val py = (event.y / viewHeight * 384f).toInt()
+                        if (py in 192..383) {
+                            touchDown = true
+                            val bottomY = (py - 192).coerceIn(0, 191)
+                            // Approximate the 12-bit ADC range; firmware calibration is not emulated.
+                            touchX = 0x100 + px * (0xED0 - 0x100) / 255
+                            touchY = 0x0B0 + bottomY * (0xF20 - 0x0B0) / 191
+                        } else {
+                            touchDown = false
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touchDown = false
+                    else -> return@setOnTouchListener false
+                }
+                pushInput()
+                true
+            }
         }
         val open = Button(this).apply {
             text = "Open homebrew image"
@@ -135,13 +170,54 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         emulator.nativeSetSurface(null)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val pressed = event.action != KeyEvent.ACTION_UP
+        val keyBit = when (event.keyCode) {
+            KeyEvent.KEYCODE_Z, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> 0
+            KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_BUTTON_B -> 1
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_SELECT -> 2
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_START -> 3
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 4
+            KeyEvent.KEYCODE_DPAD_LEFT -> 5
+            KeyEvent.KEYCODE_DPAD_UP -> 6
+            KeyEvent.KEYCODE_DPAD_DOWN -> 7
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_BUTTON_R1 -> 8
+            KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_BUTTON_L1 -> 9
+            else -> null
+        }
+        if (keyBit != null) {
+            pressedKeys = if (pressed) pressedKeys or (1 shl keyBit) else pressedKeys and (1 shl keyBit).inv()
+            pushInput()
+            return true
+        }
+        val extBit = when (event.keyCode) {
+            KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_BUTTON_X -> 0
+            KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_BUTTON_Y -> 1
+            else -> null
+        }
+        if (extBit != null) {
+            pressedExtKeys = if (pressed) pressedExtKeys or (1 shl extBit) else pressedExtKeys and (1 shl extBit).inv()
+            pushInput()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onPause() {
+        pressedKeys = 0
+        pressedExtKeys = 0
+        touchDown = false
+        pushInput()
         running = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onPause()
     }
 
     override fun onDestroy() {
+        pressedKeys = 0
+        pressedExtKeys = 0
+        touchDown = false
+        pushInput()
         running = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         worker.shutdown()
