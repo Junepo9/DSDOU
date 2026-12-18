@@ -1,7 +1,6 @@
 #include "thumb_decode.h"
 namespace dsdou::cpu::interp {
 ThumbDecoded decodeThumb(uint16_t x){
- const uint16_t top=x&0xF800;
  bool ok=false;
  if((x&0xE000)==0x2000)ok=true;                         // MOV/CMP/ADD/SUB immediate
  else if((x&0xF800)==0x1800)ok=true;                    // ADD/SUB register or 3-bit immediate
