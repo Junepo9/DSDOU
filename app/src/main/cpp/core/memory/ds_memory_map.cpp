@@ -29,7 +29,7 @@ DsMemoryMap::DsMemoryMap(){
  arm7Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm7,arm7_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(8+i));});
  displayTiming_.setVBlankCallback([this]{
   if(dispstatA_&(1u<<3))irq_.raise(interrupts::CpuId::Arm9,1u);
-  if(dispstatB_&(1u<<3))irq_.raise(interrupts::CpuId::Arm9,1u);
+  if(dispstat7_&(1u<<3))irq_.raise(interrupts::CpuId::Arm7,1u);
   arm9Dma_->trigger(peripherals::DmaStartEvent::VBlank);
   arm7Dma_->trigger(peripherals::DmaStartEvent::VBlank);
  });
@@ -63,7 +63,17 @@ DsMemoryMap::DsMemoryMap(){
   }
  };
  registerDisplay(arm9Mmio_,MmioArm9,0,false);
+
  registerDisplay(arm9Mmio_,MmioArm9,0x1000,true);
+ arm7Mmio_.registerRegister(0x004,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   v=uint16_t((dispstat7_&0xFFB8u)|(displayTiming_.inVBlank()?1u:0u)|
+    ((displayTiming_.dot()>=256)?2u:0u)|
+    ((displayTiming_.scanline()==((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u))?4u:0u));return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){dispstat7_=uint16_t(v&0xFFB8u);return true;});
+ arm7Mmio_.registerRegister(0x006,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
+
  auto registerVram=[this](MmioRegistry&registry,uint8_t mask){
   for(unsigned i=0;i<9;++i){const uint32_t offset=0x240+i+(i>=7?1:0);
    registry.registerRegister(offset,MmioWidth8,mask,true,false,

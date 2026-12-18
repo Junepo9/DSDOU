@@ -198,3 +198,22 @@ TEST_CASE("P5 palette and VRAM ignore byte writes but accept halfword and word w
     REQUIRE(palette==0x001F);
     REQUIRE(tile==0x11111111);
 }
+
+TEST_CASE("P5 ARM7 DISPSTAT/VCOUNT mirror display timing and route VBlank IRQ") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm7Bus();
+    REQUIRE(bus.write16(0x04000004,1u<<3,memory::CpuArm7));
+    REQUIRE(bus.write32(0x04000208,1,memory::CpuArm7));
+    REQUIRE(bus.write32(0x04000210,1,memory::CpuArm7));
+    map.displayTiming().advanceSchedulerTicks(192ull*display::DisplayTiming::kSchedulerTicksPerScanline);
+    uint16_t vcount=0,dispstat=0;
+    REQUIRE(bus.read16(0x04000006,vcount,memory::CpuArm7));
+    REQUIRE(bus.read16(0x04000004,dispstat,memory::CpuArm7));
+    REQUIRE(vcount==192);
+    REQUIRE((dispstat&1u)!=0);
+    REQUIRE(map.irqController().readIf(interrupts::CpuId::Arm7)==1);
+    cpu::Arm7State state;state.resetForHomebrew(0x03800000);state.cpsr.setFlag(1u<<7,false);
+    REQUIRE(map.irqController().dispatchIfUnmasked(interrupts::CpuId::Arm7,state.cpsr.i(),
+        [&]{state.enterException(cpu::ExceptionKind::Irq);}));
+    REQUIRE(state.currentPc()==0x18);
+}

@@ -42,7 +42,7 @@ private:
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
  uint8_t wramCnt_=0;bool ready_=false;
  display::DisplayTiming displayTiming_;
- uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0;
+ uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
  std::array<uint8_t,9> vramControl_{};
  interrupts::IrqController irq_;
