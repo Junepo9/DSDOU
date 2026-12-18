@@ -65,7 +65,11 @@ TEST_CASE("WRAMCNT routes the two physical 16 KiB banks for all four modes") {
     REQUIRE(a7 == 0x11111111);
     uint8_t status = 0xFF;
     REQUIRE(map.arm7Bus().read8(0x04000241, status, memory::CpuArm7));
-    REQUIRE(status == 1);\n    REQUIRE_FALSE(map.arm7Bus().write8(0x04000241, 2, memory::CpuArm7));\n    uint8_t control = 0;\n    REQUIRE(map.arm9Bus().read8(0x04000247, control, memory::CpuArm9));\n    REQUIRE(control == 1);
+    REQUIRE(status == 1);
+    REQUIRE_FALSE(map.arm7Bus().write8(0x04000241, 2, memory::CpuArm7));
+    uint8_t control = 0;
+    REQUIRE(map.arm9Bus().read8(0x04000247, control, memory::CpuArm9));
+    REQUIRE(control == 1);
 
     REQUIRE(map.arm9Bus().write8(0x04000247, 2, memory::CpuArm9));
     REQUIRE(map.arm9Bus().read32(0x03000000, a9, memory::CpuArm9));
