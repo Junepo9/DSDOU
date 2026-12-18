@@ -9,7 +9,9 @@ cmake -S tests/host -B "$HOST_BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$HOST_BUILD_DIR" --parallel
 ctest --test-dir "$HOST_BUILD_DIR" --output-on-failure
 
-: "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must point to NDK 26}"
+ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_HOME:-}/ndk/26.3.11579264}"
+: "${ANDROID_NDK_HOME:?Set ANDROID_HOME or ANDROID_NDK_HOME first}"
+: "${ANDROID_NDK_HOME:?NDK 26 path is required}"
 cmake -S app/src/main/cpp -B "$ANDROID_BUILD_DIR" \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
