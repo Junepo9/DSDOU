@@ -119,12 +119,12 @@ TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed s
 }
 
 #include "loader/homebrew_loader.h"
-TEST_CASE("P2 loader maps placeholder RAM and copies ARM9 and ARM7 binaries"){
+TEST_CASE("P3 loader maps architectural RAM and copies ARM9 and ARM7 binaries"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
- REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);REQUIRE(machine.arm9.r[13]==0x02400000);REQUIRE(machine.arm7.r[13]==0x03BF8000);
- REQUIRE(machine.arm9MainRam->size==0x400000);REQUIRE(machine.sharedRamPlaceholder->size==0x400000);
- uint32_t arm9First=0,arm7First=0;REQUIRE(machine.arm9Bus.read32(0x02000000,arm9First,memory::CpuArm9));REQUIRE(arm9First==0xE3A00007);
- REQUIRE(machine.arm7Bus.read32(0x03800000,arm7First,memory::CpuArm7));REQUIRE(arm7First==0xE3A00003);
+ REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);REQUIRE(machine.arm9.r[13]==0x02400000);REQUIRE(machine.arm7.r[13]==0x03810000);
+ REQUIRE(machine.arm9MainRam->size==0x400000);REQUIRE(machine.arm7PrivateWram->size==0x10000);
+ uint32_t arm9First=0,arm7First=0;REQUIRE(machine.arm9Bus().read32(0x02000000,arm9First,memory::CpuArm9));REQUIRE(arm9First==0xE3A00007);
+ REQUIRE(machine.arm7Bus().read32(0x03800000,arm7First,memory::CpuArm7));REQUIRE(arm7First==0xE3A00003);
  uint32_t sharedRead=0;REQUIRE(machine.arm7Bus.read32(0x02000000,sharedRead,memory::CpuArm7));REQUIRE(sharedRead==arm9First);
 }
 TEST_CASE("P2 loader rejects invalid image without replacing existing machine"){
