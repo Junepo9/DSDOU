@@ -1,68 +1,96 @@
 #include "emulator.h"
-
-#include <android/log.h>
-
-#define LOG_TAG "DSDOU"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-
+#include "bios/bios_hle.h"
+#include "cpu/interpreter/interpreter.h"
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <utility>
 namespace dsdou {
-
-Emulator::~Emulator() {
-    shutdown();
+namespace {
+template<class Cpu>
+uint32_t executeCpu(Cpu&cpu,memory::MemoryBus&bus,memory::AccessKind access,
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted){
+ auto&irq=map.irqController();
+ if(halted)return 1;
+ if(waiting){
+  const bool ready=waitMask?(irq.readIf(id)&waitMask)!=0:irq.pendingEnabled(id)!=0;
+  if(!ready)return 1;
+  waiting=false;waitMask=0;
+  if(cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+ }
+ if(irq.dispatchIfUnmasked(id,cpu.cpsr.i(),[&]{cpu.enterException(cpu::ExceptionKind::Irq);}))return 3;
+ const auto step=cpu::interp::stepArm(cpu,bus,access);
+ if(step.status==cpu::interp::StepStatus::Exception){
+  const uint8_t swi=cpu.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
+  if(cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
+  const auto hle=bios::BiosHle::execute(swi,cpu.r,bus,access,irq);
+  if(hle.status==bios::HleStatus::Waiting){
+   waiting=true;waitMask=swi==0x04?cpu.r[1]:swi==0x05?1u:0u;
+   return std::max(1u,step.cycles);
+  }
+  if(hle.status==bios::HleStatus::Handled||hle.status==bios::HleStatus::DivideByZero){
+   if(cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
+   return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
+  }
+  halted=true;return 1;
+ }
+ if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::InvalidAccess){halted=true;return 1;}
+ return std::max(1u,step.cycles);
 }
-
-bool Emulator::init() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (initialized_) {
-        return true;
-    }
-
-    initialized_ = true;
-    running_ = false;
-    frameCount_ = 0;
-    LOGI("P2 native core initialized; homebrew smoke test is a separate path");
-    return true;
 }
-
-void Emulator::shutdown() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    running_ = false;
-    romPath_.clear();
-    initialized_ = false;
-    frameCount_ = 0;
+Emulator::~Emulator(){shutdown();}
+bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;return true;}
+void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
+bool Emulator::start(const std::string&path){
+ if(path.empty())return false;
+ std::ifstream input(path,std::ios::binary|std::ios::ate);if(!input)return false;
+ const auto end=input.tellg();if(end<=0)return false;
+ std::vector<uint8_t>bytes(static_cast<std::size_t>(end));input.seekg(0);
+ if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+ return startImage(bytes.data(),bytes.size());
 }
-
-bool Emulator::start(const std::string& romPath) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized_ || romPath.empty()) {
-        return false;
-    }
-
-    // P2 still stores only the requested path. The validated homebrew loader is a
-    // separate core API and is not connected to app start or runFrame().
-    romPath_ = romPath;
-    frameCount_ = 0;
-    running_ = true;
-    LOGI("P2 placeholder started; ROM loading and execution are not connected");
-    return true;
+bool Emulator::startImage(const uint8_t*image,std::size_t size){
+ std::lock_guard<std::mutex>lock(mutex_);
+ if(!initialized_||!image||size==0)return false;
+ auto candidate=std::make_unique<loader::HomebrewMachine>();
+ const auto loaded=loader::loadHomebrewImage(image,size,*candidate);
+ if(!loaded||!candidate->ready())return false;
+ auto candidateScheduler=std::make_unique<scheduler::DeterministicScheduler>();
+ auto*machine=candidate.get();
+ candidateScheduler->addTickListener([machine](uint64_t ticks){
+  machine->memoryMap->arm9Timers().advanceMasterTicks(ticks);
+  machine->memoryMap->arm7Timers().advanceMasterTicks(ticks);
+  machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
+ });
+ machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
+ framebuffer_=gpu::Framebuffer{};frameCount_=0;running_=true;
+ return true;
 }
-
-void Emulator::stop() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    running_ = false;
+void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;}
+std::uint32_t Emulator::runFrame(){
+ std::lock_guard<std::mutex>lock(mutex_);
+ if(!initialized_||!running_||!machine_||!scheduler_)return 0;
+ auto&map=*machine_->memoryMap;
+ const uint64_t target=map.displayTiming().completedFrames()+1;
+ bool wait9=false,wait7=false,halt9=false,halt7=false;
+ uint32_t mask9=0,mask7=0;
+ constexpr uint64_t kMaxPairsPerFrame=1000000;
+ uint64_t pairs=0;
+ while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
+  scheduler_->stepInstructionPair(
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,wait9,mask9,halt9);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,wait7,mask7,halt7);}
+  );
+ }
+ if(map.displayTiming().completedFrames()<target)return 0;
+ frameCount_=uint32_t(map.displayTiming().completedFrames());
+ const auto rendered=renderer_.render(map,framebuffer_);
+ if(rendered==gpu::RenderStatus::InvalidMemory)return 0;
+ return frameCount_;
 }
-
-std::uint32_t Emulator::runFrame() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized_ || !running_) {
-        return 0;
-    }
-    return ++frameCount_;
+bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
+uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.currentPc():0;}
+uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
+uint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->memoryMap->displayTiming().completedFrames():0;}
 }
-
-bool Emulator::isRunning() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return running_;
-}
-
-} // namespace dsdou

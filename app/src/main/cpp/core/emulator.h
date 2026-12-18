@@ -1,37 +1,34 @@
 #pragma once
-
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
-
+#include <vector>
+#include "gpu/software_renderer.h"
+#include "loader/homebrew_loader.h"
+#include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
-
 class Emulator final {
 public:
-    Emulator() = default;
-    ~Emulator();
-
-    Emulator(const Emulator&) = delete;
-    Emulator& operator=(const Emulator&) = delete;
-
-    bool init();
-    void shutdown();
-
-    bool start(const std::string& romPath);
-    void stop();
-
-    // P2 placeholder: returns a frame counter only. The isolated homebrew
-    // loader/interpreter smoke test is not connected to this frame path.
-    std::uint32_t runFrame();
-
-    bool isRunning() const;
-
+ Emulator()=default;~Emulator();
+ Emulator(const Emulator&)=delete;Emulator&operator=(const Emulator&)=delete;
+ bool init();void shutdown();
+ bool start(const std::string&romPath);
+ bool startImage(const uint8_t*image,std::size_t size);
+ void stop();
+ std::uint32_t runFrame();
+ bool isRunning()const;
+ const gpu::Framebuffer&framebuffer()const{return framebuffer_;}
+ uint32_t debugArm9Pc()const;uint32_t debugArm7Pc()const;
+ uint64_t debugCompletedFrames()const;
 private:
-    mutable std::mutex mutex_;
-    bool initialized_ = false;
-    bool running_ = false;
-    std::uint32_t frameCount_ = 0;
-    std::string romPath_;
+ mutable std::mutex mutex_;
+ bool initialized_=false,running_=false;
+ std::unique_ptr<loader::HomebrewMachine> machine_;
+ std::unique_ptr<scheduler::DeterministicScheduler> scheduler_;
+ gpu::SoftwareRenderer renderer_;
+ gpu::Framebuffer framebuffer_;
+ uint32_t frameCount_=0;
 };
-
-} // namespace dsdou
+}
