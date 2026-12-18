@@ -4,6 +4,7 @@
 #include "memory/memory_bus.h"
 #include "memory/mmio.h"
 #include "cpu/interpreter/interpreter.h"
+#include "cpu/interpreter/thumb_decode.h"
 using namespace dsdou;
 TEST_CASE("CPU modes bank SP and LR independently"){
  cpu::Arm9State s;s.setMode(cpu::ProcessorMode::User);s.r[13]=0x1000;s.setMode(cpu::ProcessorMode::Irq);s.r[13]=0x2000;s.setMode(cpu::ProcessorMode::User);REQUIRE(s.r[13]==0x1000);s.setMode(cpu::ProcessorMode::Irq);REQUIRE(s.r[13]==0x2000);
