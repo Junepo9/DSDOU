@@ -1,13 +1,29 @@
 #pragma once
 #include "region.h"
+#include <functional>
+#include <vector>
 namespace dsdou::memory {
-class StubMmioRegion final:public Region{
+enum MmioWidth:uint8_t{MmioWidth8=1,MmioWidth16=2,MmioWidth32=4};
+struct MmioRegister{
+ uint32_t offset;uint8_t widths;uint8_t cpuMask;bool cpuAccess;bool dmaAccess;
+ std::function<bool(unsigned,uint32_t,AccessKind,uint32_t&)> read;
+ std::function<bool(unsigned,uint32_t,AccessKind,uint32_t)> write;
+};
+class MmioRegistry{
 public:
- using ReadHandler=std::function<bool(unsigned,uint32_t,AccessKind,uint32_t&)>;
- using WriteHandler=std::function<bool(unsigned,uint32_t,AccessKind,uint32_t)>;
- StubMmioRegion(uint32_t size,ReadHandler r,WriteHandler w,uint64_t identity=0);
- bool read(uint32_t,unsigned,AccessKind,uint32_t&)override;
- bool write(uint32_t,unsigned,AccessKind,uint32_t)override;
-private:ReadHandler onRead;WriteHandler onWrite;
+ using UnmodeledHandler=std::function<void(uint32_t,unsigned,AccessKind,bool)>;
+ explicit MmioRegistry(uint32_t size):size_(size){}
+ bool registerRegister(uint32_t,uint8_t,uint8_t,bool,bool,
+  std::function<bool(unsigned,uint32_t,AccessKind,uint32_t&)>,
+  std::function<bool(unsigned,uint32_t,AccessKind,uint32_t)>);
+ void setUnmodeledAccessHandler(UnmodeledHandler h){unmodeled_=std::move(h);}
+ bool read(uint32_t,unsigned,AccessKind,uint32_t&);
+ bool write(uint32_t,unsigned,AccessKind,uint32_t);
+private:uint32_t size_;std::vector<MmioRegister> registers_;UnmodeledHandler unmodeled_;
+ bool valid(const MmioRegister&,unsigned,AccessKind)const;
+};
+class MmioRegion final:public Region{
+public:explicit MmioRegion(MmioRegistry&);bool read(uint32_t,unsigned,AccessKind,uint32_t&)override;bool write(uint32_t,unsigned,AccessKind,uint32_t)override;
+private:MmioRegistry& registry_;
 };
 }
