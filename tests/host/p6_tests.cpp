@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "memory/ds_memory_map.h"
+#include "gpu/software_renderer.h"
 #include <cstdint>
 
 using namespace dsdou;
@@ -80,4 +81,68 @@ TEST_CASE("P6 Engine B display control remains isolated from Engine A") {
     REQUIRE(bus.read32(0x04001000, b, memory::CpuArm9));
     REQUIRE(a == engineA);
     REQUIRE(b == engineB);
+}
+
+namespace {
+void writeSolid4bppTile(memory::MemoryBus& bus,uint32_t address,uint8_t index){
+ const uint32_t packed=uint32_t(index)*0x11111111u;
+ for(unsigned i=0;i<8;++i)REQUIRE(bus.write32(address+i*4,packed,memory::CpuArm9));
+}
+}
+
+TEST_CASE("P6 Engine A composes Mode 0 BG layers by priority and BG0 tie-break") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // A -> Engine A BG
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000008,(1u<<2)|(1u<<0),memory::CpuArm9)); // BG0 priority 1, charbase 1
+ REQUIRE(bus.write16(0x0400000A,(2u<<2)|(1u<<8),memory::CpuArm9)); // BG1 priority 0, charbase 2, map 1
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // red
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9)); // green
+ REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06000800,0,memory::CpuArm9));
+ writeSolid4bppTile(bus,0x06004000,1);
+ writeSolid4bppTile(bus,0x06008000,2);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels.front()==0xFF00FF00u); // BG1 priority 0 wins
+ REQUIRE(bus.write16(0x04000008,(1u<<2),memory::CpuArm9)); // BG0 now ties at priority 0
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels.front()==0xFFFF0000u); // BG0 wins equal-priority tie
+}
+
+TEST_CASE("P6 Engine A Mode 3 BG3 direct-color bitmap honors alpha transparency") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,3u|(1u<<16)|(1u<<11),memory::CpuArm9)); // Mode 3, graphics, BG3
+ REQUIRE(bus.write16(0x0400000E,(1u<<7)|(1u<<2)|(1u<<8),memory::CpuArm9)); // BG3 direct-color, screen base 1
+ REQUIRE(bus.write16(0x05000000,0x03E0,memory::CpuArm9)); // green backdrop
+ REQUIRE(bus.write16(0x06004000,0x801F,memory::CpuArm9)); // opaque red
+ REQUIRE(bus.write16(0x06004002,0x001F,memory::CpuArm9)); // alpha clear -> transparent
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[1]==0xFF00FF00u);
+}
+
+TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffer") {
+ memory::DsMemoryMap map;
+ auto& bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000242,0x84,memory::CpuArm9)); // C -> Engine B BG
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04001008,1u<<2,memory::CpuArm9)); // BG0 charbase 1
+ REQUIRE(bus.write16(0x05000402,0x03E0,memory::CpuArm9)); // Engine B palette[1] green
+ REQUIRE(bus.write16(0x06200000,0,memory::CpuArm9));
+ writeSolid4bppTile(bus,0x06204000,1);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.width==256);
+ REQUIRE(frame.height==192);
+ REQUIRE(frame.pixels.size()==256u*192u);
+ REQUIRE(frame.bottomPixels.size()==256u*192u);
+ REQUIRE(frame.bottomPixels.front()==0xFF00FF00u);
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8)|(1u<<7),memory::CpuArm9));
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.bottomPixels.front()==0xFFFFFFFFu);
 }
