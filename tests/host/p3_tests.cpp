@@ -151,7 +151,7 @@ TEST_CASE("MMIO registry validates CPU, access kind, and width and logs unmodele
 }
 
 TEST_CASE("memory bus reports alignment and bounds failures through invalid handler") {
-    auto ram = std::make_shared<memory::RamRegion>(16);
+    auto ram = std::make_shared<memory::RamRegion>(15);
     memory::MemoryBus bus(memory::AlignmentPolicy::Strict);
     REQUIRE(bus.map(0x1000, ram));
     unsigned invalidCount = 0;
@@ -167,7 +167,7 @@ TEST_CASE("memory bus reports alignment and bounds failures through invalid hand
     REQUIRE_FALSE(bus.read32(0x1010, word, memory::CpuArm9));
     REQUIRE(lastError == memory::BusError::Unmapped);
     REQUIRE(invalidCount == 2);
-    REQUIRE_FALSE(bus.read16(0x100F, half, memory::CpuArm9));
+    REQUIRE_FALSE(bus.read16(0x100E, half, memory::CpuArm9));
     REQUIRE(lastError == memory::BusError::OutOfBounds);
     REQUIRE(invalidCount == 3);
 }
