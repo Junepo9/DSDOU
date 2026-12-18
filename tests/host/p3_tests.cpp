@@ -160,7 +160,7 @@ TEST_CASE("memory bus reports alignment and bounds failures through invalid hand
     REQUIRE_FALSE(bus.read16(0x1001, half, memory::CpuArm9));
     REQUIRE(lastError == memory::BusError::Alignment);
     uint32_t word = 0;
-    REQUIRE_FALSE(bus.read32(0x100C, word, memory::CpuArm9));
+    REQUIRE_FALSE(bus.read32(0x1010, word, memory::CpuArm9));
     REQUIRE(lastError == memory::BusError::Unmapped);
     REQUIRE(invalidCount == 2);
 }
