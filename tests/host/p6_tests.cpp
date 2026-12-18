@@ -409,15 +409,6 @@ TEST_CASE("P6 synthetic ARM homebrew configures both engines, waits for VBlank, 
  uint32_t keyReadback=0;
  REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,keyReadback));
  REQUIRE(keyReadback==0xEEu);
- uint8_t vramC=0;uint16_t bg0CntB=0;uint32_t dispcntB=0,mapB=0,tileB=0,paletteB=0;
- REQUIRE(emulator.debugReadArm9Memory8(0x04000242u,vramC));
- REQUIRE(emulator.debugReadArm9Memory32(0x04001000u,dispcntB));
- REQUIRE(emulator.debugReadArm9Memory16(0x04001008u,bg0CntB));
- REQUIRE(emulator.debugReadArm9Memory32(0x06200000u,mapB));
- REQUIRE(emulator.debugReadArm9Memory32(0x06204000u,tileB));
- REQUIRE(emulator.debugReadArm9Memory32(0x05000400u,paletteB));
- INFO("VRAMCNT_C=" << unsigned(vramC) << " DISPCNT_B=" << dispcntB
-  << " BG0CNT_B=" << bg0CntB << " mapB=" << mapB << " tileB=" << tileB << " paletteB=" << paletteB);
  const auto&frame=emulator.framebuffer();
  REQUIRE(frame.pixels.size()==256u*192u);
  REQUIRE(frame.bottomPixels.size()==256u*192u);

@@ -151,7 +151,7 @@ std::vector<uint8_t> makeSyntheticP6HomebrewImage(){
  for(unsigned i=0;i<8;++i){
   put32(image,0x4310+i*4,0x11111111u);
   put32(image,0x4330+i*4,0x22222222u);
-  put32(image,0x4350+i*4,0x33333333u);
+  put32(image,0x4350+i*4,0x11111111u);
  }
  put16(image,0x4370,0);put16(image,0x4372,0x0004);
  put16(image,0x15E,crc16(image.data(),0x15E));

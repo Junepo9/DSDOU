@@ -26,8 +26,6 @@ public:
  uint64_t debugCompletedFrames()const;
  cpu::ProcessorMode debugArm9Mode()const;
  uint32_t debugArm9If()const;
- bool debugReadArm9Memory8(uint32_t address,uint8_t& value)const;
- bool debugReadArm9Memory16(uint32_t address,uint16_t& value)const;
  bool debugReadArm9Memory32(uint32_t address,uint32_t& value)const;
 private:
  mutable std::mutex mutex_;
