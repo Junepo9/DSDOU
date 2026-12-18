@@ -1,0 +1,117 @@
+#include "bios_hle.h"
+#include <algorithm>
+#include <limits>
+
+namespace dsdou::bios {
+namespace {
+interrupts::CpuId cpuFor(memory::AccessKind kind) {
+    return kind == memory::CpuArm7 || kind == memory::DmaArm7
+        ? interrupts::CpuId::Arm7 : interrupts::CpuId::Arm9;
+}
+uint32_t integerSqrt(uint32_t value) {
+    uint64_t low = 0, high = 65536;
+    while (low + 1 < high) {
+        const uint64_t mid = (low + high) / 2;
+        if (mid * mid <= value) low = mid;
+        else high = mid;
+    }
+    return static_cast<uint32_t>(low);
+}
+}
+
+HleResult BiosHle::cpuSet(std::array<uint32_t,16>& r, memory::MemoryBus& bus,
+                          memory::AccessKind access, bool fast) {
+    const uint32_t mode = r[2];
+    const bool fill = (mode & (1u << 24)) != 0;
+    const unsigned width = fast || (mode & (1u << 26)) ? 4u : 2u;
+    const uint32_t count = mode & 0x001FFFFFu;
+    if ((r[0] & (width - 1u)) || (r[1] & (width - 1u)))
+        return {HleStatus::InvalidArgument, 0};
+    if (fast && width != 4u) return {HleStatus::InvalidArgument, 0};
+
+    uint32_t fillValue = 0;
+    if (fill && count) {
+        const bool ok = width == 4u ? bus.read32(r[0], fillValue, access)
+                                    : [&] {
+                                        uint16_t v = 0;
+                                        const bool readOk = bus.read16(r[0], v, access);
+                                        fillValue = v;
+                                        return readOk;
+                                      }();
+        if (!ok) return {HleStatus::InvalidMemory, 0};
+    }
+    uint32_t source = r[0], destination = r[1];
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t value = fillValue;
+        if (!fill) {
+            const bool ok = width == 4u ? bus.read32(source, value, access)
+                                        : [&] {
+                                            uint16_t v = 0;
+                                            const bool readOk = bus.read16(source, v, access);
+                                            value = v;
+                                            return readOk;
+                                          }();
+            if (!ok) return {HleStatus::InvalidMemory, 0};
+        }
+        const bool ok = width == 4u ? bus.write32(destination, value, access)
+                                    : bus.write16(destination, static_cast<uint16_t>(value), access);
+        if (!ok) return {HleStatus::InvalidMemory, 0};
+        if (!fill) source += width;
+        destination += width;
+    }
+    return {HleStatus::Handled, uint64_t(count) * (fast ? 1u : 2u)};
+}
+
+HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r,
+                                 interrupts::IrqController& irq,
+                                 interrupts::CpuId cpu, bool vblank) {
+    const uint32_t discard = vblank ? 1u : r[0];
+    const uint32_t mask = vblank ? 1u : r[1];
+    irq.writeIme(cpu, 1);
+    if (discard) irq.writeIf(cpu, mask);
+    if ((irq.readIf(cpu) & mask) != 0) return {HleStatus::Handled, 0};
+    return {HleStatus::Waiting, 0};
+}
+
+HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
+                           memory::MemoryBus& bus, memory::AccessKind access,
+                           interrupts::IrqController& irq) {
+    const auto cpu = cpuFor(access);
+    switch (swi) {
+    case 0x03: { // WaitByLoop: deterministic estimate, not BIOS-cycle emulation.
+        if (r[0] == 0 || r[0] > 0x7FFFFFFFu) return {HleStatus::InvalidArgument, 0};
+        return {HleStatus::Handled, uint64_t(r[0]) * 2u};
+    }
+    case 0x04: return waitInterrupt(r, irq, cpu, false);
+    case 0x05: return waitInterrupt(r, irq, cpu, true);
+    case 0x06:
+        return irq.pendingEnabled(cpu) ? HleResult{HleStatus::Handled, 0}
+                                       : HleResult{HleStatus::Waiting, 0};
+    case 0x09: {
+        const int32_t numerator = static_cast<int32_t>(r[0]);
+        const int32_t denominator = static_cast<int32_t>(r[1]);
+        if (denominator == 0) return {HleStatus::DivideByZero, 0};
+        int32_t quotient = 0, remainder = 0;
+        if (numerator == std::numeric_limits<int32_t>::min() && denominator == -1) {
+            quotient = std::numeric_limits<int32_t>::min();
+            remainder = 0;
+        } else {
+            quotient = numerator / denominator;
+            remainder = numerator % denominator;
+        }
+        r[0] = static_cast<uint32_t>(quotient);
+        r[1] = static_cast<uint32_t>(remainder);
+        r[3] = quotient < 0 ? 0u - static_cast<uint32_t>(quotient)
+                            : static_cast<uint32_t>(quotient);
+        return {HleStatus::Handled, 0};
+    }
+    case 0x0B: return cpuSet(r, bus, access, false);
+    case 0x0C: return cpuSet(r, bus, access, true);
+    case 0x0D:
+        r[0] = integerSqrt(r[0]);
+        return {HleStatus::Handled, 0};
+    default: return {HleStatus::Unimplemented, 0};
+    }
+}
+
+} // namespace dsdou::bios
