@@ -7,7 +7,7 @@ if(!wr&&alignment==AlignmentPolicy::Arm9RotateWord&&w==4&&(a&3)){uint32_t raw=0;
 bool ok=wr?r.write(off,w,k,v):r.read(off,w,k,v);if(!ok)return fail(BusError::HandlerFailure);return true;}return fail(BusError::Unmapped);}
 bool MemoryBus::fetch16(uint32_t a,uint16_t&v,AccessKind k){
  auto fail=[&](BusError e){if(invalid)invalid(a,2,k,e);return false;};
- if(alignment==AlignmentPolicy::Strict&&(a&1u))return fail(BusError::Alignment);
+ if(a&1u)return fail(BusError::Alignment);
  for(auto&m:mappings)if(a>=m.base&&uint64_t(a)+2<=m.end){auto&r=*m.region;if(!(r.permissions&Execute))return fail(BusError::Permission);uint32_t raw=0;if(!r.read(a-m.base,2,k,raw))return fail(BusError::HandlerFailure);v=uint16_t(raw);return true;}
  return fail(BusError::Unmapped);
 }
