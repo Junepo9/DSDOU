@@ -225,3 +225,50 @@ No physical Android device/runtime test is claimed. A successful APK build estab
 - [GBATEK — BIOS Arithmetic Functions](https://problemkaputt.de/gbatek-bios-arithmetic-functions.htm)
 - [GBATEK — BIOS Halt Functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm)
 - [GBATEK — BIOS Misc Functions](https://problemkaputt.de/gbatek-bios-misc-functions.htm)
+
+
+## P5 — Emulator execution loop, display timing, 2D BG0 renderer, and Android presentation
+
+### Emulator lifecycle and execution
+
+`Emulator::start(path)` reads the selected user-supplied image into a byte buffer, then calls the P2 NDS header parser and transactional P3 homebrew loader. A candidate `HomebrewMachine` and scheduler are created separately; the running machine is replaced only after the complete load and memory-map initialization succeeds. A failed start therefore leaves an existing running machine and its frame state intact. The loader copies ARM9/ARM7 program sections and applies the deterministic homebrew reset profile; this is not a BIOS boot sequence.
+
+`Emulator::runFrame()` advances guest execution until the display timing source completes one 263-line frame. The persistent P4 scheduler executes one ARM9 instruction, then one ARM7 instruction, in that defined order. Each interpreter `StepResult` contributes its cycle count to scheduler time. Timer banks and display timing receive scheduler ticks through the scheduler's tick listeners. No host clock is consulted for guest time. SWI traps are entered through the CPU exception boundary and dispatched to the isolated clean-room BIOS HLE. IRQ delivery is sampled at instruction boundaries, gated by IME/IE/IF and CPSR.I. IntrWait/VBlankIntrWait/Halt wait state survives between `runFrame()` calls and wakes when its requested pending flag becomes visible.
+
+This is a deterministic coarse-grained execution model, not cycle-accurate DS execution. P3/P4 instruction cycle costs remain simplified; memory wait states, sequential/non-sequential access timing, bus arbitration, cache effects, DMA CPU stalls, and instruction overlap are not modeled. The ARM9 scheduler tick is treated as one ARM9 core cycle; ARM7 core cycles normalize to two scheduler ticks. The DS display dot clock is 5.585664 MHz, so the display model uses 12 ARM9 scheduler ticks per dot (67.027968 MHz / 5.585664 MHz). This normalization is a deterministic project model; it does not claim measured oscillator accuracy.
+
+### Display timing and VBlank
+
+The P5 display timing model uses the GBATEK DS dimensions: 355 dots per scanline, 263 scanlines per frame, 256 visible dots, and 192 visible scanlines. At 12 scheduler ticks per dot, one scanline is 4,260 scheduler ticks and one frame is 1,120,380 scheduler ticks. VBlank begins at scanline 192. The DISPSTAT VBlank status flag is active on scanlines 192 through 261, and not on line 262. At the scanline-192 boundary the display source raises ARM9 IF bit 0 when DISPSTAT VBlank IRQ enable bit 3 is set, and triggers the P4 VBlank DMA event. DISPSTAT/VCOUNT expose the current VBlank/HBlank/compare status and current 9-bit scanline; DISPSTAT compare uses bits 8–15 plus bit 7 for scanline bit 8. HBlank and VCount-match IRQ generation are not implemented.
+
+### 2D display registers and memory subset
+
+The ARM9 I/O registry covers Engine A at `0x04000000` and a minimal Engine B register window at `0x04001000`. DISPCNT is exposed for both engines; BG0–BG3 control and H/V scroll registers are mapped for both. Engine A DISPSTAT/VCOUNT are mapped to the shared display timing. Engine B has no separate DISPSTAT/VCOUNT mirror in this subset. DISPCNT display-mode 0 (off), force blank, and graphics display mode 1 are recognized. Engine A Mode 0 BG0 text is rendered; other BG modes and BG1–BG3 render as blank/unsupported rather than approximated with incorrect pixels.
+
+Palette RAM is backed at `0x05000000` (Engine A BG/OBJ and Engine B BG/OBJ 1 KiB total); OAM backing is at `0x07000000` (1 KiB per engine). BG VRAM windows are backed at `0x06000000` (Engine A, 512 KiB) and `0x06200000` (Engine B, 128 KiB); OBJ windows have backing at `0x06400000` and `0x06600000`. The P5 VRAM model is a linear contiguous backing window with mirroring. VRAMCNT A–I values are latched for register readback but do not yet route individual physical banks according to MST/OFS; this is an explicit simplification, not full VRAM banking. Palette, VRAM, and OAM byte writes are rejected; halfword/word accesses are supported.
+
+### Software renderer
+
+The software renderer produces a 256×192 ARGB8888 framebuffer for the top display. Its supported subset is Engine A, graphics display mode 1, BG mode 0, BG0 text, 256×256 through 512×512 text maps, 4bpp and 8bpp tiles, screen/character base offsets, tile H/V flip, 4bpp palette banks, standard BG palette lookup in BGR555, and 9-bit horizontal/vertical scroll. Force blank and display-off produce white output. Unsupported modes/layers are returned as UnsupportedMode and remain blank. Engine B/bottom-screen composition, OBJ sprites, affine backgrounds, windows, blending, mosaic, extended palettes, 3D, and master brightness are deferred.
+
+### Android presentation
+
+The Kotlin `MainActivity` provides a SurfaceView, Storage Access Framework document picker, and start/stop lifecycle. Selected user-provided image bytes are copied into app-private cache before native validation. The native JNI bridge owns the emulator and the framebuffer; each `nativeRunFrame()` call advances one complete deterministic guest frame and presents the finished framebuffer to the attached Android Surface using `ANativeWindow_fromSurface`, `ANativeWindow_setBuffersGeometry`, `ANativeWindow_lock`, and `ANativeWindow_unlockAndPost`. Surface references acquired from Java are released with `ANativeWindow_release`. JNI transfers one completed frame at a time; there are no per-instruction or per-pixel JNI calls. Choreographer schedules presentation callbacks on the UI refresh cadence, while the emulated guest-time model remains independent of host wall-clock timing. The frame computation runs on a single worker thread to avoid running the CPU loop on the UI thread.
+
+### P5 specification references
+
+- GBATEK [DS Video Stuff](https://problemkaputt.de/gbatek-ds-video-stuff.htm) — dimensions, dot clock, VBlank/VCOUNT behavior, Engine A/B regions.
+- GBATEK [DS Video BG Modes / Control](https://problemkaputt.de/gbatek-ds-video-bg-modes-control.htm) — DISPCNT, BG modes, BGxCNT base/size fields, text/bitmap selection.
+- GBATEK [DS Memory Control — VRAM](https://problemkaputt.de/gbatek-ds-memory-control-vram.htm) — VRAMCNT A–I, MST/OFS bank mapping, palette/OAM windows and access widths.
+- GBATEK [DS I/O Maps](https://problemkaputt.de/gbatek-ds-i-o-maps.htm) — Engine A/B display register offsets and IRQ/display status locations.
+- Android NDK [ANativeWindow reference](https://developer.android.com/ndk/reference/group/a-native-window) and [native activity reference](https://developer.android.com/ndk/reference/group/native-activity) — native Surface acquisition, buffer geometry, lock/post and release semantics.
+
+### Deferred beyond P5
+
+- Full CPU exception/IRQ integration with the production application lifecycle, IRQ handler execution policy and exact IRQ timing.
+- Accurate instruction timing, wait states, bus arbitration, cache behavior, DMA stalls, and per-master timing.
+- Full VRAMCNT MST/OFS bank routing and all VRAM bank allocation combinations.
+- Engine B/bottom-screen rendering, BG1–BG3 composition, OBJ sprites, affine/extended BGs, windows, blending, mosaic, extended palettes, and 3D engine.
+- HBlank and VCount-match IRQs, exact display capture, master brightness, and display DMA timing.
+- Full Nintendo DS cartridge protocol, card DMA, retail ROM boot support, audio, and other peripherals.
+- Full CP15/cache/MPU/TCM relocation, complete ARM/Thumb ISA, AOT, save states, and physical-device performance/runtime validation.
