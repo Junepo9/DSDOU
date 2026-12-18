@@ -9,6 +9,7 @@
 #include "cpu/cpu_boot_status.h"
 #include "cpu/arm9/arm9_state.h"
 #include "cpu/arm7/arm7_state.h"
+#include "cpu/interpreter/interpreter.h"
 #include "bios/bios_hle.h"
 
 #include <cstdint>
@@ -416,4 +417,22 @@ TEST_CASE("P4 DMA MMIO copies through ARM9 DMA access and raises channel IRQ") {
     REQUIRE(bus.read32(0x02000014,b,memory::CpuArm9));
     REQUIRE(a==0x12345678); REQUIRE(b==0xAABBCCDD);
     REQUIRE(map.irqController().readIf(interrupts::CpuId::Arm9)==(1u<<8));
+}
+
+TEST_CASE("P4 interpreter reports ARM and Thumb SWI as exception traps for external HLE dispatch") {
+    auto ram=std::make_shared<memory::RamRegion>(64);
+    memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+    REQUIRE(bus.map(0x1000,ram));
+    REQUIRE(bus.write32(0x1000,0xEF000900,memory::CpuArm9));
+    REQUIRE(bus.write16(0x1004,0xDF09,memory::CpuArm9));
+    cpu::Arm9State arm;
+    arm.r[15]=0x1000;
+    auto armResult=cpu::interp::stepArm(arm,bus,memory::CpuArm9);
+    REQUIRE(armResult.status==cpu::interp::StepStatus::Exception);
+    REQUIRE(arm.currentPc()==0x1000);
+    arm.setThumbMode(true);
+    arm.r[15]=0x1004;
+    auto thumbResult=cpu::interp::stepArm(arm,bus,memory::CpuArm9);
+    REQUIRE(thumbResult.status==cpu::interp::StepStatus::Exception);
+    REQUIRE(arm.currentPc()==0x1004);
 }
