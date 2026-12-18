@@ -1,69 +1,94 @@
-# DSDOU architecture (P2)
+# DSDOU architecture (P3)
 
 ## Platform boundary
 
-The Android shell remains Kotlin (com.dsdou) and calls libdsdou.so through JNI. The app targets Android 10 / API 29, arm64-v8a, and C++17. Portable core code has no Android/JNI dependency. The P2 loader and smoke test are not wired into Emulator::start() or Emulator::runFrame(); runFrame() remains a frame-counter placeholder. The app invokes nativeSmokeTest() at startup.
+The Android shell remains Kotlin (package com.dsdou) and calls libdsdou.so through JNI. The app targets Android 10 / API 29, arm64-v8a, and C++17. Portable core code has no Android/JNI dependency. P3 memory-map, MMIO dispatch, and Thumb execution foundations are host-testable. The app startup nativeSmokeTest() exercises synthetic ARM and Thumb programs. This is not a complete DS boot. Emulator::start() and runFrame() remain outside the loader/execution path; runFrame() is still a frame-counter placeholder.
 
-## P2 file layout
+## CPU-visible memory maps
 
-- core/rom/nds_header.h/.cpp: NDS header parsing, field extraction, CRC and bounds validation.
-- core/loader/homebrew_loader.h/.cpp: transactional ARM9/ARM7 section loading and placeholder RAM.
-- core/cpu/arm9/ and core/cpu/arm7/: separate state, banking, reset profiles, CP15/exception stubs.
-- core/cpu/interpreter/: limited ARM decoder and family handlers; Thumb is unimplemented.
-- core/memory/: mappings, physical Region identity, RAM, callback MMIO and access kinds.
-- core/smoke_test.*: platform-neutral smoke path called by JNI.
-- tests/fixtures/synthetic_homebrew.*: synthetic header and hand-encoded ARM words; no copyrighted data.
-- tests/host/: standalone Catch2 v3 host project.
-- scripts/verify-p2.sh: host tests, arm64 APK, DSO and JNI checks.
+These are architectural address windows. Backing stores are zero-initialized placeholders where hardware behavior is not implemented. ARM9 and ARM7 use separate MemoryBus views; physical RAM/WRAM backing is shared only where specified.
 
-## NDS header fields
+### ARM9 (ARM946E-S)
 
-The parser consumes at least 0x200 bytes. Header field 0x084 is the ROM header-size value 0x4000, not the parser's byte count.
+| Address range | Region | P3 backing / behavior |
+|---|---|---|
+| 0x00000000–0x00007FFF | ITCM | 32 KiB private ARM9 RAM |
+| 0x00800000–0x00803FFF | DTCM | 16 KiB private ARM9 RAM; fixed test base for P3 |
+| 0x01000000–0x01FFFFFF | ITCM mirror window | Repeats 32 KiB ITCM every 32 KiB |
+| 0x02000000–0x02FFFFFF | Main RAM window | 4 MiB physical RAM repeated across 16 MiB |
+| 0x03000000–0x03FFFFFF | Shared WRAM window | 0/16/32 KiB allocation controlled by WRAMCNT |
+| 0x04000000–0x04000FFF | ARM9 I/O | 4 KiB MMIO registry boundary |
+| 0x05000000–0x05001FFF | Palette boundary | 2 KiB zeroed placeholder mirrored in 8 KiB |
+| 0x06000000–0x061FFFFF | Engine A BG VRAM | 512 KiB zeroed placeholder mirrored in 2 MiB |
+| 0x06200000–0x063FFFFF | Engine B BG VRAM | 128 KiB zeroed placeholder mirrored in 2 MiB |
+| 0x06400000–0x065FFFFF | Engine A OBJ VRAM | 256 KiB zeroed placeholder mirrored in 2 MiB |
+| 0x06600000–0x067FFFFF | Engine B OBJ VRAM | 128 KiB zeroed placeholder mirrored in 2 MiB |
+| 0x06800000–0x06FFFFFF | LCDC VRAM | 656 KiB zeroed placeholder mirrored in 8 MiB |
+| 0x07000000–0x07001FFF | OAM boundary | 2 KiB zeroed placeholder mirrored in 8 KiB |
+| 0x08000000–0x09FFFFFF | Cartridge ROM boundary | 16 MiB zeroed read-only backing mirrored in 32 MiB; no protocol |
+| 0x0A000000–0x0A00FFFF | Cartridge SRAM boundary | 64 KiB zeroed read/write placeholder |
 
-| Offset | Size | Field |
-|---:|---:|---|
-| 0x000 | 12 | Title |
-| 0x00C | 4 | Game code |
-| 0x010 | 2 | Maker code |
-| 0x012 | 1 | Unit code (P2 accepts 0 only) |
-| 0x020 | 16 | ARM9 ROM offset, entry, load address, size |
-| 0x030 | 16 | ARM7 ROM offset, entry, load address, size |
-| 0x040 / 0x048 | 8 each | FNT / FAT offset and size |
-| 0x050 / 0x058 | 8 each | ARM9 / ARM7 overlay table offset and size |
-| 0x068 | 4 | Banner offset |
-| 0x080 | 4 | Total ROM size |
-| 0x084 | 4 | ROM header-size field (0x4000) |
-| 0x15C | 2 | Fixed logo CRC (0xCF56) |
-| 0x15E | 2 | Header CRC-16 over 0x000..0x15D |
-| 0x160 / 0x164 / 0x168 | 4 each | Debug ROM offset, debug size, debug RAM address |
+### ARM7 (ARM7TDMI)
 
-There is no conventional ASCII magic signature. Validation checks logo CRC-16 over 156 bytes against 0xCF56, then header CRC-16. CRC uses initial 0xFFFF and reflected polynomial 0xA001. DSi unit codes, invalid alignment/ranges, out-of-image sections, unsupported load windows and entries outside their binary are rejected with explicit errors. Bounds checks avoid 32-bit addition overflow.
+| Address range | Region | P3 backing / behavior |
+|---|---|---|
+| 0x02000000–0x02FFFFFF | Main RAM window | Same 4 MiB physical backing as ARM9, mirrored |
+| 0x03000000–0x037FFFFF | Shared-WRAM window | Allocated banks mirrored; mode 0 mirrors ARM7 private WRAM |
+| 0x03800000–0x0380FFFF | ARM7 private WRAM | 64 KiB private to ARM7 |
+| 0x04000000–0x04000FFF | ARM7 I/O | Separate 4 KiB MMIO registry |
+| 0x06000000–0x06FFFFFF | VRAM-as-WRAM boundary | 256 KiB zeroed placeholder mirrored in 16 MiB |
+| 0x08000000–0x09FFFFFF | Cartridge ROM boundary | Same read-only placeholder backing boundary |
+| 0x0A000000–0x0A00FFFF | Cartridge SRAM boundary | 64 KiB placeholder |
 
-The fixture generates arbitrary bytes matching the fixed logo checksum; they are not Nintendo logo bytes and do not prove retail firmware acceptance.
+The ARM7 BIOS region at 0x00000000 is deliberately unmapped: P3 includes no BIOS or firmware. Wireless windows and other unlisted hardware remain unmapped and report invalid access. The 4 KiB MMIO boundary is a framework scope, not a claim that all DS I/O is modeled.
 
-## Loader and memory boundary
+### Main RAM and TCM
 
-HomebrewMachine maps shared Region objects into both CPU buses:
+Both CPU buses map the same 4 MiB Main RAM Region. The ARM9 ITCM mirror window repeats the 32 KiB backing. DTCM is a 16 KiB region at 0x00800000 for this milestone; CP15-configurable TCM relocation/enable behavior is not implemented. Bus accesses are bounds-checked; instruction fetch checks execute permission, and Thumb fetch requires halfword alignment. Invalid/unmapped accesses return failure and invoke the diagnostic handler; they do not silently become successful zero reads.
 
-- 0x02000000..0x023FFFFF: 4 MiB flat main-RAM placeholder shared by ARM9 and ARM7.
-- 0x037F8000..0x03BF7FFF: separate 4 MiB synthetic ARM7-WRAM-range placeholder.
+## Shared WRAM and WRAMCNT
 
-The second range is not the real 64 KiB DS ARM7 WRAM or its aliases. P2 does not model ITCM/DTCM, VRAM, cartridge windows, or hardware MMIO. The loader validates before replacing the destination machine, rejects overlapping ARM9/ARM7 load ranges, copies both sections through MemoryBus with CPU-specific access kinds, and sets both entry PCs. Failed loads leave the existing machine unchanged.
+The two physical shared-WRAM banks are each 16 KiB. The ARM9 window is 16 MiB (0x03000000–0x03FFFFFF); the ARM7 window is 8 MiB (0x03000000–0x037FFFFF). Each CPU window mirrors its allocated bank(s).
 
-## CPU reset and unsupported paths
+| WRAMCNT bits 0–1 | ARM9 view | ARM7 view |
+|---:|---|---|
+| 0 | Both banks, 32 KiB at 0x03000000 | Shared window mirrors ARM7 private 64 KiB WRAM |
+| 1 | Second bank, 16 KiB mirrored from 0x03000000 | First bank, 16 KiB mirrored throughout ARM7 shared window |
+| 2 | First bank, 16 KiB mirrored from 0x03000000 | Second bank, 16 KiB mirrored throughout ARM7 shared window |
+| 3 | No shared WRAM | Both banks, 32 KiB mirrored throughout ARM7 shared window |
 
-The P2 direct-entry profile sets Supervisor mode, ARM state, CPSR 0xD3 (I/F set, T clear), header entry PC, LR zero, and a deterministic stack pointer at each placeholder's top. General and banked registers/SPSRs are cleared for repeatable tests. Stack values and cleared registers are emulator policy, not hardware-guaranteed reset values or retail BIOS setup.
+WRAMCNT is modeled at ARM9 MMIO offset 0x247 (absolute 0x04000247); writes immediately update bank routing. P3 exposes a simplified readback of its low two bits. ARM7 WRAMSTAT is exposed at offset 0x241 (absolute 0x04000241) as a placeholder returning the selected two-bit mode; this is a test aid, not a verified implementation of all electrical/status semantics. Upper bits are ignored. No timing, arbitration, or DMA behavior is modeled.
 
-ARM946E-S hardware has CP15, but P2 reads/writes return NotImplemented. ARM7TDMI has no CP15 and returns NotPresent. Undefined, SWI, prefetch/data abort, IRQ and FIQ exception entry return NotImplemented without state mutation. P2 direct-entry PC is distinct from the physical reset vector; no DS firmware boot sequence is emulated.
+## MMIO dispatch framework
 
-## Synthetic homebrew smoke test
+Each CPU has its own MmioRegistry and MmioRegion. A register descriptor declares offset, supported 8/16/32-bit widths, permitted CPU identity, CPU-vs-DMA access, and read/write callbacks. Width alignment and registry bounds are checked. Access to a known register with an unsupported width, CPU, access kind, or missing handler fails explicitly. Unregistered offsets invoke the diagnostic callback; unmodeled reads return zero and unmodeled writes are ignored. Only WRAMCNT/WRAMSTAT placeholders are modeled. DMA identity is represented by CPU-specific DMA access kinds, but no DMA engine exists in P3.
 
-Ten ARM9 instructions initialize registers, compute an address, store/reload a word, compare, set a marker, then branch to a self-loop. Expected state: r0=7, r1=5, r2=12, r3=0x02000100, r4=12, r5=0x42, word at 0x02000100 equals 12, and final PC is entry+0x24. The ARM7 section is copied and its entry PC installed.
+## Thumb execution foundation
 
-Catch2 and nativeSmokeTestCore() call the same runHomebrewBootSmokeTest() routine; JNI nativeSmokeTest() forwards its result. This validates the portable loader/interpreter path, not a full DS boot or game compatibility.
+The interpreter dispatches to a 16-bit Thumb decoder when CPSR.T is set. Implemented subset:
 
-## Host validation
+- MOV, CMP, ADD and SUB immediate forms.
+- ADD/SUB register and 3-bit immediate forms.
+- Immediate LSL, LSR and ASR.
+- Selected register ALU forms: AND, EOR, register shifts, TST, CMP, ORR, MUL, BIC and MVN.
+- High-register ADD/CMP/MOV and BX.
+- Register-offset word/byte/halfword/signed-byte/signed-halfword loads and stores.
+- Immediate word/byte and halfword loads/stores.
+- SP-relative and PC-relative word loads.
+- Conditional and unconditional branches.
+- Thumb BLX-register is implemented on ARM9 (ARMv5TE) and explicitly returns Unimplemented on ARM7 (ARMv4T). BX is available on both.
 
+For an instruction at address A, Thumb's visible PC operand is A+4; ARM's is A+8. PC-relative Thumb LDR aligns the A+4 base to a word boundary. BX uses target bit 0 to select ARM/Thumb state and aligns PC for the selected state. PUSH/POP, Thumb long-branch sequences, exceptions, and complete ARMv5TE corner cases are not implemented. Unsupported instructions return Unimplemented without advancing or mutating architectural state. Memory faults return InvalidAccess.
+
+The synthetic Thumb smoke program is hand-encoded test data: MOV 7/5, ADD, SUB, CMP, STR/LDR, MOV marker, then branch-to-self. It verifies registers, flags, stored RAM, and PC through runHomebrewBootSmokeTest(), shared by the host suite and JNI nativeSmokeTestCore(). It contains no Nintendo code or copyrighted assets.
+
+## CP15 and exceptions
+
+ARM9 hardware has CP15, but P3 CP15 reads/writes return NotImplemented without modifying the caller's output or CPU state. ARM7 has no CP15 and returns NotPresent. Undefined instruction, SWI, prefetch abort, data abort, IRQ and FIQ entry all return NotImplemented; no bank switching, vectoring, LR update, or CPSR mutation is attempted. These are explicit boundaries, not implemented exception semantics.
+
+## Validation and build
+
+Host tests (Catch2 v3.7.1):
 ~~~sh
 cmake -S tests/host -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host --parallel
@@ -71,20 +96,39 @@ ctest --test-dir build/host --output-on-failure
 ./build/host/dsdou_host_tests --reporter compact
 ~~~
 
-Catch2 v3 uses the Boost Software License 1.0. Android CI builds the arm64 APK with the NDK CMake toolchain and needs no device.
+Android arm64 debug APK:
+~~~sh
+gradle --no-daemon :app:assembleDebug
+~~~
 
-## Deferred beyond P2
+Combined milestone verification:
+~~~sh
+bash scripts/verify-p3.sh
+~~~
 
-Actual cartridge/file protocol and Android ROM-file integration, BIOS/firmware and BIOS HLE, CP15, exception entry, accurate ITCM/DTCM/ARM7 WRAM/VRAM/MMIO, timers, DMA, GPU, audio, AOT, execution caching and save states.
+CI builds the host suite and Android arm64 APK. No physical Android device test is claimed. Passing the APK build does not establish runtime behavior on a device.
 
-## References consulted
+## Deferred beyond P3
 
-- [GBATEK — DS Cartridge Header](https://problemkaputt.de/gbatek-ds-cartridge-header.htm)
-- [libnds — NDS header structure](https://libnds.devkitpro.org/structsNDSHeader.html)
-- [NDS header CRC reference](https://fileformats.org/code/firmware/nds/header/)
+- BIOS HLE, Nintendo BIOS/firmware, physical reset/firmware boot sequence
+- Nintendo DS cartridge protocol, ROM command/control registers, secure area, card DMA and Android ROM-file integration
+- Full CP15, TCM relocation/enable, MPU and cache behavior
+- Full exception entry/vectoring and interrupt controller
+- Timers and DMA behavior
+- GPU engines, 2D/3D rendering, VRAM bank control and display timing
+- Audio, IPC, Wi-Fi, SPI, keypad, touch and remaining hardware MMIO
+- Complete ARM/Thumb ISA, Thumb PUSH/POP and ARMv5TE edge cases
+- AOT backend, execution cache, save states and performance optimization
+- Device/emulator runtime validation
+
+## References
+
+- [GBATEK — DS Memory Maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm)
+- [GBATEK — DS Memory Control: WRAM](https://problemkaputt.de/gbatek-ds-memory-control-wram.htm)
+- [GBATEK — DS Memory Control: Cache and TCM](https://problemkaputt.de/gbatek-ds-memory-control-cache-and-tcm.htm)
 - [ARM7TDMI Technical Reference Manual](https://support.arm.com/documentation/ddi0210/c/Programmer-s-Model/Reset)
 - [ARM946E-S Technical Reference Manual](https://documentation-service.arm.com/static/5e8e3ee588295d1e18d3aa82)
 - [ARM Architecture Reference Manual](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a)
 - [Android NDK CMake guide](https://developer.android.com/ndk/guides/cmake)
 - [CMake 3.22.1 CTest reference](https://github.com/kitware/cmake/blob/v3.22.1/Help/command/enable_testing.rst)
-- [Catch2 CMake integration (v3.8.1, nearest indexed to pinned v3.7.1)](https://github.com/catchorg/Catch2/blob/v3.8.1/docs/cmake-integration.md)
+- [Catch2 v3 CMake integration](https://github.com/catchorg/Catch2/blob/v3.8.1/docs/cmake-integration.md)
