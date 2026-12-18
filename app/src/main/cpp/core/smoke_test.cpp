@@ -6,7 +6,7 @@
 #include "memory/memory_bus.h"
 #include "memory/ds_memory_map.h"
 #include "scheduler/deterministic_scheduler.h"
-#include "bios/bios_hle.h"
+#include "bios/bios_hle.h"\n#include "gpu/software_renderer.h"\n#include "display/display_timing.h"
 #include "cpu/interpreter/interpreter.h"
 
 namespace dsdou {

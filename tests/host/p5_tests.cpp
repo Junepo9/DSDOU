@@ -52,7 +52,7 @@ TEST_CASE("P5 Mode 0 text BG renders a synthetic 4bpp tile and palette") {
     REQUIRE(frame.height == 192);
     REQUIRE(frame.pixels.size() == 256u * 192u);
     REQUIRE(frame.pixels[0] == 0xFFFF0000u);
-    REQUIRE(frame.pixels[255] == 0xFFFF0000u);
+    REQUIRE(frame.pixels[255] == 0xFFFF0000u);\n    uint64_t hash=1469598103934665603ull;\n    for(uint32_t pixel:frame.pixels){hash^=pixel;hash*=1099511628211ull;}\n    REQUIRE(hash==8416123421067445123ull);
     REQUIRE(frame.pixels[256u * 191u + 255] == 0xFFFF0000u);
 }
 
