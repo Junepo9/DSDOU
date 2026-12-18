@@ -103,6 +103,15 @@ TEST_CASE("P6 Engine A composes Mode 0 BG layers by priority and BG0 tie-break")
  REQUIRE(bus.write16(0x06000800,0,memory::CpuArm9));
  writeSolid4bppTile(bus,0x06004000,1);
  writeSolid4bppTile(bus,0x06008000,2);
+ uint32_t dc=0,tile=0;uint16_t bg1=0,pal=0;
+ REQUIRE(bus.read32(0x04000000,dc,memory::CpuArm9));
+ REQUIRE(dc==((1u<<16)|(1u<<8)|(1u<<9)));
+ REQUIRE(bus.read16(0x0400000A,bg1,memory::CpuArm9));
+ REQUIRE(bg1==((2u<<2)|(1u<<8)));
+ REQUIRE(bus.read16(0x05000004,pal,memory::CpuArm9));
+ REQUIRE(pal==0x03E0);
+ REQUIRE(bus.read32(0x06008000,tile,memory::CpuArm9));
+ REQUIRE(tile==0x22222222u);
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels.front()==0xFF00FF00u); // BG1 priority 0 wins
@@ -120,6 +129,13 @@ TEST_CASE("P6 Engine A Mode 3 BG3 direct-color bitmap honors alpha transparency"
  REQUIRE(bus.write16(0x05000000,0x03E0,memory::CpuArm9)); // green backdrop
  REQUIRE(bus.write16(0x06004000,0x801F,memory::CpuArm9)); // opaque red
  REQUIRE(bus.write16(0x06004002,0x001F,memory::CpuArm9)); // alpha clear -> transparent
+ uint32_t dc=0;uint16_t bg3=0,bitmap0=0;
+ REQUIRE(bus.read32(0x04000000,dc,memory::CpuArm9));
+ REQUIRE(dc==(3u|(1u<<16)|(1u<<11)));
+ REQUIRE(bus.read16(0x0400000E,bg3,memory::CpuArm9));
+ REQUIRE(bg3==((1u<<7)|(1u<<2)|(1u<<8)));
+ REQUIRE(bus.read16(0x06004000,bitmap0,memory::CpuArm9));
+ REQUIRE(bitmap0==0x801F);
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
@@ -135,6 +151,15 @@ TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffe
  REQUIRE(bus.write16(0x05000402,0x03E0,memory::CpuArm9)); // Engine B palette[1] green
  REQUIRE(bus.write16(0x06200000,0,memory::CpuArm9));
  writeSolid4bppTile(bus,0x06204000,1);
+ uint32_t dc=0,tile=0;uint16_t bg0=0,pal=0;
+ REQUIRE(bus.read32(0x04001000,dc,memory::CpuArm9));
+ REQUIRE(dc==((1u<<16)|(1u<<8)));
+ REQUIRE(bus.read16(0x04001008,bg0,memory::CpuArm9));
+ REQUIRE(bg0==(1u<<2));
+ REQUIRE(bus.read16(0x05000402,pal,memory::CpuArm9));
+ REQUIRE(pal==0x03E0);
+ REQUIRE(bus.read32(0x06204000,tile,memory::CpuArm9));
+ REQUIRE(tile==0x11111111u);
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.width==256);
