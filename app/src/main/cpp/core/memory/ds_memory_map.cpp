@@ -270,13 +270,16 @@ bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool
  return true;
 }
 void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
+ const uint16_t previousKeys=pressedKeys_;
  pressedKeys_=uint16_t(keys&0x03FFu);
  pressedExtKeys_=uint16_t(extKeys&3u);
  touchDown_=touchDown;
  touchX_=uint16_t(touchX&0x0FFFu);
  touchY_=uint16_t(touchY&0x0FFFu);
- updateKeypadIrq(interrupts::CpuId::Arm9);
- updateKeypadIrq(interrupts::CpuId::Arm7);
+ if(previousKeys!=pressedKeys_){
+  updateKeypadIrq(interrupts::CpuId::Arm9);
+  updateKeypadIrq(interrupts::CpuId::Arm7);
+ }
 }
 void DsMemoryMap::updateKeypadIrq(interrupts::CpuId cpu){
  const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
