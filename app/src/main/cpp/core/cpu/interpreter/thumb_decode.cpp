@@ -1,5 +1,20 @@
 #include "thumb_decode.h"
 namespace dsdou::cpu::interp {
-// Thumb decoding is intentionally deferred; all Thumb instructions report unimplemented in P1.
-ThumbDecoded decodeThumb(uint16_t x){return {x,false};}
+ThumbDecoded decodeThumb(uint16_t x){
+ const uint16_t top=x&0xF800;
+ bool ok=false;
+ if((x&0xE000)==0x2000)ok=true;                         // MOV/CMP/ADD/SUB immediate
+ else if((x&0xF800)==0x1800)ok=true;                    // ADD/SUB register or 3-bit immediate
+ else if((x&0xE000)==0x0000)ok=true;                    // LSL/LSR/ASR immediate
+ else if((x&0xFC00)==0x4000)ok=true;                    // register ALU subset
+ else if((x&0xFC00)==0x4400)ok=true;                    // high-register ADD/CMP/MOV/BX/BLX
+ else if((x&0xF000)==0x5000)ok=true;                    // register-offset load/store
+ else if((x&0xE000)==0x6000)ok=true;                    // immediate word/byte load/store
+ else if((x&0xF000)==0x8000)ok=true;                    // immediate halfword load/store
+ else if((x&0xF000)==0x9000)ok=true;                    // SP-relative load/store
+ else if((x&0xF800)==0x4800)ok=true;                    // PC-relative LDR
+ else if((x&0xF000)==0xD000&&((x>>8)&15)<14)ok=true;     // conditional branch
+ else if((x&0xF800)==0xE000)ok=true;                    // unconditional branch
+ return {x,ok};
+}
 }
