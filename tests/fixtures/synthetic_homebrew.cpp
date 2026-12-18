@@ -158,3 +158,62 @@ std::vector<uint8_t> makeSyntheticP6HomebrewImage(){
  return image;
 }
 }
+
+namespace dsdou::testdata {
+std::vector<uint8_t> makeSyntheticP6HomebrewImage(){
+ auto image=makeSyntheticHomebrewImage();
+ image.resize(0x8600,0);
+ put32(image,0x2C,0x600);
+ put32(image,0x80,uint32_t(image.size()));
+ std::vector<uint32_t> code;
+ auto ldr=[&](unsigned rd,unsigned literalIndex){
+  const uint32_t instructionIndex=uint32_t(code.size());
+  const uint32_t literalAddress=(140u+literalIndex)*4u;
+  const uint32_t pcAddress=instructionIndex*4u+8u;
+  code.push_back(0xE59F0000u|(rd<<12)|(literalAddress-pcAddress));
+ };
+ auto movImm=[&](unsigned rd,uint32_t value){code.push_back(0xE3A00000u|(rd<<12)|(value&0xFFu));};
+ auto swi=[&](uint8_t number){code.push_back(0xEF000000u|(uint32_t(number)<<16));};
+ auto str=[&](unsigned rd,unsigned rn){code.push_back(0xE5800000u|(rn<<16)|(rd<<12));};
+ auto strb=[&](unsigned rd,unsigned rn){code.push_back(0xE5C00000u|(rn<<16)|(rd<<12));};
+ auto ldrb=[&](unsigned rd,unsigned rn){code.push_back(0xE5D00000u|(rn<<16)|(rd<<12));};
+ auto copyHalf=[&](unsigned src,unsigned dst){ldr(0,src);ldr(1,dst);movImm(2,1);swi(0x0B);};
+ auto copyWords=[&](unsigned src,unsigned dst){ldr(0,src);ldr(1,dst);ldr(2,10);swi(0x0B);};
+ ldr(0,0);movImm(1,0x81);strb(1,0);
+ ldr(0,1);movImm(1,0x84);strb(1,0);
+ copyHalf(2,3);copyHalf(4,5);copyHalf(6,7);copyWords(8,9);
+ copyHalf(11,12);copyHalf(13,14);copyHalf(15,16);copyWords(17,18);
+ copyHalf(19,20);copyHalf(21,22);copyHalf(23,24);copyWords(25,26);
+ ldr(0,27);ldr(1,28);str(1,0);
+ ldr(0,29);ldr(1,30);str(1,0);
+ copyHalf(31,32);
+ ldr(0,33);movImm(1,1);str(1,0);
+ ldr(0,34);movImm(1,1);str(1,0);
+ ldr(0,35);ldrb(1,0);ldr(0,36);str(1,0);
+ swi(0x05);
+ code.push_back(0xEAFFFFFEu);
+ for(std::size_t i=0;i<code.size();++i)put32(image,0x4000+i*4,code[i]);
+ const uint32_t literals[37]={
+  0x04000240,0x04000242,
+  0x02000300,0x05000002,0x02000302,0x04000008,0x02000304,0x06000000,
+  0x02000310,0x06004000,(1u<<26)|8u,
+  0x02000308,0x05000004,0x0200030A,0x0400000A,0x0200030C,0x06000800,
+  0x02000330,0x06008000,0x0200030E,0x05000402,
+  0x02000372,0x04001008,0x02000370,0x06200000,0x02000350,0x06204000,
+  0x04000000,0x00010300,0x04001000,0x00010100,
+  0x02000306,0x04000004,0x04000210,0x04000208,0x04000130,0x02000100
+ };
+ for(unsigned i=0;i<37;++i)put32(image,0x4000+(140u+i)*4u,literals[i]);
+ put16(image,0x4300,0x001F);put16(image,0x4302,0x0005);put16(image,0x4304,0);
+ put16(image,0x4306,0x0008);put16(image,0x4308,0x03E0);put16(image,0x430A,0x0108);
+ put16(image,0x430C,0);put16(image,0x430E,0x7C00);
+ for(unsigned i=0;i<8;++i){
+  put32(image,0x4310+i*4,0x11111111u);
+  put32(image,0x4330+i*4,0x22222222u);
+  put32(image,0x4350+i*4,0x33333333u);
+ }
+ put16(image,0x4370,0);put16(image,0x4372,0x0004);
+ put16(image,0x15E,crc16(image.data(),0x15E));
+ return image;
+}
+}
