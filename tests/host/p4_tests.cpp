@@ -5,6 +5,7 @@
 #include "peripherals/dma_controller.h"
 #include "memory/memory_bus.h"
 #include "memory/region.h"
+#include "cpu/cpu_boot_status.h"
 
 #include <cstdint>
 #include <vector>
@@ -213,4 +214,44 @@ TEST_CASE("P4 event-triggered DMA waits for its matching scheduler event") {
     dma.trigger(peripherals::DmaStartEvent::VBlank);
     REQUIRE(bus.read32(0x02000004, value, memory::CpuArm7));
     REQUIRE(value == 0xCAFEBABE);
+}
+
+TEST_CASE("P4 IRQ exception entry banks LR and SPSR and SUBS-PC return restores state") {
+    cpu::Arm9State state;
+    state.resetForHomebrew(0x02001000, 0x02008000);
+    state.r[15] = 0x02001000;
+    state.r[13] = 0x02007000;
+    const uint32_t oldCpsr = state.getCpsr();
+    REQUIRE(state.enterException(cpu::ExceptionKind::Irq) == cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode() == cpu::ProcessorMode::Irq);
+    REQUIRE(state.r[15] == 0x18);
+    REQUIRE(state.r[14] == 0x02001004);
+    REQUIRE(state.cpsr.i());
+    REQUIRE(state.banked.spsr_irq == oldCpsr);
+    REQUIRE(state.returnFromIrq() == cpu::ExceptionReturnStatus::Returned);
+    REQUIRE(state.cpsr.mode() == cpu::ProcessorMode::Supervisor);
+    REQUIRE(state.r[15] == 0x02001000);
+    REQUIRE(state.getCpsr() == oldCpsr);
+}
+
+TEST_CASE("P4 SWI exception entry handles Thumb return address and enters ARM Supervisor mode") {
+    cpu::Arm7State state;
+    state.resetForHomebrew(0x02002000);
+    state.setThumbMode(true);
+    state.r[15] = 0x02002000;
+    const uint32_t oldCpsr = state.getCpsr();
+    REQUIRE(state.enterException(cpu::ExceptionKind::SoftwareInterrupt) == cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode() == cpu::ProcessorMode::Supervisor);
+    REQUIRE_FALSE(state.cpsr.t());
+    REQUIRE(state.r[15] == 0x08);
+    REQUIRE(state.r[14] == 0x02002002);
+    REQUIRE(state.banked.spsr_svc == oldCpsr);
+}
+
+TEST_CASE("P4 abort and undefined exception entry remain explicit unimplemented boundaries") {
+    cpu::Arm9State state;
+    state.r[15] = 0x1000;
+    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort) == cpu::ExceptionEntryStatus::NotImplemented);
+    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction) == cpu::ExceptionEntryStatus::NotImplemented);
+    REQUIRE(state.r[15] == 0x1000);
 }
