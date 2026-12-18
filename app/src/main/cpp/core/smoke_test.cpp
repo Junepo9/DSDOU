@@ -11,7 +11,7 @@ bool runSyntheticThumbSmoke(HomebrewSmokeResult& result){
  auto ram=std::make_shared<memory::RamRegion>(256);
  memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
  if(!bus.map(0x1000,ram))return false;
- const uint16_t program[]={0x2007,0x2105,0x1842,0x3A02,0x2A0A,0x601A,0x681C,0x2542,0xE7FE};
+ const uint16_t program[]={0x2007,0x2105,0x1842,0x3A02,0x2542,0x2A0A,0x601A,0x681C,0xE7FE};
  for(unsigned i=0;i<sizeof(program)/sizeof(program[0]);++i)
   if(!bus.write16(0x1000+i*2,program[i],memory::CpuArm9))return false;
  cpu::Arm9State cpu;cpu.setThumbMode(true);cpu.r[15]=0x1000;cpu.r[3]=0x1080;
