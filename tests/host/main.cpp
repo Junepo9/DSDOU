@@ -139,3 +139,23 @@ TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed s
  auto image=makeSyntheticNdsImage();put32(image,0x24,0x02000100);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9EntryOutsideSection);
  image=makeSyntheticNdsImage();put32(image,0x44,0xFFFFFFFF);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::FntSectionOutOfBounds);
 }
+
+#include "loader/homebrew_loader.h"
+TEST_CASE("P2 loader maps placeholder RAM and copies ARM9 and ARM7 binaries"){
+ auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
+ REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);
+ REQUIRE(machine.arm9MainRam->size==0x400000);REQUIRE(machine.sharedRamPlaceholder->size==0x400000);
+ uint32_t arm9First=0,arm7First=0;REQUIRE(machine.arm9Bus.read32(0x02000000,arm9First,memory::CpuArm9));REQUIRE(arm9First==0xE3A00007);
+ REQUIRE(machine.arm7Bus.read32(0x03800000,arm7First,memory::CpuArm7));REQUIRE(arm7First==0xE3A00003);
+ uint32_t sharedRead=0;REQUIRE(machine.arm7Bus.read32(0x02000000,sharedRead,memory::CpuArm7));REQUIRE(sharedRead==arm9First);
+}
+TEST_CASE("P2 loader rejects invalid image without replacing existing machine"){
+ auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto first=loader::loadHomebrewImage(image.data(),image.size(),machine);REQUIRE(first);
+ const uint32_t oldPc=machine.arm9.currentPc();image[0x15E]^=1;auto failed=loader::loadHomebrewImage(image.data(),image.size(),machine);
+ REQUIRE_FALSE(failed);REQUIRE(failed.error==loader::LoaderError::InvalidHeader);REQUIRE(machine.arm9.currentPc()==oldPc);
+}
+TEST_CASE("P2 loader rejects overlapping CPU load destinations"){
+ auto image=makeSyntheticNdsImage();put32(image,0x34,0x02000000);put32(image,0x38,0x02000000);put16(image,0x15E,testCrc16(image.data(),0x15E));
+ loader::HomebrewMachine machine;auto result=loader::loadHomebrewImage(image.data(),image.size(),machine);
+ REQUIRE_FALSE(result);REQUIRE(result.error==loader::LoaderError::OverlappingLoadRegions);
+}
