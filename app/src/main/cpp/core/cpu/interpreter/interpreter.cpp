@@ -25,7 +25,7 @@ template<class S> StepResult executeDataProcessing(S&c,memory::MemoryBus&,memory
  case 4:{uint64_t wide=uint64_t(a)+b;v=uint32_t(wide);carry=(wide>>32)!=0;overflow=(~(a^b)&(a^v))>>31;break;}
  case 8:v=a&b;writes=false;logical=true;break;
  case 10:v=a-b;writes=false;carry=a>=b;overflow=((a^b)&(a^v))>>31;break;
- case 12:v=a|b;logical=true;break;case 13:v=~b;logical=true;break;case 14:v=a&~b;logical=true;break;
+ case 12:v=a|b;logical=true;break;case 13:v=b;logical=true;break;case 14:v=a&~b;logical=true;break;case 15:v=~b;logical=true;break;
  default:return result(c,StepStatus::Unimplemented,0,raw);
  }
  const bool setFlags=(raw&(1u<<20))!=0;
