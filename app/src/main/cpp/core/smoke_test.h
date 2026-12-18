@@ -9,6 +9,10 @@ struct HomebrewSmokeResult {
     uint32_t arm7Entry = 0;
     uint32_t storedValue = 0;
     std::array<uint32_t, 6> arm9Registers{};
+    bool thumbSmokePassed = false;
+    uint32_t thumbInstructionsExecuted = 0;
+    uint32_t thumbFinalPc = 0;
+    uint32_t thumbStoredValue = 0;
 };
 HomebrewSmokeResult runHomebrewBootSmokeTest();
 bool nativeSmokeTestCore();
