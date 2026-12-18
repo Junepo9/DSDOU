@@ -4,6 +4,7 @@
 #include "../interrupts/irq_controller.h"
 #include "../peripherals/timer_bank.h"
 #include "../peripherals/dma_controller.h"
+#include "../display/display_timing.h"
 #include <array>
 namespace dsdou::memory {
 class WindowRegion final:public Region{
@@ -30,6 +31,8 @@ public:
  peripherals::TimerBank& arm7Timers(){return *arm7Timers_;}
  peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
  peripherals::DmaController& arm7Dma(){return *arm7Dma_;}
+ display::DisplayTiming& displayTiming(){return displayTiming_;}
+ const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
  std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,cartRom_,cartSram_;
@@ -38,6 +41,10 @@ private:
  MmioRegistry arm9Mmio_{0x1000},arm7Mmio_{0x1000};
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
  uint8_t wramCnt_=0;bool ready_=false;
+ display::DisplayTiming displayTiming_;
+ uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0;
+ std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
+ std::array<uint8_t,9> vramControl_{};
  interrupts::IrqController irq_;
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;

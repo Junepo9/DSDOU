@@ -27,6 +27,51 @@ DsMemoryMap::DsMemoryMap(){
  arm7Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm7,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(3+i));});
  arm9Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm9,arm9_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(8+i));});
  arm7Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm7,arm7_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(8+i));});
+ displayTiming_.setVBlankCallback([this]{
+  if(dispstatA_&(1u<<3))irq_.raise(interrupts::CpuId::Arm9,1u);
+  if(dispstatB_&(1u<<3))irq_.raise(interrupts::CpuId::Arm9,1u);
+  arm9Dma_->trigger(peripherals::DmaStartEvent::VBlank);
+  arm7Dma_->trigger(peripherals::DmaStartEvent::VBlank);
+ });
+ auto registerDisplay=[this](MmioRegistry& registry,uint8_t mask,uint32_t base,bool engineB){
+  auto&dc=engineB?dispcntB_:dispcntA_;
+  auto&ds=engineB?dispstatB_:dispstatA_;
+  auto&bc=engineB?bgcntB_:bgcntA_;
+  auto&hx=engineB?bghofsB_:bghofsA_;
+  auto&vy=engineB?bgvofsB_:bgvofsA_;
+  registry.registerRegister(base,MmioWidth32,mask,true,false,
+   [&dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=dc;return true;},
+   [&dc](unsigned,uint32_t,AccessKind,uint32_t v){dc=v;return true;});
+  registry.registerRegister(base+4,MmioWidth16,mask,true,false,
+   [this,&ds](unsigned,uint32_t,AccessKind,uint32_t&v){
+    const auto&timing=displayTiming_;
+    v=uint16_t((ds&0xFF38u)|(timing.inVBlank()?1u:0u)|((timing.dot()>=256)?2u:0u)|
+      ((timing.scanline()==((ds>>8)&0xFFu))?4u:0u));return true;},
+   [&ds](unsigned,uint32_t,AccessKind,uint32_t v){ds=uint16_t(v&0xFF38u);return true;});
+  registry.registerRegister(base+6,MmioWidth16,mask,true,false,
+   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
+  for(unsigned i=0;i<4;++i){
+   registry.registerRegister(base+8+i*2,MmioWidth16,mask,true,false,
+    [&bc,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=bc[i];return true;},
+    [&bc,i](unsigned,uint32_t,AccessKind,uint32_t v){bc[i]=uint16_t(v);return true;});
+   registry.registerRegister(base+0x10+i*4,MmioWidth16,mask,true,false,
+    [&hx,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=hx[i];return true;},
+    [&hx,i](unsigned,uint32_t,AccessKind,uint32_t v){hx[i]=uint16_t(v&0x1FFu);return true;});
+   registry.registerRegister(base+0x12+i*4,MmioWidth16,mask,true,false,
+    [&vy,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=vy[i];return true;},
+    [&vy,i](unsigned,uint32_t,AccessKind,uint32_t v){vy[i]=uint16_t(v&0x1FFu);return true;});
+  }
+ };
+ registerDisplay(arm9Mmio_,MmioArm9,0,false);
+ registerDisplay(arm9Mmio_,MmioArm9,0x1000,true);
+ auto registerVram=[this](MmioRegistry&registry,uint8_t mask){
+  for(unsigned i=0;i<9;++i){const uint32_t offset=0x240+i+(i>=7?1:0);
+   registry.registerRegister(offset,MmioWidth8,mask,true,false,
+    [this,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=vramControl_[i];return true;},
+    [this,i](unsigned,uint32_t,AccessKind,uint32_t v){vramControl_[i]=uint8_t(v);return true;});
+  }
+ };
+ registerVram(arm9Mmio_,MmioArm9);
  auto registerIrq=[this](MmioRegistry& registry,interrupts::CpuId cpu,uint8_t mask){
   registry.registerRegister(0x208,MmioWidth32,mask,true,false,
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIme(cpu);return true;},
