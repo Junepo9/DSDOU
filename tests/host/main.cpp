@@ -80,6 +80,7 @@ TEST_CASE("ARM7 mode banking and SPSR storage remain distinct"){
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -131,8 +132,8 @@ TEST_CASE("NDS header parser rejects unsupported DSi unit code"){
  auto image=makeSyntheticNdsImage();image[0x12]=2;put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::UnsupportedUnitCode);
 }
 TEST_CASE("NDS header parser rejects ARM9 and ARM7 file sections outside image"){
- auto image=makeSyntheticNdsImage();put32(image,0x20,0xFFFFFFF0);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9SectionOutOfBounds);
- image=makeSyntheticNdsImage();put32(image,0x30,0xFFFFFFF0);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm7SectionOutOfBounds);
+ auto image=makeSyntheticNdsImage();put32(image,0x20,0xFFFFF000);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9SectionOutOfBounds);
+ image=makeSyntheticNdsImage();put32(image,0x30,0xFFFFF000);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm7SectionOutOfBounds);
 }
 TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed section table"){
  auto image=makeSyntheticNdsImage();put32(image,0x24,0x02000100);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9EntryOutsideSection);
