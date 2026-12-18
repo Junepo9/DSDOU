@@ -9,7 +9,7 @@ void flags(Cpsr&s,uint32_t v,bool carry=false,bool overflow=false){s.setFlag(1u<
 template<class S> StepResult execute(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  uint32_t at=c.currentPc(),raw=0;auto fail=[&](StepStatus st){return StepResult{st,0,c.currentPc(),raw};};
  if(c.cpsr.t())return fail(StepStatus::Unimplemented);
- if(!bus.read32(at,raw,kind))return fail(StepStatus::InvalidAccess);
+ if(!bus.fetch32(at,raw,kind))return fail(StepStatus::InvalidAccess);
  auto d=decodeArm(raw);uint32_t next=at+4;
  if(!condition(raw>>28,c.cpsr)){c.r[15]=next;return {StepStatus::Ok,1,next,raw};}
  if(d.kind==ArmKind::Nop){c.r[15]=next;return {StepStatus::Ok,1,next,raw};}
