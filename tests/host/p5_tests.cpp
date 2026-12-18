@@ -236,3 +236,34 @@ TEST_CASE("P5 synthetic ARM homebrew configures BG0, waits for VBlank, and rende
     for(uint32_t pixel:emulator.framebuffer().pixels){hash^=pixel;hash*=1099511628211ull;}
     REQUIRE(hash==8416123421067445123ull);
 }
+
+TEST_CASE("P5 Mode 0 renderer fetches 8bpp tiles and direct palette indices") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
+    REQUIRE(bus.write16(0x04000008,(1u<<7)|(1u<<2),memory::CpuArm9));
+    REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+    REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+    REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+    REQUIRE(bus.write32(0x06004000,0x01010102u,memory::CpuArm9));
+    for(unsigned i=4;i<64;i+=4)REQUIRE(bus.write32(0x06004000+i,0x01010101u,memory::CpuArm9));
+    gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+    REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+    REQUIRE(frame.pixels[0]==0xFF00FF00u);
+    REQUIRE(frame.pixels[1]==0xFFFF0000u);
+}
+
+TEST_CASE("P5 DISPSTAT exposes HBlank and the ninth VCOUNT compare bit") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write16(0x04000004,0x0080,memory::CpuArm9)); // VCOUNT compare = 256
+    map.displayTiming().advanceSchedulerTicks(256ull*display::DisplayTiming::kSchedulerTicksPerScanline);
+    uint16_t status=0,count=0;
+    REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+    REQUIRE(bus.read16(0x04000006,count,memory::CpuArm9));
+    REQUIRE(count==256);
+    REQUIRE((status&(1u<<2))!=0);
+    map.displayTiming().advanceSchedulerTicks(256ull*display::DisplayTiming::kSchedulerTicksPerDot);
+    REQUIRE(bus.read16(0x04000004,status,memory::CpuArm9));
+    REQUIRE((status&(1u<<1))!=0);
+}
