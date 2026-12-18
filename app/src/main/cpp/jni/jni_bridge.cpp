@@ -17,12 +17,14 @@ void presentFrame(){
  ANativeWindow_Buffer buffer{};
  if(ANativeWindow_lock(g_window,&buffer,nullptr)!=0)return;
  const uint32_t width=std::min<uint32_t>(frame.width,uint32_t(buffer.width));
- const uint32_t height=std::min<uint32_t>(frame.height,uint32_t(buffer.height));
+ const uint32_t height=std::min<uint32_t>(frame.height*2u,uint32_t(buffer.height));
  auto*base=static_cast<uint8_t*>(buffer.bits);
  for(uint32_t y=0;y<height;++y){
   auto*row=base+y*buffer.stride*4;
+  const uint32_t sourceY=y%frame.height;
+  const auto&source=(y<frame.height)?frame.pixels:frame.bottomPixels;
   for(uint32_t x=0;x<width;++x){
-   const uint32_t p=frame.pixels[y*frame.width+x];
+   const uint32_t p=source[sourceY*frame.width+x];
    row[x*4+0]=uint8_t(p>>16);row[x*4+1]=uint8_t(p>>8);
    row[x*4+2]=uint8_t(p);row[x*4+3]=uint8_t(p>>24);
   }
@@ -58,7 +60,7 @@ void nativeSetSurface(JNIEnv*e,jobject,jobject surface){
  if(g_window){ANativeWindow_release(g_window);g_window=nullptr;}
  if(surface){
   g_window=ANativeWindow_fromSurface(e,static_cast<jobject>(surface));
-  if(g_window)ANativeWindow_setBuffersGeometry(g_window,256,192,WINDOW_FORMAT_RGBA_8888);
+  if(g_window)ANativeWindow_setBuffersGeometry(g_window,256,384,WINDOW_FORMAT_RGBA_8888);
  }
 }
 jboolean nativeSmokeTest(JNIEnv*,jobject){return dsdou::nativeSmokeTestCore()?JNI_TRUE:JNI_FALSE;}

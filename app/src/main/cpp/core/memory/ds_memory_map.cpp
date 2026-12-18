@@ -76,9 +76,13 @@ DsMemoryMap::DsMemoryMap(){
   auto*bc=engineB?&bgcntB_:&bgcntA_;
   auto*hx=engineB?&bghofsB_:&bghofsA_;
   auto*vy=engineB?&bgvofsB_:&bgvofsA_;
+  auto*mosaic=engineB?&mosaicB_:&mosaicA_;
   registry.registerRegister(base,MmioWidth32,mask,true,false,
    [dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=*dc;return true;},
    [dc](unsigned,uint32_t,AccessKind,uint32_t v){*dc=v;return true;});
+  registry.registerRegister(base+0x4C,MmioWidth16,mask,true,false,
+   [mosaic](unsigned,uint32_t,AccessKind,uint32_t&v){v=*mosaic;return true;},
+   [mosaic](unsigned,uint32_t,AccessKind,uint32_t v){*mosaic=uint16_t(v);return true;});
   if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
    [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
     const auto&timing=displayTiming_;
