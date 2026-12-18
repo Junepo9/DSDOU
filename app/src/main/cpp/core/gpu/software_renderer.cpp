@@ -26,7 +26,8 @@ bool readPixel(memory::MemoryBus&bus,uint32_t charBase,uint32_t mapBase,uint16_t
   paletteIndex=((entry>>12)&15)*16+index;
  }
  uint16_t rgb=0;if(!read16(bus,0x05000000+paletteIndex*2,rgb))return false;
- if(x==0&&y==0)std::fprintf(stderr,"P5GPU char=%08X map=%08X cnt=%04X entry=%04X palIndex=%u rgb=%04X\\n",charBase,mapBase,cnt,entry,paletteIndex,rgb);\n out=color(rgb);return true;
+ if(x==0&&y==0)std::fprintf(stderr,"P5GPU char=%08X map=%08X cnt=%04X entry=%04X palIndex=%u rgb=%04X\n",charBase,mapBase,cnt,entry,paletteIndex,rgb);
+ out=color(rgb);return true;
 }
 }
 RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap&map,Framebuffer&frame)const{
