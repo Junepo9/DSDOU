@@ -2,7 +2,7 @@
 
 namespace dsdou::interrupts {
 
-size_t IrqController::index(CpuId cpu) {
+std::size_t IrqController::index(CpuId cpu) {
     return cpu == CpuId::Arm7 ? 1u : 0u;
 }
 
