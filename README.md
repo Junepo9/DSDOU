@@ -2,34 +2,55 @@
 
 DSDOU is a clean-room Nintendo DS emulator research project targeting Android 10 (API 29) and newer, with a Kotlin shell and native C++17 core.
 
-## Current status: P2 — homebrew boot foundation. Not a playable emulator.
+## Current milestone and status
+
+**P2 — verified homebrew boot foundation. Not a playable emulator.**
 
 P2 parses and validates the standard 0x200-byte NDS header, loads ARM9/ARM7 sections into synthetic RAM placeholders, establishes deterministic direct-entry CPU state, and runs a ten-instruction hand-encoded ARM9 smoke program. The program stores a known value in guest RAM and branches to a stable loop. ARM7 section loading and its entry state are checked too.
 
-This is not a Nintendo DS hardware boot. No real BIOS or firmware is emulated. The loader is not connected to nativeStart() or runFrame(); runFrame() remains a frame-counter placeholder. No retail DS game boots or runs.
+This is not a Nintendo DS hardware boot. No BIOS or firmware is emulated. The loader is not connected to `nativeStart()` or `runFrame()`; `runFrame()` remains a frame-counter placeholder. No retail DS game boots or runs.
+
+**P2 CI evidence:** [GitHub Actions run #33](https://github.com/Junepo9/DSDOU/actions/runs/50354594914) — conclusion: **success** (host tests and Android arm64 APK build).
+
+Raw Catch2 output:
+```
+RNG seed: 3573981624
+All tests passed (205 assertions in 31 test cases)
+```
+
+P2 implementation commit: `5defb2c10288a8fd0adaf38f8ced5524892fb299`.
 
 ## Targets
 
 - Android 10 / API 29 minimum; target SDK 29
 - Primary ABI: arm64-v8a
-- Native library: libdsdou.so
-- Kotlin package: com.dsdou
-- JNI class: com.dsdou.EmulatorController
-- App-private storage: files/dsdou/
+- Native library: `libdsdou.so`
+- Kotlin package: `com.dsdou`
+- JNI class: `com.dsdou.EmulatorController`
+- App-private storage: `files/dsdou/`
 - C++17
 
 ## Build and test
 
-~~~sh
+Host tests:
+```sh
 cmake -S tests/host -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host --parallel
 ctest --test-dir build/host --output-on-failure
 ./build/host/dsdou_host_tests --reporter compact
-~~~
+```
 
-The standalone host project uses Catch2 v3 (Boost Software License 1.0) and does not require Android. Android builds use SDK Platform 35, NDK 26, and CMake 3.22.1. The app calls nativeSmokeTest() at startup; it executes the same synthetic homebrew smoke path as the host test, not a full emulation test.
+Android debug APK (Android SDK, NDK, and Gradle installed):
+```sh
+gradle --no-daemon :app:assembleDebug
+```
 
-Run scripts/verify-p2.sh with Android SDK, NDK 26.3.11579264, and Gradle installed for combined checks.
+Combined P2 verification (Android SDK, NDK 26.3.11579264, and Gradle installed):
+```sh
+./scripts/verify-p2.sh
+```
+
+The standalone host project uses Catch2 v3 (Boost Software License 1.0) and does not require Android. The app calls `nativeSmokeTest()` at startup; it executes the same synthetic homebrew smoke path as the host test, not a full emulation test.
 
 ## P2 boundaries
 
@@ -39,13 +60,20 @@ The direct-entry profile uses Supervisor mode, ARM state, CPSR 0xD3, header entr
 
 ## Deferred beyond P2
 
+- Accurate ARM9 ITCM/DTCM and real ARM7/shared WRAM mapping and aliases
+- Hardware MMIO registry and register behavior
+- Thumb instruction decoding/execution
 - Actual cartridge protocol and Android ROM-file integration
-- Real Nintendo BIOS/firmware and BIOS HLE
-- CP15 emulation and exception entry
-- Accurate ITCM/DTCM, ARM7 WRAM, shared-memory arbitration, VRAM, hardware MMIO
-- Timers, DMA, GPU, audio
-- AOT backend, execution cache, save states
+- BIOS HLE and exception entry; CP15 emulation
+- Timers, DMA, GPU, and audio
+- AOT backend, execution cache, and save states
 
 ## Legal policy
 
-No Nintendo BIOS/firmware/commercial ROMs included or distributed; not affiliated with Nintendo. No encryption keys or copyrighted assets/code are bundled. The synthetic fixture contains hand-encoded instructions and generated checksum bytes, not a Nintendo logo or ROM dump. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
+No Nintendo BIOS, firmware, commercial ROMs, Nintendo logo assets, encryption keys, or copied Nintendo/emulator code are included or distributed. Use only user-supplied legally obtained dumps where lawful and homebrew that you are authorized to use. Do not share or distribute copyrighted dumps. DSDOU is not affiliated with Nintendo. The synthetic fixture contains hand-encoded instructions and generated checksum bytes, not Nintendo logo bytes or a ROM dump. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
+
+## Repository
+
+https://github.com/Junepo9/DSDOU
+
+Latest P2 implementation commit: `5defb2c10288a8fd0adaf38f8ced5524892fb299`.
