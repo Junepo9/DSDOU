@@ -5,6 +5,7 @@
 #include "peripherals/dma_controller.h"
 #include "memory/memory_bus.h"
 #include "memory/region.h"
+#include "memory/ds_memory_map.h"
 #include "cpu/cpu_boot_status.h"
 #include "bios/bios_hle.h"
 
@@ -368,4 +369,49 @@ TEST_CASE("P4 BIOS Halt, WaitByLoop, and unsupported SWIs have explicit outcomes
     REQUIRE(wait.status==bios::HleStatus::Handled);
     REQUIRE(wait.guestCycles>0);
     REQUIRE(bios::BiosHle::execute(0x7F,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Unimplemented);
+}
+
+TEST_CASE("P4 IRQ registers are mapped per CPU and IF remains write-one-to-acknowledge") {
+    memory::DsMemoryMap map;
+    auto& bus9=map.arm9Bus(); auto& bus7=map.arm7Bus();
+    REQUIRE(bus9.write32(0x04000208,1,memory::CpuArm9));
+    REQUIRE(bus9.write32(0x04000210,1u<<3,memory::CpuArm9));
+    map.irqController().raise(interrupts::CpuId::Arm9,1u<<3);
+    uint32_t value=0;
+    REQUIRE(bus9.read32(0x04000214,value,memory::CpuArm9));
+    REQUIRE(value==(1u<<3));
+    REQUIRE(map.irqController().irqAsserted(interrupts::CpuId::Arm9));
+    REQUIRE(bus9.write32(0x04000214,1u<<3,memory::CpuArm9));
+    REQUIRE(bus9.read32(0x04000214,value,memory::CpuArm9));
+    REQUIRE(value==0);
+    REQUIRE(bus7.read32(0x04000214,value,memory::CpuArm7));
+    REQUIRE(value==0);
+}
+
+TEST_CASE("P4 timer MMIO is advanced by scheduler ticks and raises its CPU IRQ") {
+    memory::DsMemoryMap map;
+    REQUIRE(map.arm9Bus().write16(0x04000100,0xFFFE,memory::CpuArm9));
+    REQUIRE(map.arm9Bus().write16(0x04000102,0x00C0,memory::CpuArm9));
+    scheduler::DeterministicScheduler clock;
+    clock.addTickListener([&](uint64_t ticks){map.arm9Timers().advanceMasterTicks(ticks);});
+    clock.stepInstructionPair([]{return 4u;},[]{return 0u;});
+    uint16_t value=0;
+    REQUIRE(map.arm9Bus().read16(0x04000100,value,memory::CpuArm9));
+    REQUIRE(value==0xFFFE);
+    REQUIRE(map.irqController().readIf(interrupts::CpuId::Arm9)==(1u<<3));
+}
+
+TEST_CASE("P4 DMA MMIO copies through ARM9 DMA access and raises channel IRQ") {
+    memory::DsMemoryMap map;
+    auto& bus=map.arm9Bus();
+    REQUIRE(bus.write32(0x02000000,0x12345678,memory::CpuArm9));
+    REQUIRE(bus.write32(0x02000004,0xAABBCCDD,memory::CpuArm9));
+    REQUIRE(bus.write32(0x040000B0,0x02000000,memory::CpuArm9));
+    REQUIRE(bus.write32(0x040000B4,0x02000010,memory::CpuArm9));
+    REQUIRE(bus.write32(0x040000B8,(1u<<30)|(1u<<26)|2u,memory::CpuArm9));
+    uint32_t a=0,b=0;
+    REQUIRE(bus.read32(0x02000010,a,memory::CpuArm9));
+    REQUIRE(bus.read32(0x02000014,b,memory::CpuArm9));
+    REQUIRE(a==0x12345678); REQUIRE(b==0xAABBCCDD);
+    REQUIRE(map.irqController().readIf(interrupts::CpuId::Arm9)==(1u<<8));
 }
