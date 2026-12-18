@@ -4,7 +4,7 @@
 #include <memory>
 #include <vector>
 namespace dsdou::memory {
-enum AccessKind:uint8_t{CpuArm9,CpuArm7,Dma};
+enum AccessKind:uint8_t{CpuArm9=0,CpuArm7=1,Dma=2,DmaArm9=3,DmaArm7=4};
 enum Access:uint8_t{Read=1,Write=2,Execute=4};
 enum class BusError:uint8_t{None,Unmapped,OutOfBounds,Permission,Alignment,HandlerFailure};
 struct Region {
