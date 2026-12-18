@@ -143,7 +143,7 @@ TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed s
 #include "loader/homebrew_loader.h"
 TEST_CASE("P2 loader maps placeholder RAM and copies ARM9 and ARM7 binaries"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
- REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);
+ REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);REQUIRE(machine.arm9.r[13]==0x02400000);REQUIRE(machine.arm7.r[13]==0x03BF8000);
  REQUIRE(machine.arm9MainRam->size==0x400000);REQUIRE(machine.sharedRamPlaceholder->size==0x400000);
  uint32_t arm9First=0,arm7First=0;REQUIRE(machine.arm9Bus.read32(0x02000000,arm9First,memory::CpuArm9));REQUIRE(arm9First==0xE3A00007);
  REQUIRE(machine.arm7Bus.read32(0x03800000,arm7First,memory::CpuArm7));REQUIRE(arm7First==0xE3A00003);
@@ -158,4 +158,35 @@ TEST_CASE("P2 loader rejects overlapping CPU load destinations"){
  auto image=makeSyntheticNdsImage();put32(image,0x34,0x02000000);put32(image,0x38,0x02000000);put16(image,0x15E,testCrc16(image.data(),0x15E));
  loader::HomebrewMachine machine;auto result=loader::loadHomebrewImage(image.data(),image.size(),machine);
  REQUIRE_FALSE(result);REQUIRE(result.error==loader::LoaderError::OverlappingLoadRegions);
+}
+
+#include "cpu/cpu_boot_status.h"
+TEST_CASE("ARM9 homebrew reset enters masked ARM Supervisor state"){
+ cpu::Arm9State s;s.setMode(cpu::ProcessorMode::Irq);s.r[0]=0xDEADBEEF;s.setThumbMode(true);
+ s.resetForHomebrew(0x02000000,0x02400000,0);
+ REQUIRE(s.getCpsr()==0xD3);REQUIRE(s.cpsr.mode()==cpu::ProcessorMode::Supervisor);
+ REQUIRE(s.cpsr.i());REQUIRE(s.cpsr.f());REQUIRE_FALSE(s.cpsr.t());
+ REQUIRE(s.r[0]==0);REQUIRE(s.r[13]==0x02400000);REQUIRE(s.r[14]==0);
+ REQUIRE(s.currentPc()==0x02000000);REQUIRE(s.readPc()==0x02000008);
+ REQUIRE(s.banked.spsr_irq==0);
+}
+TEST_CASE("ARM7 homebrew reset enters masked ARM Supervisor state"){
+ cpu::Arm7State s;s.setMode(cpu::ProcessorMode::Fiq);s.r[8]=0xDEADBEEF;s.setThumbMode(true);
+ s.resetForHomebrew(0x03800000,0x03BF8000,0);
+ REQUIRE(s.getCpsr()==0xD3);REQUIRE(s.cpsr.mode()==cpu::ProcessorMode::Supervisor);
+ REQUIRE(s.cpsr.i());REQUIRE(s.cpsr.f());REQUIRE_FALSE(s.cpsr.t());
+ REQUIRE(s.r[8]==0);REQUIRE(s.r[13]==0x03BF8000);REQUIRE(s.r[14]==0);
+ REQUIRE(s.currentPc()==0x03800000);REQUIRE(s.readPc()==0x03800008);
+ REQUIRE(s.banked.spsr_fiq==0);
+}
+TEST_CASE("CP15 and exception entry are explicit unsupported boundaries"){
+ cpu::Arm9State arm9;uint32_t value=0x12345678;
+ REQUIRE(arm9.readCp15(0,value)==cpu::CpuControlStatus::NotImplemented);REQUIRE(value==0x12345678);
+ REQUIRE(arm9.writeCp15(0,1)==cpu::CpuControlStatus::NotImplemented);
+ const uint32_t pc=arm9.currentPc(),cpsr=arm9.getCpsr();
+ REQUIRE(arm9.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::NotImplemented);
+ REQUIRE(arm9.currentPc()==pc);REQUIRE(arm9.getCpsr()==cpsr);
+ cpu::Arm7State arm7;REQUIRE(arm7.readCp15(0,value)==cpu::CpuControlStatus::NotPresent);
+ REQUIRE(arm7.writeCp15(0,1)==cpu::CpuControlStatus::NotPresent);
+ REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::NotImplemented);
 }
