@@ -134,7 +134,7 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
   if(condition(cond,c.cpsr))return branch(at+4+uint32_t(disp));return advance();
  }
  if((op&0xF800)==0xE000){
-  const int32_t disp=(int32_t(op&0x7ff)<<21)>>20;return branch(at+4+uint32_t(disp));
+  int32_t imm=op&0x7ff;if(imm&0x400)imm-=0x800;const int32_t disp=imm*2;return branch(at+4+uint32_t(disp));
  }
  return result(c,StepStatus::Unimplemented,0,op);
 }
