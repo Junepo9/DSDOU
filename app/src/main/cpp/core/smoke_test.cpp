@@ -113,14 +113,14 @@ bool runP4HardwareSmoke(){
  auto armTrap=cpu::interp::stepArm(cpu,bus,memory::CpuArm9);
  if(armTrap.status!=cpu::interp::StepStatus::Exception||
     cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered)return false;
- if(bios::BiosHle::execute(uint8_t((armTrap.raw>>16)&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
+ if(bios::BiosHle::execute(uint8_t((armTrap.raw>>16)&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)return false;
  uint32_t swiCopy=0;if(!bus.read32(0x02000020,swiCopy,memory::CpuArm9)||swiCopy!=0x11223344)return false;
  // Thumb SWI Sqrt uses the same exception/HLE boundary and preserves Thumb return address.
  cpu.setThumbMode(true);cpu.r[15]=0x02001004;cpu.r[0]=81;
  auto thumbTrap=cpu::interp::stepArm(cpu,bus,memory::CpuArm9);
  if(thumbTrap.status!=cpu::interp::StepStatus::Exception||
     cpu.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered)return false;
- if(bios::BiosHle::execute(uint8_t(thumbTrap.raw&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||cpu.r[0]!=9)return false;
+ if(bios::BiosHle::execute(uint8_t(thumbTrap.raw&0xFF),cpu.r,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||cpu.r[0]!=9||cpu.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)return false;
  if(cpu.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered||
     cpu.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned)return false;
  return true;

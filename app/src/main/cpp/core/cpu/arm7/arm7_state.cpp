@@ -20,6 +20,11 @@ ExceptionEntryStatus Arm7State::enterException(ExceptionKind kind){
  cpsr.value=(oldCpsr&~0x3Fu)|static_cast<uint32_t>(target)|(1u<<7);r[15]=irq?0x18u:0x08u;
  return ExceptionEntryStatus::Entered;
 }
+ExceptionReturnStatus Arm7State::returnFromSwi(){
+ if(cpsr.mode()!=ProcessorMode::Supervisor)return ExceptionReturnStatus::InvalidMode;
+ const uint32_t target=r[14],saved=banked.spsr_svc;setCpsr(saved);writePc(target);
+ return ExceptionReturnStatus::Returned;
+}
 ExceptionReturnStatus Arm7State::returnFromIrq(){
  if(cpsr.mode()!=ProcessorMode::Irq)return ExceptionReturnStatus::InvalidMode;
  const uint32_t target=r[14]-4u,saved=banked.spsr_irq;setCpsr(saved);writePc(target);
