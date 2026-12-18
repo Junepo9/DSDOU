@@ -20,6 +20,8 @@ jobs:
         run: cmake --build build/host --parallel
       - name: Run host tests
         run: ctest --test-dir build/host --output-on-failure
+      - name: Print raw Catch2 summary
+        run: ./build/host/dsdou_host_tests --reporter compact
 
   android-apk:
     name: Android arm64 APK build

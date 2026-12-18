@@ -40,5 +40,5 @@ HomebrewSmokeResult runHomebrewBootSmokeTest(){
   arm7First==0xE3A00003u;
  return result;
 }
-bool nativeSmokeTestCore(){return runHomebrewBootSmokeTest().success;}
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success;}catch(...){return false;}}
 }

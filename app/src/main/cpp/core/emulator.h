@@ -20,8 +20,8 @@ public:
     bool start(const std::string& romPath);
     void stop();
 
-    // P0 placeholder: returns a monotonically increasing frame counter.
-    // No guest instructions are executed in this milestone.
+    // P2 placeholder: returns a frame counter only. The isolated homebrew
+    // loader/interpreter smoke test is not connected to this frame path.
     std::uint32_t runFrame();
 
     bool isRunning() const;

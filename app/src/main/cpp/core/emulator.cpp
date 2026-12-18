@@ -20,7 +20,7 @@ bool Emulator::init() {
     initialized_ = true;
     running_ = false;
     frameCount_ = 0;
-    LOGI("P0 native core initialized");
+    LOGI("P2 native core initialized; homebrew smoke test is a separate path");
     return true;
 }
 
@@ -38,11 +38,12 @@ bool Emulator::start(const std::string& romPath) {
         return false;
     }
 
-    // P0 only stores the requested path. ROM parsing/loading is not implemented.
+    // P2 still stores only the requested path. The validated homebrew loader is a
+    // separate core API and is not connected to app start or runFrame().
     romPath_ = romPath;
     frameCount_ = 0;
     running_ = true;
-    LOGI("P0 placeholder started; no ROM execution is implemented");
+    LOGI("P2 placeholder started; ROM loading and execution are not connected");
     return true;
 }
 

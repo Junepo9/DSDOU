@@ -13,10 +13,11 @@ class MainActivity : ComponentActivity() {
         emulator = EmulatorController()
         val initialized = emulator.nativeInit()
 
-        val status = if (initialized) {
-            "DSDOU P0 skeleton running"
-        } else {
-            "DSDOU native initialization failed"
+        val smokePassed = initialized && emulator.nativeSmokeTest()
+        val status = when {
+            !initialized -> "DSDOU native initialization failed"
+            smokePassed -> "DSDOU P2 core initialized. Synthetic homebrew smoke passed; not a playable emulator."
+            else -> "DSDOU P2 core initialized, but the native homebrew smoke test failed."
         }
 
         setContentView(TextView(this).apply {

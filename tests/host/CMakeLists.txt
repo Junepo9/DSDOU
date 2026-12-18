@@ -4,6 +4,7 @@ include(FetchContent)
 # Catch2 v3, Boost Software License 1.0 (BSL-1.0).
 FetchContent_Declare(Catch2 URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(Catch2)
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 set(CORE ../../app/src/main/cpp/core)
 set(DSDOU_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_executable(dsdou_host_tests
