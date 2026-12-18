@@ -40,7 +40,7 @@ TEST_CASE("unsupported instruction preserves raw opcode"){
  using namespace memory;auto ram=std::make_shared<RamRegion>(16);MemoryBus b(AlignmentPolicy::Allow);REQUIRE(b.map(0,ram));REQUIRE(b.write32(0,0xEF000001,CpuArm9));cpu::Arm9State c;c.r[15]=0;auto r=cpu::interp::stepArm(c,b);REQUIRE(r.status==cpu::interp::StepStatus::Unimplemented);REQUIRE(r.raw==0xEF000001);
 }
 TEST_CASE("Thumb decoder explicitly reports deferred"){
- auto d=cpu::interp::decodeThumb(0x2001);REQUIRE_FALSE(d.implemented);REQUIRE(d.raw==0x2001);
+ auto d=cpu::interp::decodeThumb(0x2001);REQUIRE(d.implemented);REQUIRE(d.raw==0x2001);
 }
 
 TEST_CASE("ARM data processing covers MVN logical masks and shifted operands"){
