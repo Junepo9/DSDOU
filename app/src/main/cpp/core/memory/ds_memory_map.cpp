@@ -69,7 +69,7 @@ DsMemoryMap::DsMemoryMap(){
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){
    v=uint16_t((dispstat7_&0xFFB8u)|(displayTiming_.inVBlank()?1u:0u)|
     ((displayTiming_.dot()>=256)?2u:0u)|
-    ((displayTiming_.scanline()==((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u))?4u:0u));return true;},
+    ((displayTiming_.scanline()==(((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u)))?4u:0u));return true;},
   [this](unsigned,uint32_t,AccessKind,uint32_t v){dispstat7_=uint16_t(v&0xFFB8u);return true;});
  arm7Mmio_.registerRegister(0x006,MmioWidth16,MmioArm7,true,false,
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
