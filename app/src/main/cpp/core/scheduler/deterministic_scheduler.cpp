@@ -4,6 +4,10 @@
 
 namespace dsdou::scheduler {
 
+void DeterministicScheduler::addTickListener(TickListener listener) {
+    if (listener) tickListeners_.push_back(std::move(listener));
+}
+
 void DeterministicScheduler::scheduleAt(uint64_t tick, EventCallback callback) {
     if (!callback) return;
     if (tick < now_) tick = now_;
@@ -25,6 +29,7 @@ void DeterministicScheduler::stepInstructionPair(const Step& arm9Step, const Ste
 void DeterministicScheduler::advance(uint64_t ticks) {
     const uint64_t max = std::numeric_limits<uint64_t>::max();
     now_ = ticks > max - now_ ? max : now_ + ticks;
+    for (const auto& listener : tickListeners_) listener(ticks);
     dispatchDueEvents();
 }
 

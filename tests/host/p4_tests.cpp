@@ -126,3 +126,14 @@ TEST_CASE("P4 timer overflow callback is suppressed unless its IRQ bit is set") 
     timers.advanceMasterTicks(2);
     REQUIRE(irqCount == 1);
 }
+
+TEST_CASE("P4 timers receive guest-time advancement from the central scheduler") {
+    peripherals::TimerBank timers(interrupts::CpuId::Arm9);
+    timers.writeReload(0, 0xFFFE);
+    timers.writeControl(0, 0x0080);
+    scheduler::DeterministicScheduler clock;
+    clock.addTickListener([&](uint64_t ticks) { timers.advanceMasterTicks(ticks); });
+    clock.stepInstructionPair([] { return 2u; }, [] { return 0u; });
+    REQUIRE(timers.readCounter(0) == 0xFFFF);
+    REQUIRE(clock.now() == 2);
+}

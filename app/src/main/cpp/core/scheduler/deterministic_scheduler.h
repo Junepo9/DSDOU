@@ -12,6 +12,9 @@ class DeterministicScheduler {
 public:
     using Step = std::function<uint32_t()>;
     using EventCallback = std::function<void()>;
+    using TickListener = std::function<void(uint64_t)>;
+
+    void addTickListener(TickListener listener);
 
     void scheduleAt(uint64_t tick, EventCallback callback);
     void stepInstructionPair(const Step& arm9Step, const Step& arm7Step);
@@ -36,6 +39,7 @@ private:
     uint64_t nextSequence_ = 0;
     uint64_t dispatchedEvents_ = 0;
     std::priority_queue<Event, std::vector<Event>, Later> events_;
+    std::vector<TickListener> tickListeners_;
 
     void advance(uint64_t ticks);
     void dispatchDueEvents();

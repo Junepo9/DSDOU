@@ -1,5 +1,6 @@
 #include "timer_bank.h"
 #include <algorithm>
+#include <utility>
 
 namespace dsdou::peripherals {
 
@@ -72,9 +73,8 @@ void TimerBank::tick() {
 }
 
 void TimerBank::advanceMasterTicks(uint64_t masterTicks) {
-    const uint64_t total = masterTicks + masterPhase_;
-    const uint64_t timerTicks = total / 2u;
-    masterPhase_ = static_cast<uint8_t>(total & 1u);
+    const uint64_t timerTicks = masterTicks / 2u + ((masterTicks & 1u) + masterPhase_) / 2u;
+    masterPhase_ = static_cast<uint8_t>(((masterTicks & 1u) + masterPhase_) & 1u);
     for (uint64_t i = 0; i < timerTicks; ++i) tick();
 }
 
