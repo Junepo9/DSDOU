@@ -55,7 +55,8 @@ HomebrewSmokeResult runHomebrewBootSmokeTest(){
  result.finalPc=machine.arm9.currentPc();
  result.arm7Entry=machine.arm7.currentPc();
  result.storedValue=stored;
- result.thumbSmokePassed=runSyntheticThumbSmoke(result);\n result.success=result.thumbSmokePassed&&result.instructionsExecuted==10&&loopReached&&
+ result.thumbSmokePassed=runSyntheticThumbSmoke(result);
+ result.success=result.thumbSmokePassed&&result.instructionsExecuted==10&&loopReached&&
   result.arm9Registers[0]==7&&result.arm9Registers[1]==5&&
   result.arm9Registers[2]==12&&result.arm9Registers[3]==0x02000100u&&
   result.arm9Registers[4]==12&&result.arm9Registers[5]==0x42&&
