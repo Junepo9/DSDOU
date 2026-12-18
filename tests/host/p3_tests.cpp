@@ -155,7 +155,7 @@ TEST_CASE("Thumb MOV CMP ADD SUB immediate and register forms execute with PC pl
     const uint16_t code[] = {
         0x2007, // MOV r0,#7
         0x2105, // MOV r1,#5
-        0x1882, // ADD r2,r0,r1
+        0x1842, // ADD r2,r0,r1
         0x3A02, // SUB r2,#2
         0x2A0A, // CMP r2,#10
         0x3002  // ADD r0,#2
