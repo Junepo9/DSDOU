@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val start = Button(this).apply {
             text = "Start"
             setOnClickListener {
+                if (running) return@setOnClickListener
                 val file = selectedRom
                 if (file == null) {
                     status.text = "Choose a user-supplied homebrew image first."
