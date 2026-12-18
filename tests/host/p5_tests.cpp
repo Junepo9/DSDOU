@@ -189,6 +189,7 @@ TEST_CASE("P5 Engine B control registers are mapped separately from Engine A") {
 TEST_CASE("P5 palette and VRAM ignore byte writes but accept halfword and word writes") {
     memory::DsMemoryMap map;
     auto& bus=map.arm9Bus();
+    REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
     REQUIRE_FALSE(bus.write8(0x05000002,0x1F,memory::CpuArm9));
     REQUIRE_FALSE(bus.write8(0x06000000,0x11,memory::CpuArm9));
     REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));

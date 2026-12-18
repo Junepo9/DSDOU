@@ -186,7 +186,7 @@ bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
  const uint32_t ofs=(value>>3)&3u;
  const uint32_t maxMst=bank<=1?3u:(bank<=3?4u:(bank==4?4u:(bank<=6?5u:(bank==7?2u:3u))));
  if(mst>maxMst||((bank<=1)&&mst==2u&&ofs>1u)||((bank==2||bank==3)&&mst==2u&&ofs>1u)||((bank==5||bank==6)&&mst==4u&&ofs>1u)){
-  std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (unsupported MST/OFS)\\n",char('A'+bank),value);
+  std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (unsupported MST/OFS)\n",char('A'+bank),value);
   return false;
  }
  vramControl_[bank]=uint8_t(value&0x9Fu); // bits 5-6 are unused
