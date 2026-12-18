@@ -11,6 +11,26 @@
 
 using namespace dsdou;
 
+class RecordingRegion final : public memory::Region {
+public:
+    explicit RecordingRegion(uint32_t size) : Region(size), bytes(size, 0) {}
+    bool read(uint32_t offset, unsigned width, memory::AccessKind kind, uint32_t& value) override {
+        accesses.push_back(kind);
+        if (uint64_t(offset) + width > bytes.size()) return false;
+        value = 0;
+        for (unsigned i = 0; i < width; ++i) value |= uint32_t(bytes[offset + i]) << (i * 8);
+        return true;
+    }
+    bool write(uint32_t offset, unsigned width, memory::AccessKind kind, uint32_t value) override {
+        accesses.push_back(kind);
+        if (uint64_t(offset) + width > bytes.size()) return false;
+        for (unsigned i = 0; i < width; ++i) bytes[offset + i] = static_cast<uint8_t>(value >> (i * 8));
+        return true;
+    }
+    std::vector<uint8_t> bytes;
+    std::vector<memory::AccessKind> accesses;
+};
+
 TEST_CASE("P4 scheduler advances in a fixed ARM9 then ARM7 order") {
     scheduler::DeterministicScheduler clock;
     std::vector<int> order;
@@ -142,13 +162,9 @@ TEST_CASE("P4 timers receive guest-time advancement from the central scheduler")
 }
 
 TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
-    auto ram = std::make_shared<memory::RamRegion>(128);
+    auto ram = std::make_shared<RecordingRegion>(128);
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
     REQUIRE(bus.map(0x02000000, ram));
-    std::vector<memory::AccessKind> accesses;
-    bus.setInvalidAccessHandler([&](uint32_t, unsigned, memory::AccessKind kind, memory::BusError) {
-        accesses.push_back(kind);
-    });
     REQUIRE(bus.write32(0x02000000, 0x12345678, memory::CpuArm9));
     REQUIRE(bus.write32(0x02000004, 0xAABBCCDD, memory::CpuArm9));
     unsigned completed = 0;
@@ -156,7 +172,7 @@ TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x02000000);
     dma.writeDestination(0, 0x02000010);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | (2u << 27) | 2u);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | 2u);
     uint32_t a = 0, b = 0;
     REQUIRE(bus.read32(0x02000010, a, memory::CpuArm9));
     REQUIRE(bus.read32(0x02000014, b, memory::CpuArm9));
@@ -164,6 +180,8 @@ TEST_CASE("P4 immediate DMA copies words through the DMA access kind") {
     REQUIRE(b == 0xAABBCCDD);
     REQUIRE(completed == 1);
     REQUIRE(dma.completedTransfers() == 1);
+    REQUIRE_FALSE(ram->accesses.empty());
+    for (auto kind : ram->accesses) REQUIRE(kind == memory::DmaArm9);
 }
 
 TEST_CASE("P4 DMA rejects unmapped source or destination without raising completion IRQ") {
@@ -175,7 +193,7 @@ TEST_CASE("P4 DMA rejects unmapped source or destination without raising complet
         [&](unsigned) { ++completed; });
     dma.writeSource(0, 0x03000000);
     dma.writeDestination(0, 0x02000000);
-    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | (2u << 27) | 1u);
+    dma.writeControl(0, (1u << 30) | (1u << 26) | (2u << 21) | (2u << 23) | 1u);
     REQUIRE(completed == 0);
     REQUIRE(dma.failedTransfers() == 1);
 }
