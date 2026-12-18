@@ -59,9 +59,9 @@ The two physical shared-WRAM banks are each 16 KiB. The ARM9 window is 16 MiB (0
 
 WRAMCNT is modeled at ARM9 MMIO offset 0x247 (absolute 0x04000247); writes immediately update bank routing. P3 exposes a simplified readback of its low two bits. ARM7 WRAMSTAT is exposed at offset 0x241 (absolute 0x04000241) as a placeholder returning the selected two-bit mode; this is a test aid, not a verified implementation of all electrical/status semantics. Upper bits are ignored. No timing, arbitration, or DMA behavior is modeled.
 
-## MMIO dispatch framework
+## MMIO dispatch framework (P3 baseline)
 
-Each CPU has its own MmioRegistry and MmioRegion. A register descriptor declares offset, supported 8/16/32-bit widths, permitted CPU identity, CPU-vs-DMA access, and read/write callbacks. Width alignment and registry bounds are checked. Access to a known register with an unsupported width, CPU, access kind, or missing handler fails explicitly. Unregistered offsets invoke the diagnostic callback; unmodeled reads return zero and unmodeled writes are ignored. Only WRAMCNT/WRAMSTAT placeholders are modeled. DMA identity is represented by CPU-specific DMA access kinds, but no DMA engine exists in P3.
+Each CPU has its own MmioRegistry and MmioRegion. A register descriptor declares offset, supported 8/16/32-bit widths, permitted CPU identity, CPU-vs-DMA access, and read/write callbacks. Width alignment and registry bounds are checked. Access to a known register with an unsupported width, CPU, access kind, or missing handler fails explicitly. Unregistered offsets invoke the diagnostic callback; unmodeled reads return zero and unmodeled writes are ignored. At P3 only WRAMCNT/WRAMSTAT placeholders were modeled. P4 adds per-CPU IRQ, timer, and DMA registers described below; other offsets remain unmodeled. DMA identity is represented by CPU-specific DMA access kinds.
 
 ## Thumb execution foundation
 
@@ -82,9 +82,9 @@ For an instruction at address A, Thumb's visible PC operand is A+4; ARM's is A+8
 
 The synthetic Thumb smoke program is hand-encoded test data: MOV 7/5, ADD, SUB, CMP, STR/LDR, MOV marker, then branch-to-self. It verifies registers, flags, stored RAM, and PC through runHomebrewBootSmokeTest(), shared by the host suite and JNI nativeSmokeTestCore(). It contains no Nintendo code or copyrighted assets.
 
-## CP15 and exceptions
+## CP15 and exceptions (P3 baseline)
 
-ARM9 hardware has CP15, but P3 CP15 reads/writes return NotImplemented without modifying the caller's output or CPU state. ARM7 has no CP15 and returns NotPresent. Undefined instruction, SWI, prefetch abort, data abort, IRQ and FIQ entry all return NotImplemented; no bank switching, vectoring, LR update, or CPSR mutation is attempted. These are explicit boundaries, not implemented exception semantics.
+ARM9 hardware has CP15, but CP15 reads/writes still return NotImplemented without modifying the caller's output or CPU state. ARM7 has no CP15 and returns NotPresent. At the end of P3, all exception entry was deferred; P4 implements only SWI and IRQ entry/return as described below. Undefined-instruction, abort, and FIQ entry remain explicit unimplemented boundaries.
 
 ## Validation and build
 
@@ -108,7 +108,10 @@ bash scripts/verify-p3.sh
 
 CI builds the host suite and Android arm64 APK. No physical Android device test is claimed. Passing the APK build does not establish runtime behavior on a device.
 
-## Deferred beyond P3
+## Historical P3 deferred items
+
+The following list records the P3 exit state. P4 implements a subset of these areas; consult the P4 sections and the current P4 deferred list below for the actual status.
+
 
 - BIOS HLE, Nintendo BIOS/firmware, physical reset/firmware boot sequence
 - Nintendo DS cartridge protocol, ROM command/control registers, secure area, card DMA and Android ROM-file integration
@@ -150,7 +153,7 @@ Each CPU view maps these 32-bit registers:
 | 0x04000210 | IE | Per-source enable mask |
 | 0x04000214 | IF | Pending flags; write-one-to-acknowledge |
 
-The IRQ controller stores independent ARM9 and ARM7 register sets. Timer overflow raises IF bits 3–6; DMA channel completion raises bits 8–11. The VBlank source can be raised by the synthetic display-event placeholder (bit 0). `irqAsserted(cpu)` is true only when IME bit 0 and at least one IE/IF bit overlap. This exposes the hardware IRQ line condition; the emulator's full run loop does not yet continuously sample that line or implement all interrupt priorities and CPSR.I delivery timing. CPU exception entry is available at the execution boundary and remains explicitly invoked by the caller.
+The IRQ controller stores independent ARM9 and ARM7 register sets. Timer overflow raises IF bits 3–6; DMA channel completion raises bits 8–11. The VBlank source can be raised by the synthetic display-event placeholder (bit 0). `irqAsserted(cpu)` is true only when IME bit 0 and at least one IE/IF bit overlap. `dispatchIfUnmasked` additionally gates delivery on CPSR.I and invokes the supplied CPU exception-entry callback. DS exposes an IRQ line rather than a hardware priority encoder; all enabled pending bits remain visible in `pendingEnabled`, and handler software chooses service order. The emulator's normal run loop does not yet continuously poll this line.
 
 ## P4 timers
 
@@ -160,13 +163,13 @@ Timers are advanced in guest time by registering a `TimerBank::advanceMasterTick
 
 ## P4 DMA
 
-Each CPU has four 12-byte DMA channel register blocks beginning at 0x040000B0. SAD, DAD, and CNT are mapped through the corresponding CPU's MMIO registry. The implemented subset supports immediate transfers on both CPUs, VBlank-triggered transfers on both CPUs, and HBlank-triggered transfers on ARM9. Transfers support 16/32-bit width, increment/decrement/fixed source modes, destination increment/decrement/fixed/increment-reload encodings, CPU-specific transfer-count widths, and completion IRQ flags. Main RAM and shared-WRAM windows preserve the DMA access kind through the memory bus.
+Each CPU has four 12-byte DMA channel register blocks beginning at 0x040000B0. SAD, DAD, and CNT are mapped through the corresponding CPU's MMIO registry. The implemented subset supports immediate transfers on both CPUs, VBlank-triggered transfers on both CPUs, and HBlank-triggered transfers on ARM9. ARM9 start timing is decoded from CNT bits 27–29; ARM7 uses bits 28–29 (bit 27 is not part of its timing field). Transfers support 16/32-bit width, increment/decrement/fixed source modes, destination increment/decrement/fixed/increment-reload encodings, CPU-specific transfer-count widths, and completion IRQ flags. Main RAM and shared-WRAM windows preserve the DMA access kind through the memory bus.
 
 The following are not implemented: ARM7 wireless/GBA-slot trigger modes, DS cartridge-slot DMA, display FIFO and geometry FIFO modes, ARM9 fill registers, DMA bus arbitration/CPU stalls, exact timing, and complete region-specific DMA access restrictions. Invalid source/destination accesses terminate the channel and are counted as failed transfers; they do not raise a completion IRQ.
 
 ## P4 exceptions and BIOS HLE boundary
 
-IRQ entry uses vector 0x18 and IRQ mode; SWI entry uses vector 0x08 and Supervisor mode. Entry saves CPSR into the selected banked SPSR, saves a banked LR, forces ARM state, and sets CPSR.I. IRQ return is modeled by `returnFromIrq()`, equivalent to `SUBS PC, LR, #4` with SPSR restoration. ARM and Thumb SWI instructions are surfaced by the interpreter as `StepStatus::Exception`; the interpreter does not call BIOS HLE directly. Undefined-instruction and abort entry remain NotImplemented. FIQ entry is also not implemented.
+IRQ entry uses vector 0x18 and IRQ mode; SWI entry uses vector 0x08 and Supervisor mode. Entry saves CPSR into the selected banked SPSR, saves a banked LR, forces ARM state, and sets CPSR.I. IRQ return is modeled by `returnFromIrq()`, equivalent to `SUBS PC, LR, #4` with SPSR restoration. SWI return is modeled by `returnFromSwi()`, restoring SPSR_svc and branching to LR (the ARM/Thumb next-instruction address). ARM and Thumb SWI instructions are surfaced by the interpreter as `StepStatus::Exception`; the interpreter does not call BIOS HLE directly. Undefined-instruction and abort entry remain NotImplemented. FIQ entry is also not implemented.
 
 The clean-room BIOS HLE dispatcher implements these Nintendo DS SWI numbers without bundling or copying Nintendo BIOS code:
 
@@ -202,7 +205,7 @@ No physical Android device/runtime test is claimed. A successful APK build estab
 
 ## P4 deferred beyond this milestone
 
-- Automatic CPU IRQ polling/delivery in the main emulator execution loop, complete interrupt priorities and CPSR mask timing
+- Automatic CPU IRQ polling in the normal emulator execution loop and integration with the placeholder `runFrame()` loop (the IRQ line/CPSR mask gate itself is implemented); no hardware priority encoder exists
 - Full BIOS interrupt-check RAM semantics and exact WaitByLoop timing
 - Full ARM7/ARM9 DMA trigger matrices, bus arbitration, CPU stalls, fill mode, cartridge/FIFO modes, and complete access restrictions
 - Accurate timer/DMA cycle timing, bus wait states, sequential/non-sequential memory timing
