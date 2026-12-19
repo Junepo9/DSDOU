@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "p7/p7_components.h"
 #include "emulator.h"
+#include "smoke_test.h"
 #include "loader/homebrew_loader.h"
 #include "memory/ds_memory_map.h"
 #include "tests/fixtures/synthetic_homebrew.h"
@@ -249,4 +250,8 @@ TEST_CASE("P7 AUXSPI MMIO writes backup bytes through WREN and WRITE", "[p7][bac
     REQUIRE(bus.write8(0x040001A2,0xA5,dsdou::memory::CpuArm7));
     REQUIRE(bus.write16(0x040001A0,selectedRelease,dsdou::memory::CpuArm7));
     REQUIRE(map.backup().read(0x20)==0xA5);
+}
+
+TEST_CASE("P7 integrated synthetic cartridge, NitroROM, backup and SPU path", "[p7][integration]") {
+    REQUIRE(dsdou::runP7IntegrationSmoke());
 }
