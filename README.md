@@ -4,9 +4,71 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P9 — CI-verified 2D composition extensions and a 3D geometry/rendering foundation, with documented hardware-parity gaps. Research-stage; not a playable retail-game emulator.**
+**P10 — CI-verified Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
 
-P8 extends the P7 homebrew path while retaining the clean-room constraint: the supported cartridge path uses a user-supplied, unencrypted homebrew image with a valid NDS header. Encrypted retail Key1/Secure Area access remains explicitly rejected. The new CPU, BIOS, overlay, DMA, and save features are bounded subsets; retail boot, full BIOS behavior, and complete game compatibility are not implemented.
+P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
+
+## P10 Android runtime
+
+### ROM import and user interface
+
+- Pick ROM uses Android Storage Access Framework `ACTION_OPEN_DOCUMENT` for user-supplied `.nds` files.
+- The app copies the selected document to app-private `files/dsdou/roms/<sha256>.nds` using a bounded stream (maximum 512 MiB), a temporary file, and a final rename. Native code reads the app-owned copy; no persistent provider URI grant is retained.
+- The main screen provides Pick ROM, Start, Pause/Resume, Stop, and visible status/error text. Invalid headers, missing required sections, unsupported cartridge access, and file I/O errors are surfaced to the user. A failed file-based start leaves the core stopped.
+- A successful ROM selection leaves the previous machine paused until Start is pressed. Cancelling the picker resumes a machine that was previously running.
+
+### Rendering, input and audio
+
+- The Android SurfaceView presents a 256×384 RGBA8888 buffer: the top 256×192 screen first, followed vertically by the bottom 256×192 screen.
+- Touch input maps to the bottom screen. On-screen controls cover D-pad, A/B/X/Y/L/R/Start/Select; hardware keyboard/gamepad mappings are also supported.
+- A single worker executor serializes ROM import, native start/frame/pause/resume/stop/shutdown. Only one frame is in flight at a time. JNI input updates are atomic snapshots applied by the emulation thread; input is not sent through JNI every frame.
+- SurfaceHolder callbacks attach/detach ANativeWindow under the native presentation mutex. Pause stops frame scheduling and flushes saves; Resume continues the loaded machine; Stop flushes and prevents resume. Backgrounding pauses the core, and returning resumes only if it had been running.
+- AAudio opens after a successful ROM start, closes on pause/stop/shutdown and failed start/frame execution, and restarts on resume. Ring underruns output silence and sustained underruns are logged. AAudio errors are serviced away from the realtime callback. If audio is unavailable, emulation continues silently with a visible warning.
+
+### SRAM/Flash/EEPROM persistence
+
+- Kotlin configures the native app-private save directory: `files/dsdou/saves/`.
+- Existing P7 save-profile detection and metadata are retained. Save files are keyed by the native 64-bit FNV-1a hash of the ROM bytes and stored as `files/dsdou/saves/<16-lowercase-hex-rom-hash>.sav`, with a companion metadata file.
+- Saves flush on pause, stop, shutdown, ROM replacement, and every 300 completed frames (approximately five seconds at 60 Hz). Replacement uses a temporary file and rename. A periodic flush is synchronous on the emulation worker and can cause a brief frame-time spike.
+- Synthetic Catch2 coverage verifies valid file-based homebrew start, invalid file-start failure, pause/resume, ROM-hash-keyed SRAM save creation, save-flush error reporting, and the P10 lifecycle smoke. `nativeSmokeTestCore()` includes the same lifecycle smoke and is reachable through JNI.
+
+### Physical-device validation
+
+<badge color="warning">Not yet performed</badge>
+
+The host suite and Android arm64 APK build are CI-verified. No physical Android 10 phone has been operated by ChatGPT, so ROM picker behavior, SurfaceView presentation, real touch feel, AAudio playback, pause/resume under device lifecycle, and real app-private save persistence remain **unverified** until the user runs the checklist below.
+
+**Install from the CI artifact (phone-only path):**
+
+1. Open [P10 CI run #554](https://github.com/Junepo9/DSDOU/actions/runs/50504431289).
+2. In the Artifacts section, download `dsdou-debug-apk` (ZIP; 14-day retention) and extract `app-debug.apk`.
+3. Install the APK on the Android 10+ arm64 phone and open DSDOU. Android may ask you to allow installation from the browser or file manager you used.
+4. Alternatively, from a host with Android SDK/NDK, Gradle 8.9, ADB, and USB debugging enabled, run:
+
+~~~bash
+bash scripts/install-device.sh
+~~~
+
+The script builds the debug APK, runs `adb install -r`, launches `com.dsdou`, and captures `DSDOU` / `AndroidRuntime` logcat output under `build/device/`. Set `ANDROID_SERIAL` if more than one device is attached.
+
+**Manual test checklist:**
+
+1. Open DSDOU and use Pick ROM to select a lawful, user-supplied homebrew `.nds` image. Confirm the selected filename/status appears.
+2. Press Start. Confirm the top and bottom screens appear vertically and the app remains responsive.
+3. Touch the lower screen. Test D-pad, A/B/X/Y/L/R/Start/Select. If available, test a physical gamepad.
+4. Confirm audio opens, or that the app reports silent operation without crashing if AAudio is unavailable.
+5. Press Pause and verify the image stops advancing. Press Resume and verify it continues. Press Stop and verify the stopped status.
+6. Background/foreground the app and, if practical, recreate the Surface. Check that no stale-surface or JNI/native crashes occur.
+7. Use a homebrew ROM that actually writes a supported save type. Pause or stop, then inspect the app-private save directory from an authorized ADB host:
+
+~~~bash
+adb shell run-as com.dsdou ls -la files/dsdou/saves
+~~~
+
+Confirm a matching `.sav` file appears. A ROM that never writes save data is not a valid persistence test.
+8. Review the captured log for DSDOU errors and AndroidRuntime exceptions. Send the observations and log excerpt for follow-up fixes.
+
+The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
 
 ## P9 implementation
 
@@ -98,6 +160,17 @@ P6 provides independent VRAM bank backing/routing, the dual-engine 2D renderer f
 
 ## CI evidence
 
+**P10 verification:** [GitHub Actions run #554](https://github.com/Junepo9/DSDOU/actions/runs/50504431289) — **success** on documentation/plan commit `482d3ce6a8e3033dd3b8d0ba22c409a75d5eecaa`. Both host core tests and Android arm64 APK build passed; the run uploaded the `dsdou-debug-apk` artifact.
+
+Raw Catch2 output:
+
+~~~text
+RNG seed: 4207540540
+All tests passed (3780 assertions in 209 test cases)
+~~~
+
+The audited implementation itself passed in [run #552](https://github.com/Junepo9/DSDOU/actions/runs/50503895545) on commit `69430851ffe365cb28098013a6e6ad93cd9bcb46`, with the same 3,780 assertions / 209 test cases and Android arm64 APK success.
+
 **P9 verification:** [GitHub Actions run #533](https://github.com/Junepo9/DSDOU/actions/runs/50495571739) — **success** on implementation commit `02797fc663cac6bc7e22278d51723b5c39f06f17`. Both host core tests and the Android arm64 APK build passed.
 
 Raw Catch2 output:
@@ -135,6 +208,22 @@ These are the principal implementation/test commits for each slice; related fixe
 
 P7 implementation SHA: `2558fc94cb155496f1f82e94e754bb4d891a7df3`.
 
+## P10 implementation commit anchors
+
+- **Native lifecycle/error contract:** [pause/resume, failed-start stop/error, periodic save flush](https://github.com/Junepo9/DSDOU/commit/a751031d6c32f09a1eadb3168f39dde0de13a93d).
+- **JNI/AAudio lifecycle:** [pause/resume/error/audio status and atomic input snapshot](https://github.com/Junepo9/DSDOU/commit/231b3597b8bc55f39126f7d2c9a421e52724cabe).
+- **Android SAF/runtime UI:** [ROM picker, private ROM copy, controls and SurfaceView](https://github.com/Junepo9/DSDOU/commit/dd76305411bffc5b2968c7359c4802e640d33d78).
+- **P10 lifecycle/save integration:** [nativeSmokeTestCore lifecycle wiring](https://github.com/Junepo9/DSDOU/commit/64ca4f3c1dfdc979d526f0681d3b48e6d2df3735); tests include [valid file start](https://github.com/Junepo9/DSDOU/commit/8c611894a6be66c839252b3c03be13304054c44c) and [save flush failure](https://github.com/Junepo9/DSDOU/commit/9d2c225574c88a342e95fc5e8b413fb556502425).
+- **AAudio diagnostics:** [stream errors and ring underruns](https://github.com/Junepo9/DSDOU/commit/171b50e5b73d3f8bcd7dcf258296435e8b5bbf1c).
+- **Device scripts/docs:** [verification script, install script, device checklist and artifact upload](https://github.com/Junepo9/DSDOU/commit/a90e71d06138e7de0cb60f00e5cad78b114086a4).
+- **Manual audit fixes:** [ROM replacement lifecycle, save warnings and audio shutdown](https://github.com/Junepo9/DSDOU/commit/69430851ffe365cb28098013a6e6ad93cd9bcb46).
+- **Architecture and audit plan:** [P10 architecture checkpoint](https://github.com/Junepo9/DSDOU/commit/31118d364731e564eabb1713fdc9a494ced96c9d), [final pre-README plan update](https://github.com/Junepo9/DSDOU/commit/482d3ce6a8e3033dd3b8d0ba22c409a75d5eecaa).
+
+P10 implementation SHA: `69430851ffe365cb28098013a6e6ad93cd9bcb46`.
+P10 architecture SHA: `31118d364731e564eabb1713fdc9a494ced96c9d`.
+P10 verification-script SHA: `69430851ffe365cb28098013a6e6ad93cd9bcb46`.
+P10 install-device script SHA: `a90e71d06138e7de0cb60f00e5cad78b114086a4`.
+
 ## P9 implementation commit anchors
 
 - **CI recovery/efficiency:** [per-ref concurrency and cancellation](https://github.com/Junepo9/DSDOU/commit/55145732ce5be6a5ca9eda11cc4c19bcc3524005).
@@ -155,16 +244,20 @@ P8 implementation SHA: `91ed3555042b8120542409ff5d0872b02a24f75d`; architecture 
 ## Architecture and verification
 
 - [Architecture notes](docs/architecture.md)
+- [P10 verification script](scripts/verify-p10.sh)
+- [Physical-device install/logcat script](scripts/install-device.sh)
+- [P10 implementation plan](docs/superpowers/plans/2026-12-19-p10-android-runtime-plan.md)
+- [P10 design spec](docs/superpowers/specs/2026-12-19-p10-android-runtime-design.md)
 - [P9 verification script](scripts/verify-p9.sh)
 - [P8 verification script](scripts/verify-p8.sh)
 - [P7 verification script](scripts/verify-p7.sh)
 - [P6 verification script](scripts/verify-p6.sh)
 - [Repository](https://github.com/Junepo9/DSDOU)
 
-Run the current combined P9 verification script with Android SDK, NDK 27.0.12077973, CMake 3.22.1, and Gradle 8.9 installed:
+Run the current combined P10 verification script with Android SDK, NDK 27.0.12077973, CMake 3.22.1, and Gradle 8.9 installed:
 
 ~~~sh
-bash scripts/verify-p9.sh
+bash scripts/verify-p10.sh
 ~~~
 
 Equivalent individual build commands:
@@ -186,19 +279,13 @@ gradle --no-daemon :app:assembleDebug
 - App-private storage: `files/dsdou/`
 - C++17, Android NDK 27.0.12077973, CMake 3.22.1, Gradle 8.9
 
-## Deferred beyond P9
+## Deferred beyond P10
 
-- Full 2D BLDCNT priority ordering where a BG first target blends against an OBJ as its next-lower second target; a unified BG/OBJ compositor is still required.
-- Remaining 2D gaps: affine OBJ-window, 2D OBJ tile mapping, bitmap OBJ, display capture, and obscure window/priority/color-math edge behavior.
-- Full Nitro 3D effects (fog, toon shading, edge marking, shadows), complete polygon clipping, perspective-correct texture interpolation, all texture/palette formats, FIFO backpressure/DMA/IRQ, and exact busy timing.
-- Full ARM946E-S/ARM7TDMI conformance, remaining optional ARMv5TE extensions, privileged/unpredictable corner cases, and precise pipeline timing.
-- Dynamic CP15 TCM remapping, MPU permissions, cache data/tag behavior, cache lockdown/replacement and full cache-maintenance semantics.
-- Complete BIOS HLE: full reset/register-reset behavior, LZ77-to-VRAM, RL/RLE, Huffman, LZSS, Diff and other unimplemented SWIs.
-- Automatic overlay scheduling/unloading, relocation and static initializers.
-- KEY1/KEY2, encrypted Secure Area, retail card commands/boot and exact card DRQ timing.
-- Hardware-response save probing, complete EEPROM widths/sizes, Flash erase/page programming, SRAM/FRAM and special cartridges.
-- Full ADPCM/PSG/noise/capture, AOT, save states, cycle-accurate bus timing/arbitration and wireless.
-- Physical Android device runtime/performance validation.
+- Unified BG/OBJ priority compositor for BG-first-target blending against an OBJ second target; affine OBJ windows; remaining 2D OBJ tile mapping, bitmap OBJ and display capture.
+- Remaining 3D effects (fog, toon shading, shadows, edge marking), complete polygon clipping, perspective-correct textures, remaining texture/palette formats, and FIFO backpressure/timing.
+- Remaining CPU/CP15/BIOS/cartridge/audio subsets, including full ARM946E-S/ARM7TDMI conformance, complete BIOS HLE, retail card sequencing, ADPCM/PSG/noise/capture.
+- AOT backend, save states, performance/thermal optimization, wireless, and retail KEY1/KEY2.
+- Physical Android device runtime/performance validation remains pending until the checklist above is run and results are reported.
 
 ## Legal policy
 
