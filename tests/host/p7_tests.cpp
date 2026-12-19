@@ -246,7 +246,7 @@ TEST_CASE("P7 failed image replacement leaves the running emulator machine intac
     REQUIRE(emulator.isRunning());
     const auto pc=emulator.debugArm9Pc();
     auto invalid=image;
-    invalid[0x15E]^=0x80;
+    invalid[0x20]=0x00; invalid[0x21]=0xF0; invalid[0x22]=0xFF; invalid[0x23]=0xFF;
     REQUIRE_FALSE(emulator.startImage(invalid.data(),invalid.size()));
     REQUIRE(emulator.isRunning());
     REQUIRE(emulator.debugArm9Pc()==pc);
@@ -323,6 +323,7 @@ TEST_CASE("ROM cartridge backing accepts images larger than the historical 16 Mi
     rom[rom.size() - 2] = 0x56;
     rom[rom.size() - 1] = 0x78;
     REQUIRE(map.loadCartridgeImage(rom.data(), rom.size()));
+    REQUIRE(map.cartridge().writeRomCtrl(0x87000000u));
     REQUIRE(map.cartridge().seekRom(static_cast<uint32_t>(rom.size() - 4)));
     uint32_t value = 0;
     REQUIRE(map.cartridge().readData32(value));
