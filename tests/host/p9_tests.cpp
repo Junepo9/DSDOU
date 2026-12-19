@@ -154,8 +154,11 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
  REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9)); // matrix 0, x=0
  REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9)); // tile 0, priority 0
  REQUIRE(bus.write16(0x07000006,0x0200,memory::CpuArm9)); // PA=2.0
+ REQUIRE(bus.write16(0x07000008,1u<<9,memory::CpuArm9)); // disable OAM entry 1; attr3 stores PB
  REQUIRE(bus.write16(0x0700000E,0,memory::CpuArm9)); // PB=0
+ REQUIRE(bus.write16(0x07000010,1u<<9,memory::CpuArm9)); // disable OAM entry 2; attr3 stores PC
  REQUIRE(bus.write16(0x07000016,0,memory::CpuArm9)); // PC=0
+ REQUIRE(bus.write16(0x07000018,1u<<9,memory::CpuArm9)); // disable OAM entry 3; attr3 stores PD
  REQUIRE(bus.write16(0x0700001E,0x0200,memory::CpuArm9)); // PD=2.0
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
