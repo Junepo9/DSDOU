@@ -189,3 +189,26 @@ TEST_CASE("P9 3D geometry FIFO parses commands and rasterizes a depth-tested tri
  REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
  REQUIRE(frame.pixels[0]==0xFF0000FFu);
 }
+
+TEST_CASE("P9 geometry position stack push/pop restores matrix and z-buffer rejects farther fragments","[p9][3d][matrix][depth]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000354,0x7FFFu,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u); // position identity
+ fifo(0x11u); // push
+ fifo(0x1Cu);fifo(0x1000u);fifo(0u);fifo(0u); // translate +1 X
+ fifo(0x12u);fifo(1u); // pop restores identity
+ fifo(0x20u);fifo(0x001Fu); // red
+ fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ fifo(0x40u);fifo(0u);
+ auto vertex=[&](uint32_t xy,int16_t z){fifo(0x23u);fifo(xy);fifo(uint16_t(z));};
+ vertex(0xFFF8FFF8u,-8);vertex(0xFFF80008u,-8);vertex(0x00080000u,-8);
+ fifo(0x20u);fifo(0x03E0u); // green, farther triangle
+ vertex(0xFFF8FFF8u,8);vertex(0xFFF80008u,8);vertex(0x00080000u,8);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+}
