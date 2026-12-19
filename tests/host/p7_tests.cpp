@@ -104,15 +104,22 @@ TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[
     REQUIRE(backup.valid());
     REQUIRE(backup.transfer(0x06)==0xFF); // WREN
     REQUIRE((backup.status()&2u)!=0);
+    REQUIRE(backup.commitTransaction());
     REQUIRE(backup.transfer(0x02)==0xFF); // WRITE + 16-bit address
     backup.transfer(0x00); backup.transfer(0x20);
     backup.transfer(0xA5); backup.transfer(0x5A);
     REQUIRE(backup.commitTransaction());
     REQUIRE((backup.status()&2u)==0);
-    REQUIRE(backup.transfer(0x05)==0xFF);
+    REQUIRE(backup.transfer(0x05)==0xFF); // RDSR
     REQUIRE((backup.transfer(0x00)&2u)==0);
+    REQUIRE(backup.commitTransaction());
     REQUIRE(backup.read(0x20)==0xA5);
-    REQUIRE(backup.read(0x21)==0x5A);\n    REQUIRE(backup.transfer(0x03)==0xFF);\n    backup.transfer(0x00); backup.transfer(0x20);\n    REQUIRE(backup.transfer(0x00)==0xA5);\n    REQUIRE(backup.transfer(0x00)==0x5A);\n    REQUIRE(backup.commitTransaction());
+    REQUIRE(backup.read(0x21)==0x5A);
+    REQUIRE(backup.transfer(0x03)==0xFF); // READ
+    backup.transfer(0x00); backup.transfer(0x20);
+    REQUIRE(backup.transfer(0x00)==0xA5);
+    REQUIRE(backup.transfer(0x00)==0x5A);
+    REQUIRE(backup.commitTransaction());
     REQUIRE(backup.flush());
     BackupMemory restored(BackupType::Flash,0x10000,save);
     REQUIRE(restored.valid());
@@ -120,10 +127,18 @@ TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[
     REQUIRE(restored.read(0x20)==0xA5);
     restored.setWriteProtected(true);
     REQUIRE(restored.transfer(0x06)==0xFF);
+    REQUIRE(restored.commitTransaction());
     REQUIRE(restored.transfer(0x02)==0xFF);
     restored.transfer(0); restored.transfer(0x20); restored.transfer(0x11);
     REQUIRE(restored.commitTransaction());
     REQUIRE(restored.read(0x20)==0xA5);
+    BackupMemory writeDisable(BackupType::Eeprom,8192,save);
+    REQUIRE(writeDisable.transfer(0x06)==0xFF);
+    REQUIRE(writeDisable.commitTransaction());
+    REQUIRE((writeDisable.status()&2u)!=0);
+    REQUIRE(writeDisable.transfer(0x04)==0xFF); // WRDI
+    REQUIRE(writeDisable.commitTransaction());
+    REQUIRE((writeDisable.status()&2u)==0);
     REQUIRE_FALSE(BackupMemory(BackupType::Flash,0x18000,save).valid());
     std::filesystem::remove_all(root);
 }
