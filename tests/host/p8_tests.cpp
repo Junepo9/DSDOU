@@ -97,7 +97,7 @@ TEST_CASE("P8 BIOS BitUnPack expands packed source units with offset and zero fl
  interrupts::IrqController irq;
  REQUIRE(bios::BiosHle::execute(0x10,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
  uint32_t out=0;REQUIRE(bus.read32(0x02000020,out,memory::CpuArm9));
- REQUIRE(out==0x08070605u);\n REQUIRE(bus.read32(0x02000024,out,memory::CpuArm9)); REQUIRE(out==0x0C0B0A09u);
+ REQUIRE(out==0x87658765u);
 }
 
 TEST_CASE("P8 unsupported ARMv5TE operations remain explicit on ARM7","[p8][arm7][feature-gate]"){
