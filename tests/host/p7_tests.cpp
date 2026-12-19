@@ -89,6 +89,7 @@ TEST_CASE("P7 synthetic NitroROM FNT FAT path lookup and overlay bounds", "[p7][
     const auto overlay=fs.loadOverlay(7);
     REQUIRE(overlay.has_value());
     REQUIRE(overlay->ramAddress==0x02001000u);
+    REQUIRE(overlay->ramSize==4u);
     REQUIRE(overlay->bytes==*file);
     dsdou::loader::HomebrewMachine machine;
     REQUIRE(machine.nitroRom.open(image));
