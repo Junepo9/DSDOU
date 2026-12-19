@@ -34,8 +34,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
    return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
   }
-  if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered)return 3;
-  halted=true;return 1;
+  return 3; // SWI exception entry already occurred before HLE dispatch.
  }
  if(step.status==cpu::interp::StepStatus::Unimplemented){if(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::Entered)return 3;halted=true;return 1;}
  if(step.status==cpu::interp::StepStatus::InvalidAccess){halted=true;return 1;}
