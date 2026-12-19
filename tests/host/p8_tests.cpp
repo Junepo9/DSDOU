@@ -1,0 +1,109 @@
+#include <catch2/catch_test_macros.hpp>
+#include "cpu/arm9/arm9_state.h"
+#include "cpu/arm7/arm7_state.h"
+#include "cpu/interpreter/interpreter.h"
+#include "bios/bios_hle.h"
+#include "memory/region.h"
+#include "memory/memory_bus.h"
+#include "interrupts/irq_controller.h"
+#include <array>
+#include <memory>
+
+using namespace dsdou;
+namespace {
+struct CpuFixture {
+    std::shared_ptr<memory::RamRegion> ram=std::make_shared<memory::RamRegion>(0x400);
+    memory::MemoryBus bus{memory::AlignmentPolicy::Allow};
+    CpuFixture(){ REQUIRE(bus.map(0x02000000,ram)); }
+    void arm(uint32_t address,uint32_t op){REQUIRE(bus.write32(address,op,memory::CpuArm9));}
+    void thumb(uint32_t address,uint16_t op){REQUIRE(bus.write16(address,op,memory::CpuArm9));}
+};
+constexpr uint32_t cp15Selector(unsigned opc1,unsigned crn,unsigned crm,unsigned opc2){
+ return (opc1<<16)|(crn<<12)|(crm<<4)|opc2;
+}
+}
+
+TEST_CASE("P8 ARM9 multiply and multiply-accumulate execute with correct results","[p8][arm][multiply]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=7;c.r[2]=9;f.arm(0x02000000,0xE0000291); // MUL r0,r1,r2
+ auto mul=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
+ REQUIRE(mul.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==63);
+ c.r[1]=7;c.r[2]=9;c.r[3]=5;
+ f.arm(0x02000004,0xE0231292); // MLA r3,r2,r1,r3
+ auto mla=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
+ REQUIRE(mla.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[3]==68);
+}
+
+TEST_CASE("P8 ARM9 LDM STM multiple transfers preserve ordering and writeback","[p8][arm][multiple]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[0]=0x02000100;c.r[1]=0x11223344;c.r[2]=0x55667788;
+ f.arm(0x02000000,0xE8A00006); // STMIA r0!,{r1,r2}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x02000108);
+ uint32_t a=0,b=0;REQUIRE(f.bus.read32(0x02000100,a,memory::CpuArm9));REQUIRE(f.bus.read32(0x02000104,b,memory::CpuArm9));
+ REQUIRE(a==0x11223344);REQUIRE(b==0x55667788);
+ c.r[3]=0x02000100;f.arm(0x02000004,0xE8B30030); // LDMIA r3!,{r4,r5}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[4]==a);REQUIRE(c.r[5]==b);REQUIRE(c.r[3]==0x02000108);
+}
+
+TEST_CASE("P8 CP15 ARM9 control and ID registers have deterministic readback","[p8][cp15]"){
+ cpu::Arm9State c;uint32_t value=0;
+ REQUIRE(c.readCp15(cp15Selector(0,0,0,0),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==0x41059461u);
+ REQUIRE(c.readCp15(cp15Selector(0,0,0,1),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==0x0F0D2112u);
+ REQUIRE(c.readCp15(cp15Selector(0,0,0,2),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==0x00140180u);
+ const uint32_t control=0x00053078u;
+ REQUIRE(c.writeCp15(cp15Selector(0,1,0,0),control)==cpu::CpuControlStatus::Ok);
+ REQUIRE(c.readCp15(cp15Selector(0,1,0,0),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==(control&0x0005F078u));
+ cpu::Arm7State arm7;
+ REQUIRE(arm7.readCp15(cp15Selector(0,0,0,0),value)==cpu::CpuControlStatus::NotPresent);
+}
+
+TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return","[p8][exceptions]"){
+ struct Case{cpu::ExceptionKind kind;cpu::ProcessorMode mode;uint32_t vector;uint32_t lrOffset;bool fiqMask;};
+ const Case cases[]={
+  {cpu::ExceptionKind::UndefinedInstruction,cpu::ProcessorMode::Undefined,0x04,4,false},
+  {cpu::ExceptionKind::SoftwareInterrupt,cpu::ProcessorMode::Supervisor,0x08,4,false},
+  {cpu::ExceptionKind::PrefetchAbort,cpu::ProcessorMode::Abort,0x0C,4,false},
+  {cpu::ExceptionKind::DataAbort,cpu::ProcessorMode::Abort,0x10,8,false},
+  {cpu::ExceptionKind::Irq,cpu::ProcessorMode::Irq,0x18,4,false},
+  {cpu::ExceptionKind::Fiq,cpu::ProcessorMode::Fiq,0x1C,4,true}};
+ for(const auto& item:cases){
+  cpu::Arm7State c;c.resetForHomebrew(0x02000100);c.cpsr.setFlag(1u<<7,false);c.cpsr.setFlag(1u<<6,false);
+  const uint32_t old=c.getCpsr();REQUIRE(c.enterException(item.kind)==cpu::ExceptionEntryStatus::Entered);
+  REQUIRE(c.cpsr.mode()==item.mode);REQUIRE(c.r[15]==item.vector);REQUIRE(c.r[14]==0x02000100+item.lrOffset);
+  REQUIRE((c.getCpsr()&(1u<<7))!=0);REQUIRE(((c.getCpsr()>>6)&1u)==(item.fiqMask?1u:0u));
+  uint32_t saved=0;
+  switch(item.mode){case cpu::ProcessorMode::Undefined:saved=c.banked.spsr_und;break;case cpu::ProcessorMode::Supervisor:saved=c.banked.spsr_svc;break;case cpu::ProcessorMode::Abort:saved=c.banked.spsr_abt;break;case cpu::ProcessorMode::Irq:saved=c.banked.spsr_irq;break;case cpu::ProcessorMode::Fiq:saved=c.banked.spsr_fiq;break;default:break;}
+  REQUIRE(saved==old);
+  REQUIRE(c.returnFromException(item.kind)==cpu::ExceptionReturnStatus::Returned);
+  REQUIRE(c.getCpsr()==old);REQUIRE(c.currentPc()==0x02000100);
+ }
+}
+
+TEST_CASE("P8 BIOS BitUnPack expands packed source units with offset and zero flag","[p8][bios]"){
+ auto ram=std::make_shared<memory::RamRegion>(0x400);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+ REQUIRE(bus.map(0x02000000,ram));
+ REQUIRE(bus.write8(0x02000000,0xE4,memory::CpuArm9)); // 2-bit units: 0,1,2,3
+ REQUIRE(bus.write16(0x02000010,1,memory::CpuArm9)); // one source byte
+ REQUIRE(bus.write8(0x02000012,2,memory::CpuArm9)); // source width 2
+ REQUIRE(bus.write8(0x02000013,4,memory::CpuArm9)); // dest width 4
+ REQUIRE(bus.write32(0x02000014,0x80000005u,memory::CpuArm9)); // offset=5, also zero
+ std::array<uint32_t,16> r{};r[0]=0x02000000;r[1]=0x02000020;r[2]=0x02000010;
+ interrupts::IrqController irq;
+ REQUIRE(bios::BiosHle::execute(0x10,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+ uint32_t out=0;REQUIRE(bus.read32(0x02000020,out,memory::CpuArm9));
+ REQUIRE(out==0x08070605u);
+}
+
+TEST_CASE("P8 unsupported ARMv5TE operations remain explicit on ARM7","[p8][arm7][feature-gate]"){
+ CpuFixture f;cpu::Arm7State c;c.resetForHomebrew(0x02000000);
+ // CLZ r0,r1 is ARMv5+, not part of ARM7TDMI ARMv4T.
+ c.r[1]=1;f.arm(0x02000000,0xE16F0F11);
+ const auto result=cpu::interp::stepArm(c,f.bus,memory::CpuArm7);
+ REQUIRE(result.status==cpu::interp::StepStatus::Unimplemented);
+}
