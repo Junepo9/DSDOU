@@ -163,5 +163,54 @@ bool runP6DisplayInputSmoke(){
         hashPixels(frame.bottomPixels)==12123984889228346243ull;
 }
 }
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke();}catch(...){return false;}}
+bool runP7IntegrationSmoke(){
+ try{
+  const auto image=testdata::makeSyntheticP7HomebrewImage();
+  loader::HomebrewMachine machine;
+  if(!loader::loadHomebrewImage(image.data(),image.size(),machine)||!machine.ready())return false;
+  const auto file=machine.nitroRom.readFile("/test.bin");
+  if(!file||file->size()!=4||(*file)[0]!=0x11||(*file)[3]!=0x44)return false;
+  if(!machine.loadOverlay(7))return false;
+  uint32_t overlay=0,bss=1;
+  if(!machine.arm9Bus().read32(0x02001000u,overlay,memory::CpuArm9)||overlay!=0x44332211u)return false;
+  if(!machine.arm9Bus().read32(0x02001004u,bss,memory::CpuArm9)||bss!=0)return false;
+
+  auto& arm9=machine.arm9Bus();
+  if(!arm9.write32(0x040001A4,0x81000000u,memory::CpuArm9)||
+     !arm9.write32(0x040001A8,0x800000B7u,memory::CpuArm9)||
+     !arm9.write32(0x040001AC,0,memory::CpuArm9))return false;
+  uint32_t cardWord=0;
+  if(!arm9.read32(0x04100010,cardWord,memory::CpuArm9)||cardWord!=0x44332211u)return false;
+
+  auto& arm7=machine.arm7Bus();
+  if(!arm7.write16(0x040001A0,0xA040u,memory::CpuArm7)||
+     !arm7.write8(0x040001A2,0x06,memory::CpuArm7)||
+     !arm7.write16(0x040001A0,0xA000u,memory::CpuArm7)||
+     !arm7.write16(0x040001A0,0xA040u,memory::CpuArm7)||
+     !arm7.write8(0x040001A2,0x02,memory::CpuArm7)||
+     !arm7.write8(0x040001A2,0,memory::CpuArm7)||
+     !arm7.write8(0x040001A2,0x20,memory::CpuArm7)||
+     !arm7.write8(0x040001A2,0xA5,memory::CpuArm7)||
+     !arm7.write16(0x040001A0,0xA000u,memory::CpuArm7))return false;
+  if(machine.memoryMap->backup().read(0x20)!=0xA5)return false;
+
+  for(unsigned i=0;i<32;++i)if(!arm7.write8(0x02000200u+i,uint8_t(i*9u),memory::CpuArm7))return false;
+  if(!arm7.write16(0x04000500,0x807Fu,memory::CpuArm7)||
+     !arm7.write32(0x04000404,0x02000200u,memory::CpuArm7)||
+     !arm7.write16(0x04000408,0xFF00u,memory::CpuArm7)||
+     !arm7.write16(0x0400040A,0,memory::CpuArm7)||
+     !arm7.write32(0x0400040C,4,memory::CpuArm7)||
+     !arm7.write32(0x04000400,0x8800007Fu,memory::CpuArm7))return false;
+  scheduler::DeterministicScheduler clock;
+  clock.addTickListener([&](uint64_t ticks){machine.memoryMap->spu().advanceSchedulerTicks(ticks);});
+  clock.stepInstructionPair([]{return 4096u;},[]{return 0u;});
+  const auto pcm=machine.memoryMap->spu().takeStereoSamples();
+  if(clock.now()!=4096||pcm.size()<2||!machine.memoryMap->spu().channelActive(0))return false;
+  uint64_t hash=1469598103934665603ull;bool audible=false;
+  for(int16_t sample:pcm){hash^=uint16_t(sample)&0xFFu;hash*=1099511628211ull;hash^=uint16_t(sample)>>8;hash*=1099511628211ull;audible=audible||sample!=0;}
+  if(!audible||hash==0)return false;
+  return true;
+ }catch(...){return false;}
+}
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke();}catch(...){return false;}}
 }
