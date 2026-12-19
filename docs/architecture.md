@@ -474,3 +474,94 @@ The synthetic integration smoke combines ARM9 STM/LDM, MUL, MRS, CP15 MRC/contro
 - KEY1/KEY2, Secure Area, full card commands, exact DRQ timing and retail boot.
 - Hardware-response save probing, all EEPROM widths/sizes, Flash erase/page program/sector operations, SRAM/FRAM and special cartridges.
 - 3D GPU, affine/window/blending/mosaic completeness, full ADPCM/PSG/noise/capture, AOT, save states, cycle-accurate bus timing/arbitration and physical Android runtime/performance testing.
+
+
+## P9 — 2D composition parity and 3D geometry/rendering foundation
+
+P9 adds a bounded software graphics implementation. It is not a complete Nintendo DS GPU implementation. The current code has implementation and synthetic tests in the repository; final P9 verification remains pending a GitHub Actions runner that actually executes the host and Android jobs.
+
+### 2D BG and OBJ coverage
+
+| Feature | Engine A | Engine B | Notes |
+|---|---|---|---|
+| Text BG | BG0–BG3 | BG0–BG3 | Existing text tile/map path retained |
+| Affine tiled BG | Modes 1/2: BG3 and BG2/BG3 | Modes 1/2: BG3 and BG2/BG3 | Signed 8.8 PA/PB/PC/PD, signed 28-bit references, per-pixel equivalent line stepping |
+| Extended affine tile map | Modes 3/4/5 eligible BG2/BG3 | Same eligible BG2/BG3 subset | 16-bit map entries: 10-bit tile, H/V flip, 4-bit extended palette number; 8bpp tile data |
+| Extended bitmap | Modes 3/4/5 eligible BG2/BG3 | Same eligible BG2/BG3 subset | Indexed 8bpp and direct-color 16bpp subset; affine transform, dimensions and overflow wrap |
+| Affine OBJ | Normal and double-size bounding boxes | Same OAM path | Inverse 8.8 transform using PA/PB/PC/PD in matrix carrier entries |
+| Windows | WIN0/WIN1/outside/normal OBJ window | Independent register bank | Priority is WIN0, WIN1, OBJ window, outside; WININ/WINOUT control BG/OBJ/effects |
+| Blending | Alpha, brightness increase/decrease | Independent register bank | BLDCNT first/second target selection, BLDALPHA and BLDY |
+| Mosaic | BG and OBJ | BG and OBJ | MOSAIC BG/OBJ H/V sizes and BGxCNT/OBJ enable bits |
+
+Affine coordinates use signed fixed-point reference points and matrix coefficients. The source coordinate is derived from the screen-space point and the BG affine matrix; the reference registers are sign-extended before the transform. The overflow bit wraps source coordinates to the configured affine dimensions; without overflow, out-of-range pixels are transparent. Extended affine tile maps use 16-bit map entries and 8bpp tile data; palette-number selection is read from Engine A E/F/G or Engine B H extended-palette slots when the corresponding DISPCNT extended-palette enable is set.
+
+Normal affine OBJ supports inverse-matrix sampling, horizontal/vertical flips for non-affine sprites, double-size bounds, 1D tiled OBJ mapping, and mosaic. Semi-transparent OBJ uses BLDCNT/BLDALPHA only when OBJ is a first target, the underlying BG/backdrop is a second target, and the window effects bit is enabled. Normal OBJ-window sprites generate a mask; affine OBJ-window sprites remain unsupported. 2D OBJ tile mapping and bitmap OBJ remain unsupported.
+
+The Engine A and Engine B display-control, BGxCNT, affine, window, blend and mosaic register banks remain isolated. Engine B supports the implemented BG0–BG3 mode subset and its own VRAM/palette bases; it does not alias Engine A state.
+
+### ARM9 3D MMIO and FIFO
+
+The ARM9 register subset includes:
+
+| Register | Address | Implemented behavior |
+|---|---:|---|
+| DISP3DCNT | 0x04000060 | Stores display control; alpha blend enable is honored; unsupported effects are flagged |
+| CLEAR_COLOR | 0x04000350 | RGB555 clear-plane color and 5-bit alpha |
+| CLEAR_DEPTH | 0x04000354 | 15-bit Z clear value |
+| GXFIFO | 0x04000400 | Packed command bytes followed by parameter words |
+| Geometry command ports | 0x04000440 + command × 4 | Supported command-specific parameter writes |
+| GXSTAT | 0x04000600 | FIFO pending/busy and matrix stack error subset |
+
+The FIFO parser preserves command-byte order, parameter counts and queued commands while parameter words are consumed. Invalid command IDs are NOP padding; recognized but unsupported commands set explicit unsupported state. FIFO DMA, full FIFO backpressure/IRQ semantics, and complete hardware busy timing are not modeled.
+
+### Matrix, vertex and primitive subset
+
+- Matrix modes: projection, position, position/vector, and texture.
+- Matrix operations: identity, load/multiply 4x4, load/multiply 4x3, multiply 3x3, scale, translate, push and pop. Matrix multiply follows the documented pre-multiply order. Position/vector mode updates both matrices; scale affects the position matrix only.
+- Vertex/state commands: COLOR, TEXCOORD, VTX_16, POLYGON_ATTR, TEXIMAGE_PARAM, PLTT_BASE, BEGIN_VTXS, END_VTXS, SWAP_BUFFERS and VIEWPORT.
+- Primitive assembly: triangles, quads, triangle strips and quad strips.
+- Polygon subset: front/back culling, 5-bit alpha, Z compare, translucent depth-write flag and polygon ordering by submission. Unsupported polygon modes and fog flags are flagged rather than claimed as rendered.
+
+VTX_10, VTX_XY/XZ/YZ, normals, lighting/material commands, matrix store/restore, full polygon modes, toon shading, fog, edge marking, shadow polygons, alpha test, W-buffer, and all obscure command corner cases remain unimplemented.
+
+### Software rasterizer and 2D composition
+
+Vertices are transformed by the position and projection matrices and divided by positive W. The renderer maps normalized coordinates through the configured viewport, rasterizes triangle coverage with barycentric interpolation, applies face culling and a 15-bit clear-depth/Z-buffer comparison, and writes a 256×192 Engine A 3D layer. Quads and strips are triangulated before rasterization.
+
+Clipping is intentionally bounded: triangles with non-positive W or out-of-range normalized Z are rejected; XY coverage is clipped by the framebuffer bounding box rather than a complete homogeneous polygon clipper. Texture coordinates use linear interpolation (not perspective-correct interpolation). These limitations can cause edge differences from hardware.
+
+The 3D clear plane uses CLEAR_COLOR alpha. Opaque 3D pixels replace the 3D layer; translucent polygons use the documented 3D alpha blend only when DISP3DCNT enables it and the destination is non-transparent. Translucent 3D BG0 pixels then alpha-compose over the next eligible 2D layer/backdrop. BG0 can select the 3D layer in Engine A; Engine B remains 2D-only in this implementation. Full polygon sorting and exact hardware translucent ordering are not modeled.
+
+### 3D texture and palette subset
+
+The renderer samples:
+- A3I5 (3-bit texel alpha plus 5-bit palette index).
+- A5I3 (5-bit texel alpha plus 3-bit palette index).
+- Direct-color 16-bit texels with the direct-color alpha bit.
+
+TEXIMAGE_PARAM base/size/format, TEXCOORD, PLTT_BASE, clamp/repeat/flip and texture/palette VRAM slots are implemented for these formats. Texture data uses VRAM A–D texture slots; texture palettes use E–G texture-palette slots. BG extended palettes use Engine A E/F/G or Engine B H extended-palette slots. Unallocated slots produce an explicit unsupported-texture status.
+
+Compressed 4x4, 2/4/16/256-color indexed textures, full palette compression behavior, texture coordinate generation modes other than direct TEXCOORD, mipmaps, perspective-correct texture interpolation and full texture filtering are deferred.
+
+### P9 synthetic integration
+
+`runP9IntegrationSmoke()` loads a clean-room synthetic homebrew fixture, configures Engine A affine BG2/BG3 with mosaic and WIN0 layer masks, configures Engine B BG0 independently, submits a 3D triangle through the ARM9 FIFO, composites the transparent 3D clear plane over the 2D layers, and compares deterministic hashes across repeated renders. `nativeSmokeTestCore()` now includes this P9 graphics path after the P6/P7/P8 smoke paths.
+
+### P9 graphics references
+
+- GBATEK [DS Video BG Modes / Control](https://problemkaputt.de/gbatek-ds-video-bg-modes-control.htm) — Engine A/B mode matrix, affine/extended BG selection and display control.
+- GBATEK [DS Video OBJs](https://problemkaputt.de/gbatek-ds-video-objs.htm) — OAM attributes, affine matrices, OBJ mapping, windows and priorities.
+- GBATEK [DS 3D Geometry Commands](https://problemkaputt.de/gbatek-ds-3d-geometry-commands.htm) — GXFIFO command IDs, packed command words and parameter counts.
+- GBATEK [DS 3D Matrix Stack](https://problemkaputt.de/gbatek-ds-3d-matrix-stack.htm) — projection/position/vector/texture matrices, stack limits and multiply order.
+- GBATEK [DS 3D I/O Map](https://problemkaputt.de/gbatek-ds-3d-i-o-map.htm) — DISP3DCNT, clear plane, FIFO and GXSTAT.
+- GBATEK [DS 3D Polygon Attributes](https://problemkaputt.de/gbatek-ds-3d-polygon-attributes.htm) — culling, alpha, depth and polygon flags.
+- GBATEK [DS 3D Texture Formats](https://problemkaputt.de/gbatek-ds-3d-texture-formats.htm) and [Texture Attributes](https://problemkaputt.de/gbatek-ds-3d-texture-attributes.htm) — A3I5/A5I3/direct formats, TEXIMAGE_PARAM, TEXCOORD and PLTT_BASE.
+- GBATEK [DS Memory Control — VRAM](https://problemkaputt.de/gbatek-ds-memory-control-vram.htm) — texture and extended-palette VRAM allocation.
+
+### Deferred beyond P9
+
+- Complete 3D clipping, perspective-correct texture interpolation, full texture filtering/mipmaps, compressed 4x4 and remaining indexed texture formats.
+- Fog, toon shading, edge marking, shadow polygons, full polygon modes, alpha test, W-buffer, lighting/material/normal commands, matrix store/restore and all vertex command variants.
+- Full GXFIFO capacity/backpressure, FIFO DMA/IRQ, exact busy timing, polygon sorting and hardware-accurate translucent ordering.
+- Affine OBJ-window sprites, 2D OBJ mapping, bitmap OBJ, extended BG variants outside the implemented affine modes, Engine A mode 6 BG2 large bitmap and Engine B mode 6.
+- Audio ADPCM/PSG/noise/capture completion, retail KEY1/KEY2/Secure Area, full CP15/cache/MPU, cycle-accurate bus, AOT, save states and physical Android runtime/performance validation.
