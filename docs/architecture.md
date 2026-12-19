@@ -638,3 +638,24 @@ Deferred beyond P10:
 - Remaining 3D effects (fog, toon, shadows, edge marking), complete polygon clipping, perspective-correct textures, remaining texture/palette formats, FIFO backpressure/timing.
 - Remaining CPU/CP15/BIOS/cartridge/audio subsets, AOT backend, save states, performance/thermal optimization, and retail KEY1/KEY2.
 - Physical-device validation and performance/thermal measurements until the manual checklist is completed.
+
+
+## ROM compatibility hotfix (2026-12-20; partial implementation)
+
+Compatibility code remains outside the interpreter, AOT, GPU, audio, and scheduler. The first hotfix slices change the cartridge backing, legacy header parser, SAF importer, and loader diagnostics only.
+
+Implemented on `main`:
+- Cartridge ROM backing is allocated to the supplied image length, with a 512 MiB hard safety cap; the former 16 MiB backing limit is removed. The two mapped cartridge windows resolve the current backing region at access time.
+- Header CRC-16 and logo CRC mismatches are warnings rather than launch blockers. DSi unit codes are accepted using the legacy DS-mode ARM9/ARM7 fields. Declared ROM size larger than the supplied bytes is advisory; actual supplied bytes remain the section-bounds authority.
+- Android SAF import sniffs ZIP and GZIP magic bytes irrespective of extension. ZIP import chooses the largest structurally plausible `.nds` entry. GZIP is decompressed before canonical SHA-256 naming. XZ, BZIP2, 7z and RAR are detected and return explicit unsupported-decoder errors.
+- Cartridge initialization now records a specific reason for null, empty, oversized, backing-allocation/write, or cartridge-device rejection. Loader rejection paths emit Android logcat diagnostics under `DSDOU/ROM`.
+
+Known incomplete work (do not infer compatibility from the implemented slices):
+- Native `Emulator::start(path)` fallback does not yet decompress archives; archive handling currently occurs in Android SAF import.
+- XZ/BZIP2/7z/RAR extraction is not implemented.
+- Tolerant normalization does not yet repair missing/truncated ARM9/ARM7 payloads, remap unsafe load addresses, or normalize malformed FNT/FAT/overlay tables.
+- Retail KEY1 Secure Area and KEY2/Main Data cryptography is not implemented. Encrypted retail images may be diagnosed, but a successful header parse is not evidence of retail execution. No Nintendo BIOS, commercial ROM, or key table is bundled.
+- Save identity still uses the existing P10 64-bit FNV-1a path contract. Canonical SHA-256 identity has not yet been wired through native saves or the future AOT cache; do not change P10 save semantics until a migration-compatible design and tests exist.
+- Synthetic host coverage currently includes the >16 MiB cartridge backing and tolerant header cases. ZIP/GZIP extraction, execution-loop progress, trimmed/overdumped sections, transactional failure, and encrypted-ROM diagnostic fixtures remain to be added and verified.
+
+P11 must consume the canonical normalized ROM identity once that identity is implemented. Keep AOT/interpreter differential tests downstream of this compatibility layer; do not put compatibility branches into either execution engine.
