@@ -157,7 +157,7 @@ TEST_CASE("ARM7 homebrew reset enters masked ARM Supervisor state"){
  REQUIRE(s.currentPc()==0x03800000);REQUIRE(s.readPc()==0x03800008);
  REQUIRE(s.banked.spsr_fiq==0);
 }
-TEST_CASE("ARM9 SWI and IRQ entry are implemented while abort and undefined remain deferred") {
+TEST_CASE("ARM9 exception entry covers SWI IRQ abort and undefined vectors") {
     cpu::Arm9State state;
     state.resetForHomebrew(0x02000040,0x02001000,0xCAFEBABE);
     const uint32_t saved=state.getCpsr();
@@ -176,17 +176,20 @@ TEST_CASE("ARM9 SWI and IRQ entry are implemented while abort and undefined rema
     REQUIRE(state.banked.spsr_irq==irqSaved);
 
     state.resetForHomebrew(0x020000C0);
-    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort)==cpu::ExceptionEntryStatus::NotImplemented);
-    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::NotImplemented);
+    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort)==cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode()==cpu::ProcessorMode::Abort);
+    REQUIRE(state.currentPc()==0x10);
+    REQUIRE(state.r[14]==0x020000C8);
+    REQUIRE(state.returnFromException(cpu::ExceptionKind::DataAbort)==cpu::ExceptionReturnStatus::Returned);
     REQUIRE(state.currentPc()==0x020000C0);
+    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.currentPc()==0x04);
 }
-TEST_CASE("CP15 remains explicit boundary while SWI and IRQ exception entry work"){
- cpu::Arm9State arm9;uint32_t value=0x12345678;
- REQUIRE(arm9.readCp15(0,value)==cpu::CpuControlStatus::NotImplemented);REQUIRE(value==0x12345678);
+TEST_CASE("CP15 identification/control subset is modeled; unsupported selectors remain explicit"){
+ cpu::Arm9State arm9;uint32_t value=0;
+ REQUIRE(arm9.readCp15(0,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0x41059461u);
+ REQUIRE(arm9.readCp15(0x1000,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0x78u);
  REQUIRE(arm9.writeCp15(0,1)==cpu::CpuControlStatus::NotImplemented);
- const uint32_t pc=arm9.currentPc(),cpsr=arm9.getCpsr();
- REQUIRE(arm9.enterException(cpu::ExceptionKind::SoftwareInterrupt)==cpu::ExceptionEntryStatus::Entered);
- REQUIRE(arm9.currentPc()==0x08);REQUIRE(arm9.getCpsr()==cpsr);
  cpu::Arm7State arm7;REQUIRE(arm7.readCp15(0,value)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.writeCp15(0,1)==cpu::CpuControlStatus::NotPresent);
  REQUIRE(arm7.enterException(cpu::ExceptionKind::Irq)==cpu::ExceptionEntryStatus::Entered);
