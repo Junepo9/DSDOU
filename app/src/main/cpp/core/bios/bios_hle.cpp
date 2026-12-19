@@ -115,6 +115,40 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
     case 0x0D:
         r[0] = integerSqrt(r[0]);
         return {HleStatus::Handled, 0};
+    case 0x11: { // LZ77UnCompReadNormalWrite8bit (NDS/GBA SWI 11h)
+        uint32_t header=0;
+        if((r[0]&3u)!=0||!bus.read32(r[0],header,access))
+            return {HleStatus::InvalidMemory,0};
+        if((header&0xFFu)!=0x10u)return {HleStatus::InvalidArgument,0};
+        const uint32_t outputSize=header>>8;
+        if(outputSize==0||outputSize>0x01000000u)return {HleStatus::InvalidArgument,0};
+        uint32_t source=r[0]+4u,produced=0;
+        while(produced<outputSize){
+            uint8_t flags=0;
+            if(!bus.read8(source++,flags,access))return {HleStatus::InvalidMemory,0};
+            for(unsigned bit=0;bit<8&&produced<outputSize;++bit){
+                if((flags&(0x80u>>bit))==0){
+                    uint8_t value=0;if(!bus.read8(source++,value,access)||!bus.write8(r[1]+produced++,value,access))
+                        return {HleStatus::InvalidMemory,0};
+                }else{
+                    uint8_t hi=0,lo=0;
+                    if(!bus.read8(source++,hi,access)||!bus.read8(source++,lo,access))
+                        return {HleStatus::InvalidMemory,0};
+                    const uint32_t length=(hi>>4)+3u;
+                    const uint32_t displacement=(((uint32_t(hi)&15u)<<8)|lo)+1u;
+                    if(displacement>produced)return {HleStatus::InvalidArgument,0};
+                    for(uint32_t n=0;n<length&&produced<outputSize;++n){
+                        uint8_t value=0;
+                        if(!bus.read8(r[1]+produced-displacement,value,access)||
+                           !bus.write8(r[1]+produced,value,access))
+                            return {HleStatus::InvalidMemory,0};
+                        ++produced;
+                    }
+                }
+            }
+        }
+        return {HleStatus::Handled,uint64_t(outputSize)};
+    }
     case 0x10: { // BitUnPack (NDS/GBA SWI 10h)
         uint16_t sourceBytes=0;uint8_t sourceBits=0,destinationBits=0;uint32_t info=0;
         if(!bus.read16(r[2],sourceBytes,access)||
