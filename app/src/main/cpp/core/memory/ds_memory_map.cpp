@@ -47,6 +47,12 @@ DsMemoryMap::DsMemoryMap(){
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
  arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
+ spu_=std::make_unique<p7::Spu>([this](uint32_t a,uint8_t&v){
+  uint32_t value=0;
+  if(a>=0x02000000u&&a<0x02400000u){if(!mainRam_->read(a-0x02000000u,1,CpuArm7,value))return false;v=uint8_t(value);return true;}
+  if(a>=0x03800000u&&a<0x03810000u){if(!arm7Wram_->read(a-0x03800000u,1,CpuArm7,value))return false;v=uint8_t(value);return true;}
+  return false;
+ });
  for(unsigned i=0;i<9;++i)vramBanks_[i]=std::make_shared<RamRegion>(kVramSizes[i]);
  wram_[0]=std::make_shared<RamRegion>(0x4000,kW0);
  wram_[1]=std::make_shared<RamRegion>(0x4000,kW1);
@@ -215,6 +221,22 @@ DsMemoryMap::DsMemoryMap(){
  };
  registerDma(arm9Mmio_,MmioArm9,arm9Dma_.get());
  registerDma(arm7Mmio_,MmioArm7,arm7Dma_.get());
+ for(unsigned ch=0;ch<16;++ch){
+  const uint32_t base=0x400+ch*0x10;
+  arm7Mmio_.registerRegister(base,MmioWidth32,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,base](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000000u+base,4,v);});
+  arm7Mmio_.registerRegister(base+4,MmioWidth32,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,base](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000000u+base+4,4,v);});
+  arm7Mmio_.registerRegister(base+8,MmioWidth16,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,base](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000000u+base+8,2,v);});
+  arm7Mmio_.registerRegister(base+10,MmioWidth16,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,base](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000000u+base+10,2,v);});
+  arm7Mmio_.registerRegister(base+12,MmioWidth32,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,base](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000000u+base+12,4,v);});
+ }
+ arm7Mmio_.registerRegister(0x500,MmioWidth16,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000500u,2,v);});
+
  arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
  [this](unsigned,uint32_t,AccessKind,uint32_t v){configureWram(uint8_t(v&3));return true;});
