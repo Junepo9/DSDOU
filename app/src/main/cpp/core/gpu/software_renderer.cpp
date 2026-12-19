@@ -284,8 +284,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
   if(ranks[i]==0xFFFFu)continue;
   const unsigned objPriority=ranks[i]>>7;
   if(objPriority<=bgPriorities[i]){
-   if(modes[i]==1u&&(windowMasks[i]&(1u<<5))&&((blend[0]>>6)&3u)==1u&&
-      (blend[0]&(1u<<4))&&(blend[0]&(1u<<(8u+bgLayers[i])))){
+   if(modes[i]==1u&&(windowMasks[i]&(1u<<5))&&(blend[0]&(1u<<(8u+bgLayers[i])))){
     const unsigned eva=std::min(16u,unsigned(blend[1]&31u)),evb=std::min(16u,unsigned((blend[1]>>8)&31u));
     const uint32_t first=colors[i],second=pixels[i];
     auto channel=[&](unsigned shift){return std::min(31u,((((first>>shift)&255u)>>3)*eva+(((second>>shift)&255u)>>3)*evb)/16u);};
