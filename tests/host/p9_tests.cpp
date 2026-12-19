@@ -536,3 +536,32 @@ TEST_CASE("P9 Engine B affine BG2/BG3 compose independently from Engine A","[p9]
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
  REQUIRE(frame.bottomPixels[0]==0xFF00FF00u);
 }
+
+TEST_CASE("P9 A3I5 textured quad rasterizes deterministically","[p9][3d][texture][quad][hash]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x80,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000244,0x80,memory::CpuArm9));
+ for(unsigned i=0;i<16;++i)REQUIRE(bus.write32(0x06800000u+i*4u,0xE1E1E1E1u,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06880002u,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000240,0x83,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000244,0x83,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x2Au);fifo(1u<<26);fifo(0x2Bu);fifo(0u);
+ fifo(0x20u);fifo(0x7FFFu);fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ fifo(0x40u);fifo(1u);
+ auto vertex=[&](uint32_t xy,uint32_t uv){fifo(0x22u);fifo(uv);fifo(0x23u);fifo(xy);fifo(0u);};
+ vertex(0xFFF8FFF8u,0u);vertex(0xFFF80008u,128u);
+ vertex(0x00080008u,(128u<<16)|128u);vertex(0x0008FFF8u,128u<<16);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer first,second;
+ REQUIRE(renderer.render(map,first)==gpu::RenderStatus::Rendered);
+ REQUIRE(renderer.render(map,second)==gpu::RenderStatus::Rendered);
+ REQUIRE(first.pixels[96u*256u+128u]==0xFFFF0000u);
+ uint64_t hashA=1469598103934665603ull,hashB=1469598103934665603ull;
+ for(uint32_t pixel:first.pixels){hashA^=pixel;hashA*=1099511628211ull;}
+ for(uint32_t pixel:second.pixels){hashB^=pixel;hashB*=1099511628211ull;}
+ REQUIRE(hashA!=0u);REQUIRE(hashA==hashB);
+}
