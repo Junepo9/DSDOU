@@ -313,3 +313,18 @@ TEST_CASE("P7 backup save directory is configurable for app-private files storag
     REQUIRE(found);
     std::filesystem::remove_all(root);
 }
+
+
+TEST_CASE("ROM cartridge backing accepts images larger than the historical 16 MiB window", "[rom][compat][size]") {
+    dsdou::memory::DsMemoryMap map;
+    std::vector<uint8_t> rom(0x01000000u + 0x1000u, 0x5A);
+    rom[rom.size() - 4] = 0x12;
+    rom[rom.size() - 3] = 0x34;
+    rom[rom.size() - 2] = 0x56;
+    rom[rom.size() - 1] = 0x78;
+    REQUIRE(map.loadCartridgeImage(rom.data(), rom.size()));
+    REQUIRE(map.cartridge().seekRom(static_cast<uint32_t>(rom.size() - 4)));
+    uint32_t value = 0;
+    REQUIRE(map.cartridge().readData32(value));
+    CHECK(value == 0x78563412u);
+}
