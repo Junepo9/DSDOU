@@ -101,6 +101,8 @@ TEST_CASE("P7 synthetic NitroROM FNT FAT path lookup and overlay bounds", "[p7][
     bad[0x240]=0xFF; bad[0x241]=0xFF; bad[0x242]=0xFF; bad[0x243]=0xFF;
     NitroRom invalid;
     REQUIRE_FALSE(invalid.open(bad));
+    auto badOverlay=image; badOverlay[0x268]=2; badOverlay[0x269]=0; badOverlay[0x26A]=0; badOverlay[0x26B]=0;
+    NitroRom invalidOverlay; REQUIRE_FALSE(invalidOverlay.open(badOverlay));
 }
 
 TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[p7][backup]") {
@@ -147,6 +149,7 @@ TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[
     REQUIRE(writeDisable.commitTransaction());
     REQUIRE((writeDisable.status()&2u)==0);
     REQUIRE_FALSE(BackupMemory(BackupType::Flash,0x18000,save).valid());
+    REQUIRE_FALSE(BackupMemory(BackupType::Sram,8192,save).valid());
     std::filesystem::remove_all(root);
 }
 
