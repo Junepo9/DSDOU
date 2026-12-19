@@ -346,22 +346,58 @@ template<class S> StepResult executeMultiply(S&c,uint32_t at,uint32_t raw){
  c.r[rd]=value;if(set)setNz(c.cpsr,value);c.r[15]=at+4;
  return result(c,StepStatus::Ok,2,raw);
 }
+template<class S> uint32_t readUserRegister(const S&c,unsigned reg,uint32_t at){
+ if(reg<8)return c.r[reg];
+ if(reg<13){
+  if(c.cpsr.mode()==ProcessorMode::Fiq)return c.banked.user_r8_r12[reg-8];
+  return c.r[reg];
+ }
+ if(reg<15){
+  if(c.cpsr.mode()==ProcessorMode::User||c.cpsr.mode()==ProcessorMode::System)return c.r[reg];
+  return c.banked.user_sp_lr[reg-13];
+ }
+ return at+12u;
+}
+template<class S> void writeUserRegister(S&c,unsigned reg,uint32_t value){
+ if(reg<8)c.r[reg]=value;
+ else if(reg<13){
+  if(c.cpsr.mode()==ProcessorMode::Fiq)c.banked.user_r8_r12[reg-8]=value;
+  else c.r[reg]=value;
+ }else if(reg<15){
+  if(c.cpsr.mode()==ProcessorMode::User||c.cpsr.mode()==ProcessorMode::System)c.r[reg]=value;
+  else c.banked.user_sp_lr[reg-13]=value;
+ }
+}
 template<class S> StepResult executeMultiple(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
  const bool pre=raw&(1u<<24),up=raw&(1u<<23),user=raw&(1u<<22),writeback=raw&(1u<<21),load=raw&(1u<<20);
  const unsigned rn=(raw>>16)&15;const uint32_t list=raw&0xFFFFu;
- if(rn==15||list==0||user)return result(c,StepStatus::Unimplemented,0,raw);
+ const bool pcInList=(list&(1u<<15))!=0;
+ const bool exceptionReturn=user&&load&&pcInList;
+ if(rn==15||list==0||(writeback&&(list&(1u<<rn))))return result(c,StepStatus::Unimplemented,0,raw);
+ uint32_t savedCpsr=0;
+ if(exceptionReturn){bool valid=false;savedCpsr=readSpsr(c,valid);if(!valid)return result(c,StepStatus::Unimplemented,0,raw);}
  unsigned count=0;for(uint32_t x=list;x;x&=x-1)++count;
  const uint32_t base=c.r[rn],bytes=count*4u;
  uint32_t address=up?(pre?base+4u:base):(pre?base-bytes:base-bytes+4u);
  bool loadedPc=false;uint32_t pcValue=0;
  for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
-  if(load){uint32_t v=0;if(!bus.read32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);
-   if(reg==15){pcValue=v;loadedPc=true;}else c.r[reg]=v;
-  }else{const uint32_t v=reg==15?at+12u:c.r[reg];if(!bus.write32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);}
+  if(load){
+   uint32_t v=0;if(!bus.read32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);
+   if(reg==15){pcValue=v;loadedPc=true;}
+   else if(user&&!exceptionReturn)writeUserRegister(c,reg,v);
+   else c.r[reg]=v;
+  }else{
+   const uint32_t v=reg==15?at+12u:(user?readUserRegister(c,reg,at):c.r[reg]);
+   if(!bus.write32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);
+  }
   address+=4;
  }
  if(writeback)c.r[rn]=up?base+bytes:base-bytes;
- if(loadedPc){c.writePc(pcValue);return result(c,StepStatus::Branch,3,raw);}
+ if(exceptionReturn){c.setCpsr(savedCpsr);c.writePc(pcValue);return result(c,StepStatus::Branch,3,raw);}
+ if(loadedPc){
+  if constexpr(std::is_same_v<S,Arm9State>)c.setThumbMode((pcValue&1u)!=0);
+  c.writePc(pcValue);return result(c,StepStatus::Branch,3,raw);
+ }
  c.r[15]=at+4;return result(c,StepStatus::Ok,count+1,raw);
 }
 template<class S> StepResult executeHalfword(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
