@@ -50,7 +50,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   p7::NitroRom optionalFilesystem;
   std::vector<uint8_t> romImage(image,image+size);
   if(optionalFilesystem.open(std::move(romImage)))candidate.nitroRom=std::move(optionalFilesystem);
-  else warning+="Optional NitroROM filesystem metadata is malformed; filesystem and overlays disabled. ";
+  else warning+="optional NitroROM filesystem metadata is malformed; filesystem and overlays disabled. ";
  }
  candidate.header=h;
  destination=std::move(candidate);
