@@ -162,6 +162,7 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
  REQUIRE(bus.write16(0x07000016,0,memory::CpuArm9)); // PC=0
  REQUIRE(bus.write16(0x07000018,1u<<9,memory::CpuArm9)); // disable OAM entry 3; attr3 stores PD
  REQUIRE(bus.write16(0x0700001E,0x0200,memory::CpuArm9)); // PD=2.0
+ for(unsigned i=4;i<128;++i)REQUIRE(bus.write16(0x07000000u+i*8u,1u<<9,memory::CpuArm9)); // disable unused OAM entries
  uint16_t pa=0,pb=1,pc=1,pd=0;
  REQUIRE(bus.read16(0x07000006,pa,memory::CpuArm9));REQUIRE(pa==0x0200);
  REQUIRE(bus.read16(0x0700000E,pb,memory::CpuArm9));REQUIRE(pb==0);
