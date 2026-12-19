@@ -77,6 +77,7 @@ TEST_CASE("ARM7 mode banking and SPSR storage remain distinct"){
 }
 
 #include "rom/nds_header.h"
+#include "loader/homebrew_loader.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include <algorithm>
 #include <array>
@@ -150,7 +151,6 @@ TEST_CASE("P3 loader continues when optional NitroROM filesystem metadata is mal
  CHECK(loaded.message.find("optional NitroROM")!=std::string::npos);
 }
 
-#include "loader/homebrew_loader.h"
 TEST_CASE("P3 loader maps architectural RAM and copies ARM9 and ARM7 binaries"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
  REQUIRE(loaded);REQUIRE(machine.arm9.currentPc()==0x02000000);REQUIRE(machine.arm7.currentPc()==0x03800000);REQUIRE(machine.arm9.r[13]==0x02400000);REQUIRE(machine.arm7.r[13]==0x03810000);
