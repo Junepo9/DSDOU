@@ -2,6 +2,7 @@
 #include "p7/p7_components.h"
 #include "emulator.h"
 #include "loader/homebrew_loader.h"
+#include "memory/ds_memory_map.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include <algorithm>
 #include <array>
@@ -159,4 +160,21 @@ TEST_CASE("P7 SPU PCM8 PCM16 loop stop and deterministic stereo output", "[p7][s
     repeat.writeRegister(0x04000400,4,0x8000007Fu);
     repeat.advanceSchedulerTicks(4096);
     REQUIRE(fnv1a(first)==fnv1a(repeat.takeStereoSamples()));
+}
+
+TEST_CASE("P7 ARM7 sound registers are mapped and driven by scheduler ticks", "[p7][spu][mmio]") {
+    dsdou::memory::DsMemoryMap map;
+    auto& bus=map.arm7Bus();
+    for(uint32_t i=0;i<32;++i)REQUIRE(bus.write8(0x02000000u+i,uint8_t(i*5u),dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x04000500,0x807F,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(0x04000404,0x02000000u,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x04000408,0xFF00,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x0400040A,0,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(0x0400040C,4,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(0x04000400,0x8800007Fu,dsdou::memory::CpuArm7));
+    map.spu().advanceSchedulerTicks(4096);
+    REQUIRE(map.spu().channelActive(0));
+    const auto samples=map.spu().takeStereoSamples();
+    REQUIRE(samples.size()>=2);
+    REQUIRE(std::any_of(samples.begin(),samples.end(),[](int16_t v){return v!=0;}));
 }
