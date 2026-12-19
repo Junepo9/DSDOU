@@ -210,88 +210,6 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
  if(((dispcnt>>16)&3u)!=1u)return RenderStatus::UnsupportedMode;
  const uint32_t mode=dispcnt&7u;
- if(engineB&&mode!=0u)return RenderStatus::UnsupportedMode;
- if(mode>5u)return RenderStatus::UnsupportedMode;
-
- const uint32_t bgBase=engineB?kEngineBBgVram:kEngineABgVram;
- const uint32_t paletteBase=engineB?0x05000400u:0x05000000u;
- const uint32_t regBase=engineB?0x04001000u:0x04000000u;
- uint16_t mosaic=0;
- if(!read16(bus,regBase+0x4Cu,mosaic))return RenderStatus::InvalidMemory;
-
- std::array<uint16_t,4> cnt{},hofs{},vofs{};
- std::array<bool,4> enabled{};
- for(unsigned bg=0;bg<4;++bg){
-  enabled[bg]=(dispcnt&(1u<<(8u+bg)))!=0;
-  if(!enabled[bg])continue;
-  if(!read16(bus,regBase+8u+bg*2u,cnt[bg])||
-     !read16(bus,regBase+0x10u+bg*4u,hofs[bg])||
-     !read16(bus,regBase+0x12u+bg*4u,vofs[bg]))return RenderStatus::InvalidMemory;
- }
- uint16_t backdropRaw=0;
- if(!read16(bus,paletteBase,backdropRaw))return RenderStatus::InvalidMemory;
- const uint32_t backdrop=color(backdropRaw);
-
- std::array<uint32_t,4> charBase{},mapBase{};
- for(unsigned bg=0;bg<4;++bg){
-  if(!enabled[bg])continue;
-  const uint32_t charHigh=engineB?0u:((dispcnt>>24)&7u)*0x10000u;
-  const uint32_t mapHigh=engineB?0u:((dispcnt>>27)&7u)*0x10000u;
-  charBase[bg]=bgBase+charHigh+((cnt[bg]>>2)&15u)*0x4000u;
-  mapBase[bg]=bgBase+mapHigh+((cnt[bg]>>8)&31u)*0x800u;
- }
-
- bool unsupported=false;
- std::vector<uint8_t> bgPriorities(pixels.size(),4u);
- for(unsigned y=0;y<Framebuffer::kHeight;++y){
-  for(unsigned x=0;x<Framebuffer::kWidth;++x){
-   uint32_t bestColor=backdrop;
-   unsigned bestPriority=4,bestBg=4;
-   for(unsigned bg=0;bg<4;++bg){
-    if(!enabled[bg])continue;
-    bool textLayer=false,bitmapLayer=false;
-    if(mode==0u)textLayer=true;
-    else if(mode==1u){textLayer=bg<=1u;if(bg==3u)unsupported=true;}
-    else if(mode==2u){textLayer=bg<=1u;if(bg>=2u)unsupported=true;}
-    else if(mode==3u){textLayer=bg<=2u;bitmapLayer=bg==3u;}
-    else if(mode==4u){textLayer=bg<=1u;bitmapLayer=bg==3u;if(bg==2u)unsupported=true;}
-    else if(mode==5u){textLayer=bg<=1u;bitmapLayer=bg>=2u;}
-    if(bg==0u&&!engineB&&(dispcnt&(1u<<3)))textLayer=false; // 3D layer is not implemented
-    if(!textLayer&&!bitmapLayer)continue;
-
-    uint32_t sx=x,sy=y;
-    if(cnt[bg]&(1u<<6)){
-     const uint32_t mh=(mosaic&15u)+1u,mv=((mosaic>>4)&15u)+1u;
-     sx=(sx/mh)*mh;sy=(sy/mv)*mv;
-    }
-    PixelSample sample{};
-    bool ok=true;
-    if(textLayer){
-     sx=(sx+(hofs[bg]&0x1FFu))&0x1FFu;
-     sy=(sy+(vofs[bg]&0x1FFu))&0x1FFu;
-     ok=sampleTextPixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],sx,sy,sample);
-    }else{
-     if((cnt[bg]&(1u<<7))==0){unsupported=true;continue;}
-     ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],sx,sy,sample);
-    }
-    if(!ok)return RenderStatus::InvalidMemory;
-    const unsigned priority=cnt[bg]&3u;
-    if(sample.visible&&(priority<bestPriority||(priority==bestPriority&&bg<bestBg))){
-     bestPriority=priority;bestBg=bg;bestColor=sample.color;
-    }
-   }
-   const std::size_t outIndex=y*Framebuffer::kWidth+x;
-   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
-  }
- }
- if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,pixels,unsupported))return RenderStatus::InvalidMemory;
- return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
-}RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
- std::vector<uint32_t>& pixels){
- pixels.assign(Framebuffer::kWidth*Framebuffer::kHeight,0xFFFFFFFFu);
- if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
- if(((dispcnt>>16)&3u)!=1u)return RenderStatus::UnsupportedMode;
- const uint32_t mode=dispcnt&7u;
  if(mode>5u)return RenderStatus::UnsupportedMode;
  const uint32_t bgBase=engineB?kEngineBBgVram:kEngineABgVram;
  const uint32_t paletteBase=engineB?0x05000400u:0x05000000u;
@@ -357,7 +275,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
   charBase[bg]=bgBase+charHigh+((cnt[bg]>>2)&15u)*0x4000u;
   mapBase[bg]=bgBase+mapHigh+((cnt[bg]>>8)&31u)*0x800u;
  }
- bool unsupported=false;std::vector<uint8_t> bgPriorities(pixels.size(),4u);
+ std::vector<uint8_t> bgPriorities(pixels.size(),4u);
  for(unsigned y=0;y<Framebuffer::kHeight;++y){
   for(unsigned x=0;x<Framebuffer::kWidth;++x){
    uint32_t bestColor=backdrop,secondColor=backdrop;
@@ -418,6 +336,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  }
  if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,windowMasks,pixels,unsupported))return RenderStatus::InvalidMemory;
  return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
+}
 }
 RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer& frame)const{
  frame.width=Framebuffer::kWidth;frame.height=Framebuffer::kHeight;
