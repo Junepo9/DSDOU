@@ -344,3 +344,23 @@ TEST_CASE("P8 ARMv5 BLX immediate and register forms exchange state and link","[
  REQUIRE(f.bus.write32(0x02000000,0xE12FFF31u,memory::CpuArm7));
  REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
 }
+
+TEST_CASE("P8 LDM STM user-bank forms and LDM exception return restore SPSR","[p8][arm][multiple][banking]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[0]=0x02000100;c.r[8]=0x11111111;c.banked.user_sp_lr[0]=0x02000200;
+ f.arm(0x02000000,0xE8E02100); // STMIA r0!,{r8,r13}^
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ uint32_t r8=0,sp=0;REQUIRE(f.bus.read32(0x02000100,r8,memory::CpuArm9));REQUIRE(f.bus.read32(0x02000104,sp,memory::CpuArm9));
+ REQUIRE(r8==0x11111111);REQUIRE(sp==0x02000200);
+ REQUIRE(f.bus.write32(0x02000100,0x22222222,memory::CpuArm9));REQUIRE(f.bus.write32(0x02000104,0x02000300,memory::CpuArm9));
+ c.r[0]=0x02000100;f.arm(0x02000004,0xE8F02100); // LDMIA r0!,{r8,r13}^
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[8]==0x22222222);REQUIRE(c.banked.user_sp_lr[0]==0x02000300);
+ const uint32_t saved=c.getCpsr();c.setMode(cpu::ProcessorMode::Irq);c.banked.spsr_irq=saved;
+ c.r[0]=0x02000120;REQUIRE(f.bus.write32(0x02000120,0xABCDEF01,memory::CpuArm9));
+ REQUIRE(f.bus.write32(0x02000124,0x02000080,memory::CpuArm9));
+ f.arm(0x02000008,0xE8F08002); // LDMIA r0!,{r1,pc}^
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE(c.cpsr.mode()==cpu::ProcessorMode::Supervisor);REQUIRE(c.r[1]==0xABCDEF01);
+ REQUIRE(c.currentPc()==0x02000080);REQUIRE(c.r[0]==0x02000128);
+}
