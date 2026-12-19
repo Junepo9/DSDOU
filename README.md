@@ -4,11 +4,30 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P7 — CI-verified homebrew cartridge, NitroROM, backup-memory, ARM7 PCM sound, and Android AAudio foundation. Not a playable retail-game emulator.**
+**P8 — CI-verified ARM9/ARM7 interpreter subset, CP15/TCM/cache hooks, architectural exceptions, clean-room BIOS HLE additions, ARM7 overlays, card DMA, and save-profile detection. Research-stage; not a playable retail-game emulator.**
 
-P7 extends the P6 homebrew loader and dual-screen 2D/interrupt/input core. The supported path is a user-supplied, unencrypted homebrew image with a valid NDS header. Encrypted retail Key1/Secure Area access is explicitly rejected. Card DMA, retail boot, full BIOS behavior, and complete game compatibility are not implemented.
+P8 extends the P7 homebrew path while retaining the clean-room constraint: the supported cartridge path uses a user-supplied, unencrypted homebrew image with a valid NDS header. Encrypted retail Key1/Secure Area access remains explicitly rejected. The new CPU, BIOS, overlay, DMA, and save features are bounded subsets; retail boot, full BIOS behavior, and complete game compatibility are not implemented.
 
-## P7 implementation
+## P8 implementation
+
+### CPU, CP15 and exceptions
+
+- ARM9 implements a documented ARMv5TE/ARM946E-S subset; ARM7 implements a documented ARMv4T/ARM7TDMI subset. Coverage includes data-processing shifts, transfers, multiple transfers, multiply/DSP families, PSR operations, SWP, Thumb subsets, BLX and interworking. Unsupported or version-incompatible encodings are explicit.
+- ARM9 CP15 supports identification, the masked control register, a narrow ARM946 cache-maintenance command subset, and retained ITCM/DTCM region settings. Cache commands are no-op hooks because cache contents are not modeled; WFI and unsupported selectors are rejected. ARM7 has no CP15.
+- Undefined, SWI, Prefetch Abort, Data Abort, IRQ and FIQ entry/return model banked registers, SPSRs, LR offsets, masks and vector selection. Clean-room low/high vector pages use trap stubs rather than bundled BIOS code.
+
+### BIOS HLE and cartridge runtime
+
+- P8 adds clean-room BitUnPack and LZ77-to-WRAM decompression. Existing P4 division, square-root, CpuSet/CpuFastSet and interrupt-wait HLE remain available. Unsupported SWIs are explicit; reset/register-reset behavior remains limited, and RL/RLE, Huffman, LZSS, Diff and LZ77-to-VRAM are deferred.
+- NitroROM ARM7 overlay descriptors are parsed and overlays can be explicitly copied to validated main RAM or ARM7 private WRAM with BSS clearing. Automatic runtime overlay scheduling/unloading is not implemented.
+- ARM9 cartridge-slot DMA timing 5 and ARM7 timing 2 can transfer CARD_DATA to memory after a supported card command signals ready. Retail command/encryption sequencing and exact DRQ timing remain unsupported.
+- Save-device autodetection uses aligned ROM library-marker strings to choose bounded EEPROM/SRAM/Flash profiles and persists the profile by ROM hash. This is a heuristic, not hardware-response probing; the existing SPI command subset remains bounded.
+
+### Integration
+
+The P8 synthetic smoke combines ARM9 ISA/CP15 setup, exception handling, LZ77, ARM7 overlay loading, card DMA, save-profile detection and EEPROM persistence. The P6/P7 rendering, IRQ, input, cartridge, NitroROM, save and sound paths remain in the integration suite. See [docs/architecture.md](docs/architecture.md) for the coverage matrix and explicit limitations.
+
+## P7 implementation (historical baseline)
 
 ### Cartridge and NitroROM
 
@@ -45,20 +64,22 @@ The integration smoke combines cartridge data reads, NitroROM path lookup, overl
 
 P6 provides independent VRAM bank backing/routing, dual-screen 2D rendering, the implemented normal OBJ subset, VBlank/HBlank/VCOUNT interrupts, and keypad/touch input. The renderer outputs separate 256×192 top and bottom ARGB8888 framebuffers presented as a vertically stacked 256×384 Android surface.
 
-Unsupported affine BG/OBJ, 2D OBJ mapping, semi-transparent OBJ, OBJ-window, bitmap OBJ, Engine B BG1–BG3, windows/blending, 3D graphics, and display capture are not represented as implemented. See [docs/architecture.md](docs/architecture.md) for the P6 and P7 boundaries.
+Unsupported affine BG/OBJ, 2D OBJ mapping, semi-transparent OBJ, OBJ-window, bitmap OBJ, Engine B BG1–BG3, windows/blending, 3D graphics, and display capture are not represented as implemented. See [docs/architecture.md](docs/architecture.md) for the P6/P7 history and P8 coverage boundaries.
 
 ## CI evidence
 
-**P7 verification:** [GitHub Actions run #303](https://github.com/Junepo9/DSDOU/actions/runs/50450102282) — **success** on commit `2558fc94cb155496f1f82e94e754bb4d891a7df3`. Both the host core test job and Android arm64 APK build job passed.
+**P8 verification:** [GitHub Actions run #430](https://github.com/Junepo9/DSDOU/actions/runs/50473781057) — **success** on commit `e55941fd324ef3ec63ce6c3ff2018c69334a139a`. Both the host core test job and Android arm64 APK build job passed.
 
 Raw Catch2 output:
 
 ~~~text
-RNG seed: 2262479006
-All tests passed (1431 assertions in 138 test cases)
+RNG seed: 2715658309
+All tests passed (1842 assertions in 167 test cases)
 ~~~
 
-The P6 authoritative baseline was [Actions run 50443041708](https://github.com/Junepo9/DSDOU/actions/runs/50443041708): 1,254 assertions in 127 test cases, RNG seed `533459753`.
+**P7 verification:** [GitHub Actions run #304](https://github.com/Junepo9/DSDOU/actions/runs/50450427682) — **success** on README commit `fec9f857a6745b0c2161c68f4c1f51b9bdaaa3f7`. Host output: RNG seed `2613497134`; 1,431 assertions in 138 test cases. The Android arm64 APK build passed.
+
+The P6 authoritative baseline was [Actions run 50443041708](https://github.com/Junepo9/DSDOU/actions/runs/50443041708): 1,254 assertions in 127 test cases.
 
 Android CI verifies arm64 APK compilation. It is not a physical-device runtime, audio-latency, or performance test.
 
@@ -73,11 +94,20 @@ These are the principal implementation/test commits for each slice; related fixe
 - **P7-E — AAudio/JNI:** [`90736e7248de`](https://github.com/Junepo9/DSDOU/commit/90736e7248de95961ce00da9f04ec4f3031a6618), [`099158399c24`](https://github.com/Junepo9/DSDOU/commit/099158399c24e6c4089caab0b30f5b761a7a5042).
 - **P7-F — integration/docs:** [`bbb0dcf5d975`](https://github.com/Junepo9/DSDOU/commit/bbb0dcf5d9755625487ee28c7b9bf03fe1d0c23a), [`7b70c8532194`](https://github.com/Junepo9/DSDOU/commit/7b70c853219438fd67e2518b38d263f4a88c13c3), [`cdb60d7b5004`](https://github.com/Junepo9/DSDOU/commit/cdb60d7b5004b1c76ea34c2827dee3674b8215e1).
 
-Latest verified implementation SHA: `2558fc94cb155496f1f82e94e754bb4d891a7df3`.
+P7 implementation SHA: `2558fc94cb155496f1f82e94e754bb4d891a7df3`.
+
+## P8 implementation commit anchors
+
+- **ARM/Thumb ISA and exceptions:** [user-bank LDM/STM and SPSR return](https://github.com/Junepo9/DSDOU/commit/2bdc22660d41545c676d1ea659dc082594142f27), [ARMv5TE DSP multiply](https://github.com/Junepo9/DSDOU/commit/e371d72e4c87ce3cd2faf5c7501ba7133380e5b5), [abort/SWI routing](https://github.com/Junepo9/DSDOU/commit/83db77ba29010b1832ed3aada713c2a1126b1e36), [LDR-PC interworking](https://github.com/Junepo9/DSDOU/commit/d5c8d0d31fce2b628d5180c691f23cda593afeff).
+- **BIOS and cartridge runtime:** [LZ77 HLE](https://github.com/Junepo9/DSDOU/commit/868e44d147b09a0b91f6cc036eebd9fc385dfa01), [ARM7 overlays](https://github.com/Junepo9/DSDOU/commit/c4fbe6329f1f74d1f9c61f172d9bf88fea191570), [card DMA](https://github.com/Junepo9/DSDOU/commit/1c16a21d81c8b8780c27044fbda142f5b2b1bb9e), [save-profile detection](https://github.com/Junepo9/DSDOU/commit/c41d0e3dca8a07ec2a29d4207d2820684788a319), [integration smoke](https://github.com/Junepo9/DSDOU/commit/8ef962e28e957996fdab47d857698c3127f34fb6).
+- **CP15 correctness:** [unsupported selectors trap as Undefined](https://github.com/Junepo9/DSDOU/commit/977a778f03056edd4bd1038f801b0b3f709b2803), [ARM946 cache-maintenance whitelist](https://github.com/Junepo9/DSDOU/commit/91ed3555042b8120542409ff5d0872b02a24f75d).
+
+P8 implementation SHA: `91ed3555042b8120542409ff5d0872b02a24f75d`; architecture documentation SHA: `e55941fd324ef3ec63ce6c3ff2018c69334a139a`.
 
 ## Architecture and verification
 
 - [Architecture notes](docs/architecture.md)
+- [P8 verification script](scripts/verify-p8.sh)
 - [P7 verification script](scripts/verify-p7.sh)
 - [P6 verification script](scripts/verify-p6.sh)
 - [Repository](https://github.com/Junepo9/DSDOU)
@@ -85,7 +115,7 @@ Latest verified implementation SHA: `2558fc94cb155496f1f82e94e754bb4d891a7df3`.
 Run the combined local verification script with Android SDK, NDK 27.0.12077973, CMake 3.22.1, and Gradle 8.9 installed:
 
 ~~~sh
-bash scripts/verify-p7.sh
+bash scripts/verify-p8.sh
 ~~~
 
 Equivalent individual build commands:
@@ -107,14 +137,15 @@ gradle --no-daemon :app:assembleDebug
 - App-private storage: `files/dsdou/`
 - C++17, Android NDK 27.0.12077973, CMake 3.22.1, Gradle 8.9
 
-## Deferred beyond P7
+## Deferred beyond P8
 
-- KEY1/KEY2 encryption, encrypted Secure Area, retail boot, card DMA, and retail ROM compatibility.
-- ARM7 overlays and NitroROM archive variants beyond the implemented FNT/FAT path subset.
-- Cartridge save-device autodetection, complete EEPROM/Flash/SRAM command variants, address-length/page-wrap behavior, wear behavior, and complete status-register protection semantics.
-- ADPCM decoding, PSG/noise, capture units, full sound routing, and physical-device audio latency measurements.
-- 3D GPU, affine/BG windows/blending, extended palettes, display capture, and the remaining graphics pipeline.
-- Full BIOS HLE, complete ARM/Thumb ISA, full CP15/cache/MPU/TCM, AOT backend, save states, cycle-accurate bus wait states/arbitration, wireless, and remaining peripherals.
+- Full ARM946E-S/ARM7TDMI conformance, remaining optional ARMv5TE extensions, privileged/unpredictable corner cases, and precise pipeline timing.
+- Dynamic CP15 TCM remapping, MPU permissions, cache data/tag behavior, cache lockdown/replacement and full cache-maintenance semantics.
+- Complete BIOS HLE: full reset/register-reset behavior, LZ77-to-VRAM, RL/RLE, Huffman, LZSS, Diff and other unimplemented SWIs.
+- Automatic overlay scheduling/unloading, relocation and static initializers.
+- KEY1/KEY2, encrypted Secure Area, retail card commands/boot and exact card DRQ timing.
+- Hardware-response save probing, complete EEPROM widths/sizes, Flash erase/page programming, SRAM/FRAM and special cartridges.
+- 3D GPU, affine BG/OBJ, windows/blending/mosaic completeness, full ADPCM/PSG/noise/capture, AOT, save states, cycle-accurate bus timing/arbitration and wireless.
 - Physical Android device runtime/performance validation.
 
 ## Legal policy
