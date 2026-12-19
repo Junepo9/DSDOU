@@ -80,3 +80,10 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 - Run #527 (`50494020869`) host build succeeded and CTest ran all 196 tests; 194 passed and two fixtures failed. Android arm64 job completed successfully. The remaining VRAMCNT test was stale: GBATEK lists VRAM H MST2 as Engine B BG extended palette, which this implementation supports. The test now expects H MST2 to be accepted while I MST3 remains rejected.
 - The affine OBJ matrix carrier halfwords were all read back correctly. The actual failure came from OAM entries 4-127 remaining zero-initialized and therefore active as ordinary sprites, overlaying the affine sprite. The fixture now explicitly disables all unused entries.
 - Manual adversarial audit against GBATEK color effects found an architectural gap: current 2D composition resolves/blends BGs before OBJ composition. Consequently a BG cannot use an OBJ as its next-lower BLDCNT second target, and normal OBJ first-target brightness/alpha effects are not fully integrated. Semi-transparent OBJ forced-alpha behavior is handled separately. This requires a unified top-most/next-lower layer compositor and targeted priority/BLDCNT tests; it remains open, not claimed complete. Reference: https://problemkaputt.de/gbatek-lcd-i-o-color-special-effects.htm.
+
+
+## Run #528 — first fully green P9 CI revision
+
+- Commit `bd5787a2fb14444e132603d543d9678a2d057b2b` passed both CI jobs in run #528 (`50494214275`): host core tests and Android arm64 APK build. Raw Catch2 output: `RNG seed: 3376771594`; `All tests passed (3216 assertions in 196 test cases)`.
+- This is a green checkpoint, not P9 closeout. Remaining tasks include fixed golden framebuffer hashes (current checks only compare repeat renders), full 2D BG/OBJ target ordering for BLDCNT, additional OBJ/window and malformed texture/palette edge cases, final docs audit and README P9 closeout.
+- Current commit adds diagnostic hash output for representative affine BG, WIN0, BG alpha blend, A3I5 quad, and the full P9 integration top/bottom framebuffers. The next green run will supply values to convert into fixed `REQUIRE(hash == literal)` fixtures.

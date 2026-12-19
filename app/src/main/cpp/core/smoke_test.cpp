@@ -287,7 +287,7 @@ bool runP8IntegrationSmoke(){
   return true;
  }catch(...){return false;}
 }
-bool runP9IntegrationSmoke(){
+bool runP9IntegrationSmoke(uint64_t* topHashOut,uint64_t* bottomHashOut){
  try{
   const auto image=testdata::makeSyntheticP9HomebrewImage();
   loader::HomebrewMachine machine;
@@ -345,8 +345,10 @@ bool runP9IntegrationSmoke(){
   if(frame.width!=256||frame.height!=192||frame.bottomPixels.size()!=256u*192u)return false;
   if(frame.pixels[0]!=0xFF00FF00u||frame.pixels[240]!=0xFFFF0000u||
      frame.pixels[96u*256u+128u]!=0xFF0000FFu||frame.bottomPixels[0]!=0xFF0000FFu)return false;
-  if(hashPixels(frame.pixels)!=hashPixels(repeat.pixels)||
-     hashPixels(frame.bottomPixels)!=hashPixels(repeat.bottomPixels))return false;
+  const uint64_t topHash=hashPixels(frame.pixels),bottomHash=hashPixels(frame.bottomPixels);
+  if(topHash!=hashPixels(repeat.pixels)||bottomHash!=hashPixels(repeat.bottomPixels))return false;
+  if(topHashOut)*topHashOut=topHash;
+  if(bottomHashOut)*bottomHashOut=bottomHash;
   return true;
  }catch(...){return false;}
 }
