@@ -41,10 +41,22 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
  case cp15Key(0,9,1,1):
   itcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
  default:
-  // ARM946 cache maintenance operations are deterministic synchronization
-  // hooks in this core; no data/instruction cache is modeled yet.
-  if(((key>>12)&15u)==7u)return CpuControlStatus::Ok;
-  return CpuControlStatus::NotImplemented;
+  // ARM946 cache-maintenance subset. Cache contents are not modeled, so
+  // these documented operations are deterministic no-op hooks. WFI and
+  // all other c7 selectors remain explicitly unsupported.
+  switch(key){
+  case cp15Key(0,7,5,0):  // Invalidate entire instruction cache
+  case cp15Key(0,7,5,1):  // Invalidate instruction cache line by VA
+  case cp15Key(0,7,6,0):  // Invalidate entire data cache
+  case cp15Key(0,7,6,1):  // Invalidate data cache line by VA
+  case cp15Key(0,7,10,1): // Clean data cache line by VA
+  case cp15Key(0,7,10,2): // Clean data cache line by set/index
+  case cp15Key(0,7,13,1): // Prefetch instruction cache line
+  case cp15Key(0,7,14,1): // Clean and invalidate data cache line by VA
+  case cp15Key(0,7,14,2): // Clean and invalidate data cache line by set/index
+   return CpuControlStatus::Ok;
+  default:return CpuControlStatus::NotImplemented;
+  }
  }
 }
 ExceptionEntryStatus Arm9State::enterException(ExceptionKind kind){
