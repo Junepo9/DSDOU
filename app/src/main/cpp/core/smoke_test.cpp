@@ -297,7 +297,7 @@ bool runP9IntegrationSmoke(){
   // Engine A: affine BG2/BG3, BG2 mosaic, WIN0 selection and a transparent 3D clear plane.
   if(!bus.write8(0x04000240u,0x81u,memory::CpuArm9)||
      !bus.write8(0x04000248u,0x81u,memory::CpuArm9))return false; // A -> Engine A BG, H -> Engine B BG
-  if(!bus.write16(0x0400000Cu,1u|(1u<<2)|(1u<<6)|(1u<<8),memory::CpuArm9)||
+  if(!bus.write16(0x0400000Cu,1u|(1u<<2)|(1u<<6)|(1u<<8)|(1u<<13),memory::CpuArm9)||
      !bus.write16(0x0400000Eu,2u|(2u<<2)|(2u<<8),memory::CpuArm9))return false;
   for(const uint32_t base:{0x04000020u,0x04000030u}){
    if(!bus.write16(base,0x0100u,memory::CpuArm9)||
