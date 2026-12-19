@@ -105,7 +105,8 @@ bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBa
 }
 
 bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t mosaic,
- const std::vector<uint8_t>& bgPriorities,std::vector<uint32_t>& pixels,bool& unsupported){
+ const std::vector<uint8_t>& bgPriorities,const std::vector<uint8_t>& windowMasks,
+ std::vector<uint32_t>& pixels,bool& unsupported){
  if((dispcnt&(1u<<12))==0)return true;
  // The current OBJ renderer implements normal 1D tiled sprites. 2D tile mapping,
  // affine transforms, semi-transparency, OBJ windows, and bitmap OBJs are explicit gaps.
@@ -170,6 +171,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
     const uint32_t paletteIndex=color256?pixelIndex:paletteBank*16u+pixelIndex;
     uint16_t raw=0;if(!read16(bus,paletteBase+paletteIndex*2u,raw))return false;
     const uint32_t outIndex=uint32_t(screenY)*Framebuffer::kWidth+uint32_t(screenX);
+    if((windowMasks[outIndex]&(1u<<4))==0)continue;
     const uint16_t rank=uint16_t((priority<<7)|index);
     if(rank<ranks[outIndex]){ranks[outIndex]=rank;colors[outIndex]=color(raw);}
    }
@@ -295,6 +297,39 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  }
  uint16_t backdropRaw=0;if(!read16(bus,paletteBase,backdropRaw))return RenderStatus::InvalidMemory;
  const uint32_t backdrop=color(backdropRaw);
+ uint16_t windows[6]{},blend[3]{};
+ for(unsigned i=0;i<6;++i)if(!read16(bus,regBase+0x40u+i*2u,windows[i]))return RenderStatus::InvalidMemory;
+ for(unsigned i=0;i<3;++i)if(!read16(bus,regBase+0x50u+i*2u,blend[i]))return RenderStatus::InvalidMemory;
+ const bool win0=(dispcnt&(1u<<13))!=0,win1=(dispcnt&(1u<<14))!=0,objWindow=(dispcnt&(1u<<15))!=0;
+ const bool anyWindow=win0||win1||objWindow;
+ bool unsupported=false;
+ auto inWindow=[](uint32_t x,uint32_t y,uint16_t h,uint16_t v)->bool{
+  uint32_t x1=(h>>8)&0xFFu,x2=h&0xFFu,y1=(v>>8)&0xFFu,y2=v&0xFFu;
+  if(x2>240u||x1>x2)x2=240u;
+  if(y2>192u||y1>y2)y2=192u;
+  return x>=x1&&x<x2&&y>=y1&&y<y2;
+ };
+ std::vector<uint8_t> windowMasks(pixels.size(),0x3Fu);
+ if(anyWindow){
+  for(unsigned y=0;y<Framebuffer::kHeight;++y)for(unsigned x=0;x<Framebuffer::kWidth;++x){
+   uint8_t mask=uint8_t(windows[5]&0x3Fu);
+   if(win0&&inWindow(x,y,windows[0],windows[2]))mask=uint8_t(windows[4]&0x3Fu);
+   else if(win1&&inWindow(x,y,windows[1],windows[3]))mask=uint8_t((windows[4]>>8)&0x3Fu);
+   windowMasks[y*Framebuffer::kWidth+x]=mask;
+  }
+  if(objWindow)unsupported=true;
+ }
+ auto blendPixel=[](uint32_t first,uint32_t second,unsigned eva,unsigned evb)->uint32_t{
+  const unsigned r1=(first>>16)&255u,g1=(first>>8)&255u,b1=first&255u;
+  const unsigned r2=(second>>16)&255u,g2=(second>>8)&255u,b2=second&255u;
+  auto channel=[&](unsigned a,unsigned b){return std::min(31u,((a>>3)*eva+(b>>3)*evb)/16u);};
+  return color(uint16_t(channel(r1,r2)|(channel(g1,g2)<<5)|(channel(b1,b2)<<10)));
+ };
+ auto brightness=[](uint32_t value,unsigned amount,bool increase)->uint32_t{
+  auto adjust=[&](unsigned shift){const unsigned v=((value>>shift)&255u)>>3;
+   const unsigned n=increase?v+(31u-v)*amount/16u:v-v*amount/16u;return std::min(31u,n);};
+  return color(uint16_t(adjust(16)|(adjust(8)<<5)|(adjust(0)<<10)));
+ };
  std::array<uint32_t,4> charBase{},mapBase{};
  for(unsigned bg=0;bg<4;++bg){
   if(!enabled[bg])continue;
@@ -306,9 +341,11 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  bool unsupported=false;std::vector<uint8_t> bgPriorities(pixels.size(),4u);
  for(unsigned y=0;y<Framebuffer::kHeight;++y){
   for(unsigned x=0;x<Framebuffer::kWidth;++x){
-   uint32_t bestColor=backdrop;unsigned bestPriority=4,bestBg=4;
+   uint32_t bestColor=backdrop,secondColor=backdrop;
+   unsigned bestPriority=4,bestBg=5,secondPriority=5,secondBg=5;
+   const uint8_t windowMask=windowMasks[y*Framebuffer::kWidth+x];
    for(unsigned bg=0;bg<4;++bg){
-    if(!enabled[bg])continue;
+    if(!enabled[bg]||(windowMask&(1u<<bg))==0)continue;
     bool textLayer=false,bitmapLayer=false;
     switch(mode){
      case 0:textLayer=true;break;
@@ -337,12 +374,30 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
     }
     if(!ok)return RenderStatus::InvalidMemory;
     const unsigned priority=cnt[bg]&3u;
-    if(sample.visible&&(priority<bestPriority||(priority==bestPriority&&bg<bestBg))){bestPriority=priority;bestBg=bg;bestColor=sample.color;}
+    if(sample.visible){
+     if(priority<bestPriority||(priority==bestPriority&&bg<bestBg)){
+      secondPriority=bestPriority;secondBg=bestBg;secondColor=bestColor;
+      bestPriority=priority;bestBg=bg;bestColor=sample.color;
+     }else if(priority<secondPriority||(priority==secondPriority&&bg<secondBg)){
+      secondPriority=priority;secondBg=bg;secondColor=sample.color;
+     }
+    }
    }
-   const std::size_t outIndex=y*Framebuffer::kWidth+x;pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
+   const std::size_t outIndex=y*Framebuffer::kWidth+x;
+   if(windowMask&(1u<<5)){
+    const unsigned effect=(blend[0]>>6)&3u;
+    const bool firstTarget=(blend[0]&(1u<<bestBg))!=0;
+    if(firstTarget&&effect==1u&&(blend[0]&(1u<<(8u+secondBg)))){
+     const unsigned eva=std::min(16u,unsigned(blend[1]&31u)),evb=std::min(16u,unsigned((blend[1]>>8)&31u));
+     bestColor=blendPixel(bestColor,secondColor,eva,evb);
+    }else if(firstTarget&&(effect==2u||effect==3u)){
+     bestColor=brightness(bestColor,std::min(16u,unsigned(blend[2]&31u)),effect==2u);
+    }
+   }
+   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
   }
  }
- if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,pixels,unsupported))return RenderStatus::InvalidMemory;
+ if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,windowMasks,pixels,unsupported))return RenderStatus::InvalidMemory;
  return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
 }
 RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer& frame)const{
