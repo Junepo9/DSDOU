@@ -175,7 +175,7 @@ std::vector<uint8_t> makeSyntheticP7HomebrewImage(){
  put32(image,0x240,0x8800);put32(image,0x244,0x8804);
  image[0x8800]=0x11;image[0x8801]=0x22;image[0x8802]=0x33;image[0x8803]=0x44;
  // Overlay ID 7 loads the same file to main RAM and clears four BSS bytes.
- put32(image,0x260,7);put32(image,0x264,0x02001000);put32(image,0x268,4);
+ put32(image,0x260,7);put32(image,0x264,0x02001000);put32(image,0x268,8);
  put32(image,0x26C,4);put32(image,0x270,0);put32(image,0x274,0);
  put32(image,0x278,0);put32(image,0x27C,0);
  put16(image,0x15E,crc16(image.data(),0x15E));
