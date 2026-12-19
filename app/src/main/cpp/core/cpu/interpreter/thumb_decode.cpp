@@ -13,7 +13,7 @@ ThumbDecoded decodeThumb(uint16_t x){
  else if((x&0xF000)==0x9000)ok=true;                    // SP-relative load/store
  else if((x&0xF800)==0x4800)ok=true;                    // PC-relative LDR
  else if((x&0xF000)==0xD000&&((x>>8)&15)<14)ok=true;     // conditional branch
- else if((x&0xF000)==0xB000)ok=true;                    // ADD/SUB SP
+ else if((x&0xFF80)==0xB000||(x&0xFF80)==0xB080)ok=true; // ADD/SUB SP
  else if((x&0xF600)==0xB400)ok=true;                    // PUSH/POP
  else if((x&0xF000)==0xA000)ok=true;                    // PC/SP-relative address
  else if((x&0xF000)==0xC000)ok=true;                    // LDMIA/STMIA
