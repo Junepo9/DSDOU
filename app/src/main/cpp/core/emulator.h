@@ -20,6 +20,7 @@ public:
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  std::uint32_t runFrame();
  bool isRunning()const;
+ std::vector<int16_t> takeAudioSamples();
  const gpu::Framebuffer&framebuffer()const{return framebuffer_;}
  uint32_t debugArm9Pc()const;uint32_t debugArm7Pc()const;
  uint64_t debugArm9Instructions()const;uint64_t debugArm7Instructions()const;
