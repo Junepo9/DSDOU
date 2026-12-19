@@ -212,3 +212,32 @@ TEST_CASE("P9 geometry position stack push/pop restores matrix and z-buffer reje
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
 }
+
+TEST_CASE("P9 A3I5 texture samples the mapped texture and palette slots","[p9][3d][texture][a3i5]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x80,memory::CpuArm9)); // VRAM A in LCDC mode for initialization
+ REQUIRE(bus.write8(0x04000244,0x80,memory::CpuArm9)); // VRAM E in LCDC mode
+ for(unsigned row=0;row<8;++row)REQUIRE(bus.write32(0x06800000u+row*8u,0xE1E1E1E1u,memory::CpuArm9));
+ REQUIRE(bus.write32(0x06800004u,0xE1E1E1E1u,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06880002u,0x001F,memory::CpuArm9)); // palette slot 0, index 1 = red
+ REQUIRE(bus.write8(0x04000240,0x83,memory::CpuArm9)); // VRAM A -> texture slot 0
+ REQUIRE(bus.write8(0x04000244,0x83,memory::CpuArm9)); // VRAM E -> texture palette slot 0
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x2Au);fifo(1u<<26); // 8x8 A3I5 texture, slot offset 0
+ fifo(0x2Bu);fifo(0u); // palette slot 0
+ fifo(0x20u);fifo(0x7FFFu); // white vertex color
+ fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ fifo(0x40u);fifo(0u);
+ auto vertex=[&](uint32_t xy,uint32_t uv){fifo(0x22u);fifo(uv);fifo(0x23u);fifo(xy);fifo(0u);};
+ vertex(0xFFF8FFF8u,0u);
+ vertex(0xFFF80008u,128u);
+ vertex(0x00080000u,128u<<16);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+ REQUIRE_FALSE(map.geometryEngine().unsupportedTextureSeen());
+}
