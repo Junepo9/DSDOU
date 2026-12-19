@@ -107,3 +107,9 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 
 - Added A5I3 palette-index-zero/5-bit-alpha coverage, direct-color texture alpha-bit clear/set coverage, and an unallocated texture-palette slot test that requires explicit unsupported-texture state and verifies the clear plane remains visible.
 - Updated architecture and `verify-p9.sh` to record and assert these texture edge cases. These are clean-room synthetic VRAM fixtures; no retail assets are used.
+
+
+## Run #532 — texture edge suite green
+
+- Commit `3a80153b0953ee1cb3678ea960a9c0dd1fa12d35` passed both jobs in run #532 (`50495358725`). Raw Catch2: `RNG seed: 186974715`; `All tests passed (3732 assertions in 201 test cases)`.
+- A5I3 palette index zero and alpha, direct-color alpha clear/set, and unallocated texture-palette slot handling now have synthetic tests. This follow-up adds a malformed FIFO case: an incomplete COLOR command is followed by invalid padding bytes, retains pending/busy state until the parameter arrives, then drains NOP padding without flagging an unsupported command.

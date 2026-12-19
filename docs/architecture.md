@@ -571,3 +571,6 @@ Compressed 4x4, 2/4/16/256-color indexed textures, full palette compression beha
 - Full GXFIFO capacity/backpressure, FIFO DMA/IRQ, exact busy timing, polygon sorting and hardware-accurate translucent ordering.
 - Affine OBJ-window sprites, 2D OBJ mapping, bitmap OBJ, extended BG variants outside the implemented affine modes, Engine A mode 6 BG2 large bitmap and Engine B mode 6.
 - Audio ADPCM/PSG/noise/capture completion, retail KEY1/KEY2/Secure Area, full CP15/cache/MPU, cycle-accurate bus, AOT, save states and physical Android runtime/performance validation.
+
+
+P9 FIFO edge coverage includes packed command-byte ordering, invalid command IDs as NOP padding, known unsupported commands, and incomplete-command pending state with subsequent drain.

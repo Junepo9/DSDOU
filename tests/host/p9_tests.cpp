@@ -484,6 +484,15 @@ TEST_CASE("P9 FIFO invalid command IDs are NOP while known unsupported commands 
  REQUIRE(map.geometryEngine().unsupportedCommandSeen());
 }
 
+TEST_CASE("P9 FIFO retains an incomplete command across packed invalid padding","[p9][3d][fifo][malformed]"){
+ gpu::GeometryEngine geometry;
+ REQUIRE(geometry.writeFifo(0x0000FE20u)); // COLOR command, followed by invalid NOP padding
+ REQUIRE((geometry.readStatus()&(1u<<27))!=0u); // one parameter remains pending
+ REQUIRE(geometry.writeFifo(0x0000001Fu)); // complete COLOR parameter, then drain padding
+ REQUIRE((geometry.readStatus()&(1u<<27))==0u);
+ REQUIRE_FALSE(geometry.unsupportedCommandSeen());
+}
+
 TEST_CASE("P9 geometry matrix stack underflow is exposed through GXSTAT","[p9][3d][matrix][stack]"){
  memory::DsMemoryMap map;auto&bus=map.arm9Bus();
  REQUIRE(bus.write32(0x04000400,0x00000012u,memory::CpuArm9)); // MTX_POP
