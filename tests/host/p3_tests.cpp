@@ -212,7 +212,7 @@ TEST_CASE("Thumb decoder recognizes common 16-bit instruction classes") {
     REQUIRE_FALSE(cpu::interp::decodeThumb(0x4148).implemented); // ADC is outside the P3 subset
     REQUIRE(cpu::interp::decodeThumb(0x6000).implemented);
     REQUIRE(cpu::interp::decodeThumb(0xD001).implemented);
-    REQUIRE_FALSE(cpu::interp::decodeThumb(0xB400).implemented);
+    REQUIRE(cpu::interp::decodeThumb(0xB400).implemented);
 }
 
 TEST_CASE("Thumb MOV CMP ADD SUB immediate and register forms execute with PC plus four") {
@@ -383,17 +383,22 @@ TEST_CASE("Thumb SP-relative and PC-relative loads honor architectural alignment
     REQUIRE(cpu.r[0] == 0x87654321);
 }
 
-TEST_CASE("Thumb PUSH and POP remain explicit unimplemented operations without state mutation") {
+TEST_CASE("Thumb PUSH and POP preserve registers and update stack pointer") {
     auto ram = std::make_shared<memory::RamRegion>(32);
     memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
     REQUIRE(bus.map(0x9000, ram));
-    REQUIRE(bus.write16(0x9000, 0xB401, memory::CpuArm9));
+    REQUIRE(bus.write16(0x9000, 0xB401, memory::CpuArm9)); // PUSH {r0}
+    REQUIRE(bus.write16(0x9002, 0xBC01, memory::CpuArm9)); // POP {r0}
     cpu::Arm9State cpu;
     cpu.setThumbMode(true);
     cpu.r[15] = 0x9000;
     cpu.r[13] = 0x9010;
-    const auto result = cpu::interp::stepArm(cpu, bus);
-    REQUIRE(result.status == cpu::interp::StepStatus::Unimplemented);
-    REQUIRE(cpu.currentPc() == 0x9000);
+    cpu.r[0] = 0x12345678;
+    REQUIRE(cpu::interp::stepArm(cpu, bus).status == cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu.currentPc() == 0x9002);
+    REQUIRE(cpu.r[13] == 0x900C);
+    cpu.r[0] = 0;
+    REQUIRE(cpu::interp::stepArm(cpu, bus).status == cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu.r[0] == 0x12345678);
     REQUIRE(cpu.r[13] == 0x9010);
 }
