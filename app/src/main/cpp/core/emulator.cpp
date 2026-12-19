@@ -54,7 +54,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
  std::lock_guard<std::mutex>lock(mutex_);
  if(!initialized_||!image||size==0)return false;
  auto candidate=std::make_unique<loader::HomebrewMachine>();
- const auto loaded=loader::loadHomebrewImage(image,size,*candidate);
+ const auto loaded=loader::loadHomebrewImage(image,size,*candidate,saveDirectory_);
  if(!loaded||!candidate->ready())return false;
  auto candidateScheduler=std::make_unique<scheduler::DeterministicScheduler>();
  auto*machine=candidate.get();
@@ -64,12 +64,13 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
   machine->memoryMap->spu().advanceSchedulerTicks(ticks);
  });
+ if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;running_=true;
  return true;
 }
-void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;}
+void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();}
 void Emulator::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
  std::lock_guard<std::mutex>lock(mutex_);
  inputKeys_=uint16_t(keys&0x03FFu);inputExtKeys_=uint16_t(extKeys&3u);
@@ -96,6 +97,7 @@ std::uint32_t Emulator::runFrame(){
  return frameCount_;
 }
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
+void Emulator::setSaveDirectory(const std::string& path){std::lock_guard<std::mutex>lock(mutex_);if(!path.empty())saveDirectory_=path;}
 std::vector<int16_t> Emulator::takeAudioSamples(){std::lock_guard<std::mutex>lock(mutex_);return machine_&&machine_->memoryMap?machine_->memoryMap->spu().takeStereoSamples():std::vector<int16_t>{};}
 uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.currentPc():0;}
 uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
