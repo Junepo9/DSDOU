@@ -178,7 +178,6 @@ bool runP7IntegrationSmoke(){
 
   auto& arm9=machine.arm9Bus();
   auto& arm7=machine.arm7Bus();
-  auto& arm7=machine.arm7Bus();
   if(!arm9.write32(0x040001A4,0x81000000u,memory::CpuArm9)||
      !arm9.write32(0x040001A8,0x880000B7u,memory::CpuArm9)||
      !arm9.write32(0x040001AC,0,memory::CpuArm9))return false;
