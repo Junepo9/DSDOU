@@ -45,11 +45,16 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  // Deterministic direct-entry profile. Stack pointers are emulator policy, not BIOS state.
  candidate.arm9.resetForHomebrew(h.arm9.entryAddress,0x02400000u,0);
  candidate.arm7.resetForHomebrew(h.arm7.entryAddress,0x03810000u,0);
+ std::string warning=parsed.message;
  if(h.fnt.size>=8&&image[h.fnt.offset+6]!=0){
+  p7::NitroRom optionalFilesystem;
   std::vector<uint8_t> romImage(image,image+size);
-  if(!candidate.nitroRom.open(std::move(romImage)))return fail(LoaderError::InvalidHeader,"NitroROM FNT/FAT or overlay tables are invalid");
+  if(optionalFilesystem.open(std::move(romImage)))candidate.nitroRom=std::move(optionalFilesystem);
+  else warning+="Optional NitroROM filesystem metadata is malformed; filesystem and overlays disabled. ";
  }
- candidate.header=h;destination=std::move(candidate);return {};
+ candidate.header=h;
+ destination=std::move(candidate);
+ LoadResult result;result.message=std::move(warning);return result;
 }
 const char*loaderErrorMessage(LoaderError e){switch(e){
  case LoaderError::None:return "No error";case LoaderError::InvalidHeader:return "NDS header validation failed";
