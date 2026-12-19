@@ -95,7 +95,8 @@ TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return
 TEST_CASE("P8 BIOS BitUnPack expands packed source units with offset and zero flag","[p8][bios]"){
  auto ram=std::make_shared<memory::RamRegion>(0x400);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
  REQUIRE(bus.map(0x02000000,ram));
- REQUIRE(bus.write8(0x02000000,0xE4,memory::CpuArm9)); // 2-bit units: 0,1,2,3\n REQUIRE(bus.write8(0x02000001,0xE4,memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000000,0xE4,memory::CpuArm9)); // 2-bit units: 0,1,2,3
+ REQUIRE(bus.write8(0x02000001,0xE4,memory::CpuArm9));
  REQUIRE(bus.write16(0x02000010,2,memory::CpuArm9)); // two source bytes
  REQUIRE(bus.write8(0x02000012,2,memory::CpuArm9)); // source width 2
  REQUIRE(bus.write8(0x02000013,4,memory::CpuArm9)); // dest width 4
