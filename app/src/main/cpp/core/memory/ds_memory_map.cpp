@@ -545,15 +545,23 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 
 namespace dsdou::memory {
 bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
+ cartridgeLoadError_.clear();
  // Retail images can exceed the historical 16 MiB backing window. Allocate an
  // image-sized region, but keep a hard upper bound before any allocation/copy.
  constexpr std::size_t kMaximumCartridgeBytes=512ull*1024ull*1024ull;
- if(!image||size==0||size>kMaximumCartridgeBytes||size>UINT32_MAX)return false;
+ if(!image){cartridgeLoadError_="cartridge image pointer is null";return false;}
+ if(size==0){cartridgeLoadError_="cartridge image is empty";return false;}
+ if(size>kMaximumCartridgeBytes||size>UINT32_MAX){cartridgeLoadError_="cartridge image exceeds the 512 MiB safety limit";return false;}
  std::vector<uint8_t> copy(image,image+size);
  auto candidateRom=std::make_shared<RamRegion>(static_cast<uint32_t>(size));
  for(std::size_t i=0;i<size;++i)
-  if(!candidateRom->write(static_cast<uint32_t>(i),1,CpuArm9,copy[i]))return false;
- if(!cartridge_->load(copy))return false;
+  if(!candidateRom->write(static_cast<uint32_t>(i),1,CpuArm9,copy[i])){
+   cartridgeLoadError_="could not populate dynamically sized cartridge backing";return false;
+  }
+ if(!cartridge_->load(copy)){
+  cartridgeLoadError_=cartridge_->error().empty()?"cartridge device rejected the image":cartridge_->error();
+  return false;
+ }
  // WindowRegion callbacks dereference cartRom_ at access time, so replacing
  // this shared region updates both CPU cartridge windows without remapping.
  cartRom_=std::move(candidateRom);
