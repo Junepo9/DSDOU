@@ -1,4 +1,5 @@
 #include "software_renderer.h"
+#include <algorithm>
 #include "../memory/ds_memory_map.h"
 #include <array>
 
