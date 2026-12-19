@@ -208,3 +208,17 @@ TEST_CASE("P8 ARM9 CP15 selects high exception vectors and exposes TCM regions",
  REQUIRE(c.readCp15(cp15Selector(0,9,1,0),value)==cpu::CpuControlStatus::Ok);
  REQUIRE(value==0x027C001Au);
 }
+
+TEST_CASE("P8 interpreter converts invalid instruction and data accesses to abort exceptions","[p8][exceptions][memory]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0x03000000;f.arm(0x02000000,0xE5910000); // LDR r0,[r1] from unmapped region
+ const auto data=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
+ REQUIRE(data.status==cpu::interp::StepStatus::Exception);
+ REQUIRE(c.cpsr.mode()==cpu::ProcessorMode::Abort);REQUIRE(c.currentPc()==0xFFFF0010u);
+ REQUIRE(c.r[14]==0x02000008u);
+ cpu::Arm9State fetch;fetch.resetForHomebrew(0x03000000);
+ const auto prefetch=cpu::interp::stepArm(fetch,f.bus,memory::CpuArm9);
+ REQUIRE(prefetch.status==cpu::interp::StepStatus::Exception);
+ REQUIRE(fetch.cpsr.mode()==cpu::ProcessorMode::Abort);REQUIRE(fetch.currentPc()==0xFFFF000Cu);
+ REQUIRE(fetch.r[14]==0x03000004u);
+}
