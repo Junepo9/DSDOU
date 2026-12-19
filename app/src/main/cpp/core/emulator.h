@@ -37,6 +37,7 @@ private:
  gpu::SoftwareRenderer renderer_;
  gpu::Framebuffer framebuffer_;
  uint32_t frameCount_=0;
+ std::string saveDirectory_="files/dsdou/saves";
  uint16_t inputKeys_=0,inputExtKeys_=0,inputTouchX_=0x800,inputTouchY_=0x800;
  bool inputTouchDown_=false;
  bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;
