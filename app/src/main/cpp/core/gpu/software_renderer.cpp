@@ -13,6 +13,9 @@ bool read16(memory::MemoryBus& bus,uint32_t address,uint16_t& value){
 bool read8(memory::MemoryBus& bus,uint32_t address,uint8_t& value){
  return bus.read8(address,value,memory::CpuArm9);
 }
+bool read32(memory::MemoryBus& bus,uint32_t address,uint32_t& value){
+ return bus.read32(address,value,memory::CpuArm9);
+}
 uint32_t color(uint16_t c){
  const uint32_t r=c&31u,g=(c>>5)&31u,b=(c>>10)&31u;
  return 0xFF000000u|((r<<3|r>>2)<<16)|((g<<3|g>>2)<<8)|(b<<3|b>>2);
@@ -52,6 +55,24 @@ bool sampleTextPixel(memory::MemoryBus& bus,uint32_t charBase,uint32_t mapBase,
  if(!read16(bus,paletteBase+paletteIndex*2u,rgb))return false;
  sample.visible=true;sample.color=color(rgb);
  return true;
+}
+
+bool sampleAffineTilePixel(memory::MemoryBus& bus,uint32_t charBase,uint32_t mapBase,
+ uint32_t paletteBase,uint16_t cnt,int64_t fixedX,int64_t fixedY,PixelSample& sample){
+ sample={};
+ const uint32_t size=(cnt>>14)&3u,dimension=128u<<size;
+ auto floor8=[](int64_t value)->int64_t{return value>=0?value/256:-(((-value)+255)/256);};
+ int64_t sx=floor8(fixedX),sy=floor8(fixedY);
+ if(cnt&(1u<<13)){sx=(sx%dimension+dimension)%dimension;sy=(sy%dimension+dimension)%dimension;}
+ else if(sx<0||sy<0||sx>=dimension||sy>=dimension)return true;
+ const uint32_t tileX=uint32_t(sx)>>3,tileY=uint32_t(sy)>>3;
+ uint8_t tile=0,index=0;
+ if(!read8(bus,mapBase+tileY*(dimension>>3)+tileX,tile))return false;
+ const uint32_t pixel=(uint32_t(sy)&7u)*8u+(uint32_t(sx)&7u);
+ if(!read8(bus,charBase+uint32_t(tile)*64u+pixel,index))return false;
+ if(index==0)return true;
+ uint16_t raw=0;if(!read16(bus,paletteBase+uint32_t(index)*2u,raw))return false;
+ sample.visible=true;sample.color=color(raw);return true;
 }
 
 bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBase,
@@ -244,9 +265,86 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
  }
  if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,pixels,unsupported))return RenderStatus::InvalidMemory;
  return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
+}RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
+ std::vector<uint32_t>& pixels){
+ pixels.assign(Framebuffer::kWidth*Framebuffer::kHeight,0xFFFFFFFFu);
+ if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
+ if(((dispcnt>>16)&3u)!=1u)return RenderStatus::UnsupportedMode;
+ const uint32_t mode=dispcnt&7u;
+ if(mode>5u)return RenderStatus::UnsupportedMode;
+ const uint32_t bgBase=engineB?kEngineBBgVram:kEngineABgVram;
+ const uint32_t paletteBase=engineB?0x05000400u:0x05000000u;
+ const uint32_t regBase=engineB?0x04001000u:0x04000000u;
+ uint16_t mosaic=0;if(!read16(bus,regBase+0x4Cu,mosaic))return RenderStatus::InvalidMemory;
+ std::array<uint16_t,4> cnt{},hofs{},vofs{};
+ std::array<bool,4> enabled{},affineLayer{};
+ std::array<std::array<int16_t,4>,4> affine{};
+ std::array<std::array<int64_t,2>,4> reference{};
+ for(unsigned bg=0;bg<4;++bg){
+  enabled[bg]=(dispcnt&(1u<<(8u+bg)))!=0;if(!enabled[bg])continue;
+  if(!read16(bus,regBase+8u+bg*2u,cnt[bg])||
+     !read16(bus,regBase+0x10u+bg*4u,hofs[bg])||
+     !read16(bus,regBase+0x12u+bg*4u,vofs[bg]))return RenderStatus::InvalidMemory;
+ }
+ for(unsigned bg=2;bg<4;++bg){
+  const uint32_t base=regBase+0x20u+(bg-2u)*0x10u;
+  for(unsigned n=0;n<4;++n){uint16_t v=0;if(!read16(bus,base+n*2u,v))return RenderStatus::InvalidMemory;affine[bg][n]=int16_t(v);}
+  uint32_t x=0,y=0;if(!read32(bus,base+8u,x)||!read32(bus,base+12u,y))return RenderStatus::InvalidMemory;
+  auto sign28=[](uint32_t v)->int64_t{v&=0x0FFFFFFFu;return (v&0x08000000u)?int64_t(v)-0x10000000ll:int64_t(v);};
+  reference[bg][0]=sign28(x);reference[bg][1]=sign28(y);
+ }
+ uint16_t backdropRaw=0;if(!read16(bus,paletteBase,backdropRaw))return RenderStatus::InvalidMemory;
+ const uint32_t backdrop=color(backdropRaw);
+ std::array<uint32_t,4> charBase{},mapBase{};
+ for(unsigned bg=0;bg<4;++bg){
+  if(!enabled[bg])continue;
+  const uint32_t charHigh=engineB?0u:((dispcnt>>24)&7u)*0x10000u;
+  const uint32_t mapHigh=engineB?0u:((dispcnt>>27)&7u)*0x10000u;
+  charBase[bg]=bgBase+charHigh+((cnt[bg]>>2)&15u)*0x4000u;
+  mapBase[bg]=bgBase+mapHigh+((cnt[bg]>>8)&31u)*0x800u;
+ }
+ bool unsupported=false;std::vector<uint8_t> bgPriorities(pixels.size(),4u);
+ for(unsigned y=0;y<Framebuffer::kHeight;++y){
+  for(unsigned x=0;x<Framebuffer::kWidth;++x){
+   uint32_t bestColor=backdrop;unsigned bestPriority=4,bestBg=4;
+   for(unsigned bg=0;bg<4;++bg){
+    if(!enabled[bg])continue;
+    bool textLayer=false,bitmapLayer=false;
+    switch(mode){
+     case 0:textLayer=true;break;
+     case 1:textLayer=bg<=2u;affineLayer[bg]=bg==3u;break;
+     case 2:textLayer=bg<=1u;affineLayer[bg]=bg>=2u;break;
+     case 3:textLayer=bg<=2u;bitmapLayer=bg==3u;break;
+     case 4:textLayer=bg<=1u;affineLayer[bg]=bg==2u;bitmapLayer=bg==3u;break;
+     case 5:textLayer=bg<=1u;bitmapLayer=bg>=2u;break;
+     default:break;
+    }
+    if(bg==0u&&!engineB&&(dispcnt&(1u<<3)))textLayer=false;
+    if(!textLayer&&!bitmapLayer&&!affineLayer[bg])continue;
+    uint32_t sx=x,sy=y;
+    if(cnt[bg]&(1u<<6)){const uint32_t mh=(mosaic&15u)+1u,mv=((mosaic>>4)&15u)+1u;sx=(sx/mh)*mh;sy=(sy/mv)*mv;}
+    PixelSample sample{};bool ok=true;
+    if(affineLayer[bg]){
+     const int64_t fx=reference[bg][0]+int64_t(affine[bg][0])*sx+int64_t(affine[bg][1])*sy;
+     const int64_t fy=reference[bg][1]+int64_t(affine[bg][2])*sx+int64_t(affine[bg][3])*sy;
+     ok=sampleAffineTilePixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],fx,fy,sample);
+    }else if(textLayer){
+     sx=(sx+(hofs[bg]&0x1FFu))&0x1FFu;sy=(sy+(vofs[bg]&0x1FFu))&0x1FFu;
+     ok=sampleTextPixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],sx,sy,sample);
+    }else{
+     if((cnt[bg]&(1u<<7))==0){unsupported=true;continue;}
+     ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],sx,sy,sample);
+    }
+    if(!ok)return RenderStatus::InvalidMemory;
+    const unsigned priority=cnt[bg]&3u;
+    if(sample.visible&&(priority<bestPriority||(priority==bestPriority&&bg<bestBg))){bestPriority=priority;bestBg=bg;bestColor=sample.color;}
+   }
+   const std::size_t outIndex=y*Framebuffer::kWidth+x;pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
+  }
+ }
+ if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,pixels,unsupported))return RenderStatus::InvalidMemory;
+ return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
 }
-}
-
 RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer& frame)const{
  frame.width=Framebuffer::kWidth;frame.height=Framebuffer::kHeight;
  auto& bus=const_cast<memory::DsMemoryMap&>(map).arm9Bus();
