@@ -234,6 +234,7 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
 template<class S> uint32_t readSpsr(const S&,bool&);
 template<class S> StepResult executeDataProcessing(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){
  const unsigned op=(raw>>21)&15,rn=(raw>>16)&15,rd=(raw>>12)&15;
+ if(!(raw&(1u<<25))&&(raw&(1u<<4))&&((raw&(1u<<7))||((raw>>8)&15u)==15u))return result(c,StepStatus::Unimplemented,0,raw);
  const uint32_t a=rn==15?at+8:c.r[rn];bool shifterCarry=c.cpsr.c();
  const uint32_t b=operand2(raw,c.r,shifterCarry,c.cpsr.c());const bool carryIn=c.cpsr.c();
  uint32_t v=0;bool writes=true,logical=false,carry=carryIn,overflow=c.cpsr.v();
