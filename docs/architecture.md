@@ -346,3 +346,47 @@ The Kotlin `MainActivity` provides a SurfaceView, Storage Access Framework docum
 - HBlank and VCount-match IRQs, exact display capture, master brightness, and display DMA timing.
 - Full Nintendo DS cartridge protocol, card DMA, retail ROM boot support, audio, and other peripherals.
 - Full CP15/cache/MPU/TCM relocation, complete ARM/Thumb ISA, AOT, save states, and physical-device performance/runtime validation.
+
+
+## P7 — cartridge, NitroROM, backup memory, and sound
+
+P7 adds a deliberately bounded homebrew cartridge path. It is not a claim of retail-game compatibility.
+
+### Cartridge bus and ROM image
+
+The memory map retains the loaded image as cartridge backing and exposes the implemented ROMCTRL, CARD_CMD, and CARD_DATA path to ARM9 and ARM7. The implemented command subset is the unencrypted header read and B7 main-data read. Invalid commands, out-of-range reads, and attempts to enter the encrypted Secure Area are rejected. KEY1/KEY2 setup, encrypted retail Secure Area handling, card DMA, and retail boot are not implemented.
+
+AUXSPI routes the backup-memory command subset through the slot control/data registers. Save files are keyed by a 64-bit FNV-1a ROM hash and stored under `files/dsdou/saves/<rom-hash>.sav`. Save replacement writes a temporary file and renames it into place. The current default machine profile uses 8 KiB EEPROM; this is not automatic detection of every cartridge's save hardware.
+
+### NitroROM
+
+The parser reads the header's FNT, FAT, and ARM9 overlay descriptors. It builds case-sensitive root-relative file paths from the FNT directory and subtable records, validates FAT ranges against the image, and resolves ARM9 overlay IDs to FAT file IDs. Overlay loading copies the file bytes to its declared RAM address and clears its BSS range. Malformed tables and out-of-range payloads fail instead of being silently aliased. ARM7 overlay loading is deferred.
+
+### ARM7 sound and Android output
+
+The ARM7 MMIO map exposes the 16 channel register blocks and SOUNDCNT. PCM8 and PCM16 channels support source address, timer-derived sample stepping, loop/one-shot state, channel volume, panning, and master volume. The deterministic mixer emits stereo signed 16-bit PCM at 32,768 frames per second. ADPCM and PSG/noise formats are explicitly reported as unimplemented.
+
+Android uses AAudio with a fixed-capacity single-producer/single-consumer ring buffer. The data callback only copies available PCM and fills underruns with silence; it does not allocate, lock, access files, or call stream stop/close. The error callback only sets an atomic shutdown request. The JNI/UI thread services that request and owns stream shutdown. Host builds compile the portable backend's no-device stub so host and Android source lists remain aligned.
+
+### P7 verification
+
+The P7 Catch2 fixture is hand-built synthetic data: a synthetic NDS header, one FNT file, one FAT payload, and one ARM9 overlay. It contains no Nintendo BIOS, firmware, commercial ROM, logo asset, or proprietary code. The integration smoke combines cartridge data reads, NitroROM path lookup, overlay copy, AUXSPI save round-trip, deterministic PCM generation, and the existing P6 rendering/IRQ/input smoke.
+
+Hardware behavior references:
+
+- GBATEK [DS Cartridge Protocol](http://problemkaputt.de/gbatek-ds-cartridge-protocol.htm) — eight-byte commands, unencrypted header access, B7 main-data command, and encrypted Secure Area phases.
+- GBATEK [DS Cartridge I/O Ports](http://problemkaputt.de/gbatek-ds-cart-cartridge-i-o-ports.htm) — AUXSPICNT/AUXSPIDATA, ROMCTRL, CARD_CMD, and CARD_DATA register behavior.
+- GBATEK [NitroROM and NitroARC File Systems](http://problemkaputt.de/gbatek-ds-cart-cartridge-nitrorom-and-nitroarc-file-systems.htm) — FNT directory tables, FAT file ranges, and overlay records.
+- GBATEK [Cartridge Backup](https://problemkaputt.de/gbatek-ds-cart-cartridge-backup.htm) — WREN, WRDI, RDSR, WRSR, RD, WR, WEL, and write-protect status.
+- GBATEK [Sound Channels 0–15](https://problemkaputt.de/gbatek-ds-sound-channels-0-15.htm) and [Sound Control Registers](https://problemkaputt.de/gbatek-ds-sound-control-registers.htm) — channel register layout, PCM formats, timer, loop, volume, pan, and SOUNDCNT.
+- Android NDK [AAudio reference](https://developer.android.com/ndk/reference/group/audio) — realtime data callback and error callback restrictions.
+- Catch2 [CMake integration](https://github.com/catchorg/Catch2/blob/devel/docs/cmake-integration.md) — FetchContent, Catch2WithMain, and catch_discover_tests.
+
+### Deferred beyond P7
+
+- KEY1/KEY2 encryption, Secure Area decryption, card DMA, retail boot, and encrypted retail image compatibility.
+- ARM7 overlay loading and NitroROM archive variants beyond the implemented FNT/FAT path subset.
+- Cartridge-specific save-device detection, complete EEPROM/Flash/SRAM command variants, page wrapping, wear behavior, and full status-register write-protect semantics.
+- ADPCM decoding, PSG/noise, capture units, hardware-accurate channel resampling/mixing, and physical-device audio latency measurements.
+- 3D GPU, affine/BG windows/blending, full BIOS HLE, complete ARM/Thumb ISA, full CP15/cache/MPU, AOT backend, save states, and cycle-accurate bus wait states/arbitration.
+- Physical Android device runtime/performance validation. Android CI verifies arm64 APK compilation only.
