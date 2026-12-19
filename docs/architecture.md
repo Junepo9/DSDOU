@@ -1,9 +1,12 @@
-# DSDOU architecture (P6)
+# DSDOU architecture (P9)
 
+## Current milestone: P9 graphics foundation
 
-## P6 current implementation: VRAM, dual-screen 2D, OBJ, timing, and input
+P9 extends the P8 CPU/BIOS/cartridge baseline with documented subsets of dual-engine 2D composition and the ARM9 3D geometry/rendering path. See the [P9 coverage matrix](#p9--2d-composition-parity-and-3d-geometryrendering-foundation) below for implemented behavior and explicit limitations. P9 host and Android CI verification is still pending: recent Actions jobs terminate before any steps execute, so no P9 pass is claimed here.
 
-This section describes the current P6 implementation. It is a deterministic research-stage subset, not a cycle-accurate or playable retail-game emulator.
+## Historical P6 implementation: VRAM, dual-screen 2D, OBJ, timing, and input
+
+This section records the P6 baseline for historical context. P9 supersedes its feature-coverage statements where the later P7–P9 sections document expanded behavior. It remains a deterministic research-stage subset, not a cycle-accurate or playable retail-game emulator.
 
 ### VRAMCNT routing
 
