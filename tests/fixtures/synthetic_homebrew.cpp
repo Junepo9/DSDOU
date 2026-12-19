@@ -158,3 +158,27 @@ std::vector<uint8_t> makeSyntheticP6HomebrewImage(){
  return image;
 }
 }
+
+namespace dsdou::testdata {
+std::vector<uint8_t> makeSyntheticP7HomebrewImage(){
+ auto image=makeSyntheticHomebrewImage();
+ image.resize(0x9000,0);
+ put32(image,0x40,0x200);put32(image,0x44,0x12);
+ put32(image,0x48,0x240);put32(image,0x4C,8);
+ put32(image,0x50,0x260);put32(image,0x54,0x20);
+ put32(image,0x58,0);put32(image,0x5C,0);
+ put32(image,0x80,uint32_t(image.size()));
+ // Root FNT directory has one file: /test.bin, file ID 0.
+ put32(image,0x200,8);put16(image,0x204,0);put16(image,0x206,1);
+ image[0x208]=8;std::copy_n("test.bin",8,image.begin()+0x209);image[0x211]=0;
+ // One FAT entry points to synthetic payload bytes.
+ put32(image,0x240,0x8800);put32(image,0x244,0x8804);
+ image[0x8800]=0x11;image[0x8801]=0x22;image[0x8802]=0x33;image[0x8803]=0x44;
+ // Overlay ID 7 loads the same file to main RAM and clears four BSS bytes.
+ put32(image,0x260,7);put32(image,0x264,0x02001000);put32(image,0x268,4);
+ put32(image,0x26C,4);put32(image,0x270,0);put32(image,0x274,0);
+ put32(image,0x278,0);put32(image,0x27C,0);
+ put16(image,0x15E,crc16(image.data(),0x15E));
+ return image;
+}
+}
