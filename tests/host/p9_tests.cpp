@@ -405,3 +405,25 @@ TEST_CASE("P9 3D translucent polygons blend against an opaque clear plane when D
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[96u*256u+128u]==0xFF7B007Bu);
 }
+
+TEST_CASE("P9 translucent 3D BG0 pixels alpha-compose over the next 2D BG","[p9][3d][composite]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,1,1,0,1);
+ REQUIRE(bus.write16(0x05000002,0x7C00,memory::CpuArm9)); // BG1 blue
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9)|(1u<<3),memory::CpuArm9)); // BG0 3D, BG1 2D
+ REQUIRE(bus.write32(0x04000350,0x7C00u,memory::CpuArm9)); // transparent blue rear plane
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x20u);fifo(0x001Fu);
+ fifo(0x29u);fifo((1u<<6)|(1u<<7)|(15u<<16));
+ fifo(0x40u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF8FFF8u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF80008u);fifo(0u);
+ fifo(0x23u);fifo(0x00080000u);fifo(0u);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFF7B007Bu);
+ REQUIRE(frame.pixels[0]==0xFF0000FFu);
+}
