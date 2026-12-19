@@ -36,7 +36,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   }
   halted=true;return 1;
  }
- if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::InvalidAccess){halted=true;return 1;}
+ if(step.status==cpu::interp::StepStatus::Unimplemented){if(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::Entered)return 3;halted=true;return 1;}\n if(step.status==cpu::interp::StepStatus::InvalidAccess){halted=true;return 1;}
  return std::max(1u,step.cycles);
 }
 }
