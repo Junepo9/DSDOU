@@ -1,5 +1,6 @@
 #include "smoke_test.h"
 #include "cpu/interpreter/interpreter.h"
+#include <algorithm>
 #include "loader/homebrew_loader.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include "memory/region.h"
@@ -212,5 +213,71 @@ bool runP7IntegrationSmoke(){
   return true;
  }catch(...){return false;}
 }
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke();}catch(...){return false;}}
+bool runP8IntegrationSmoke(){
+ try{
+  const auto image=testdata::makeSyntheticP7HomebrewImage();
+  loader::HomebrewMachine machine;
+  if(!loader::loadHomebrewImage(image.data(),image.size(),machine)||!machine.ready())return false;
+  if(!machine.loadArm7Overlay(8))return false;
+  uint32_t arm7Code=0,arm7Bss=1;
+  if(!machine.arm7Bus().read32(0x03800020,arm7Code,memory::CpuArm7)||
+     !machine.arm7Bus().read32(0x03800024,arm7Bss,memory::CpuArm7)||
+     arm7Code!=0x44332211u||arm7Bss!=0)return false;
+
+  auto& bus=machine.arm9Bus();constexpr uint32_t pc=0x02002000u;
+  const uint32_t program[]={0xE8A00006u,0xE8B30030u,0xE0060291u,0xE10F7000u,0xEE108F10u,0xE1DA90B2u};
+  for(unsigned i=0;i<6;++i)if(!bus.write32(pc+i*4u,program[i],memory::CpuArm9))return false;
+  if(!bus.write16(0x02002122u,0xA55Au,memory::CpuArm9))return false;
+  auto& cpu=machine.arm9;cpu.resetForHomebrew(pc);
+  cpu.r[0]=0x02002100u;cpu.r[1]=7;cpu.r[2]=9;cpu.r[3]=0x02002100u;cpu.r[10]=0x02002120u;
+  for(unsigned i=0;i<6;++i)if(cpu::interp::stepArm(cpu,bus,memory::CpuArm9).status!=cpu::interp::StepStatus::Ok)return false;
+  if(cpu.r[0]!=0x02002108u||cpu.r[4]!=7||cpu.r[5]!=9||cpu.r[6]!=63||
+     cpu.r[7]!=0xD3u||cpu.r[8]!=0x41059461u||cpu.r[9]!=0xA55Au)return false;
+  const uint32_t savedCpsr=cpu.getCpsr();cpu.r[15]=pc+24;
+  if(cpu.enterException(cpu::ExceptionKind::DataAbort)!=cpu::ExceptionEntryStatus::Entered||
+     cpu.currentPc()!=0xFFFF0010u||
+     cpu.returnFromException(cpu::ExceptionKind::DataAbort)!=cpu::ExceptionReturnStatus::Returned||
+     cpu.currentPc()!=pc+24||cpu.getCpsr()!=savedCpsr)return false;
+
+  if(!bus.write32(0x02002200u,0x00000610u,memory::CpuArm9)||
+     !bus.write8(0x02002204u,0x20,memory::CpuArm9)||
+     !bus.write8(0x02002205u,'A',memory::CpuArm9)||
+     !bus.write8(0x02002206u,'B',memory::CpuArm9)||
+     !bus.write8(0x02002207u,0x10,memory::CpuArm9)||
+     !bus.write8(0x02002208u,0x01,memory::CpuArm9))return false;
+  std::array<uint32_t,16> regs{};regs[0]=0x02002200u;regs[1]=0x02002240u;
+  if(bios::BiosHle::execute(0x11,regs,bus,memory::CpuArm9,machine.memoryMap->irqController()).status!=bios::HleStatus::Handled)return false;
+  const char expected[]="ABABAB";
+  for(unsigned i=0;i<6;++i){uint8_t v=0;if(!bus.read8(0x02002240u+i,v,memory::CpuArm9)||v!=uint8_t(expected[i]))return false;}
+
+  machine.memoryMap->arm9Dma().writeSource(3,0x04100010u);
+  machine.memoryMap->arm9Dma().writeDestination(3,0x02002300u);
+  machine.memoryMap->arm9Dma().writeControl(3,0x80000000u|(5u<<27)|(1u<<26)|(2u<<23)|2u);
+  if(!bus.write32(0x040001A4u,0x81000000u,memory::CpuArm9)||
+     !bus.write32(0x040001A8u,0x880000B7u,memory::CpuArm9)||
+     !bus.write32(0x040001ACu,0,memory::CpuArm9))return false;
+  uint32_t dma0=0,dma1=0;
+  if(!bus.read32(0x02002300u,dma0,memory::CpuArm9)||
+     !bus.read32(0x02002304u,dma1,memory::CpuArm9)||
+     dma0!=0x44332211u||dma1!=0u)return false;
+
+  auto saveImage=image;std::copy_n("FLASH1M_V",9,saveImage.begin()+0x100);
+  memory::DsMemoryMap saveMap;saveMap.setSaveDirectory("files/dsdou/p8-integration-saves");
+  if(!saveMap.loadCartridgeImage(saveImage.data(),saveImage.size())||
+     saveMap.backup().type()!=p7::BackupType::Flash||saveMap.backup().size()!=131072)return false;
+  auto& a7=saveMap.arm7Bus();
+  if(!a7.write16(0x040001A0u,0xA040u,memory::CpuArm7)||
+     !a7.write8(0x040001A2u,0x06,memory::CpuArm7)||
+     !a7.write16(0x040001A0u,0xA000u,memory::CpuArm7)||
+     !a7.write16(0x040001A0u,0xA040u,memory::CpuArm7)||
+     !a7.write8(0x040001A2u,0x02,memory::CpuArm7)||
+     !a7.write8(0x040001A2u,0,memory::CpuArm7)||
+     !a7.write8(0x040001A2u,0x20,memory::CpuArm7)||
+     !a7.write8(0x040001A2u,0xA5,memory::CpuArm7)||
+     !a7.write16(0x040001A0u,0xA000u,memory::CpuArm7)||
+     saveMap.backup().read(0x20)!=0xA5u)return false;
+  return true;
+ }catch(...){return false;}
+}
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke()&&runP8IntegrationSmoke();}catch(...){return false;}}
 }
