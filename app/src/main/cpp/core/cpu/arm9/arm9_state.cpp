@@ -12,7 +12,7 @@ void Arm9State::setMode(ProcessorMode m){auto old=cpsr.mode();if(old==m)return;s
 void Arm9State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(m!=cpsr.mode())setMode(m);cpsr.value=(v&~31u)|static_cast<uint32_t>(m);}
 
 void Arm9State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
- r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;
+ r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x2078;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;
  r[13]=sp;r[14]=lr;writePc(entry);
 }
 namespace {
