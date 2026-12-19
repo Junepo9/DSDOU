@@ -386,3 +386,22 @@ TEST_CASE("P9 affine OBJ double-size expands bounds around the original sprite c
  REQUIRE(frame.pixels[11u*256u+11u]==0xFFFF0000u);
  REQUIRE(frame.pixels[12u*256u+4u]==0xFF0000FFu);
 }
+
+TEST_CASE("P9 3D translucent polygons blend against an opaque clear plane when DISP3DCNT enables blending","[p9][3d][alpha]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000060,1u<<3,memory::CpuArm9)); // 3D alpha blending enabled
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x20u);fifo(0x001Fu);
+ fifo(0x29u);fifo((1u<<6)|(1u<<7)|(15u<<16)); // 15/31 polygon alpha
+ fifo(0x40u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF8FFF8u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF80008u);fifo(0u);
+ fifo(0x23u);fifo(0x00080000u);fifo(0u);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFF7B007Bu);
+}
