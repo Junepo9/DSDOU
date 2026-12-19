@@ -104,6 +104,8 @@ TEST_CASE("P7 synthetic NitroROM FNT FAT path lookup and overlay bounds", "[p7][
     REQUIRE_FALSE(invalid.open(bad));
     auto badOverlay=image; badOverlay[0x268]=2; badOverlay[0x269]=0; badOverlay[0x26A]=0; badOverlay[0x26B]=0;
     NitroRom invalidOverlay; REQUIRE_FALSE(invalidOverlay.open(badOverlay));
+    auto badBss=image; badBss[0x26C]=2; badBss[0x26D]=0; badBss[0x26E]=0; badBss[0x26F]=0;
+    NitroRom invalidBss; REQUIRE_FALSE(invalidBss.open(badBss));
 }
 
 TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[p7][backup]") {
