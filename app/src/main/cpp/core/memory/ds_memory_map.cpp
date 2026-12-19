@@ -49,7 +49,8 @@ DsMemoryMap::DsMemoryMap(){
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
  arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
- arm7Bios_=std::make_shared<RamRegion>(0x400);\n constexpr uint32_t exceptionTrap=0xEAFFFFFEu;
+ arm7Bios_=std::make_shared<RamRegion>(0x400);
+ constexpr uint32_t exceptionTrap=0xEAFFFFFEu;
  for(uint32_t vector:{0x04u,0x08u,0x0Cu,0x10u,0x18u,0x1Cu}){itcm_->write(vector,4,CpuArm9,exceptionTrap);arm7Bios_->write(vector,4,CpuArm7,exceptionTrap);}
  spu_=std::make_unique<p7::Spu>([this](uint32_t a,uint8_t&v){
   uint32_t value=0;
