@@ -106,12 +106,60 @@ bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBa
  return true;
 }
 
+bool buildObjWindowMask(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t mosaic,
+ std::vector<uint8_t>& mask,bool& unsupported){
+ mask.assign(Framebuffer::kWidth*Framebuffer::kHeight,0u);
+ if((dispcnt&(1u<<15))==0||(dispcnt&(1u<<12))==0)return true;
+ if((dispcnt&(1u<<4))==0){unsupported=true;return true;}
+ const uint32_t objBase=engineB?0x06600000u:0x06400000u;
+ const uint32_t oamBase=engineB?0x07000400u:0x07000000u;
+ const uint32_t boundary=32u<<((dispcnt>>20)&3u);
+ static constexpr uint8_t widths[3][4]={{8,16,32,64},{16,32,32,64},{8,8,16,32}};
+ static constexpr uint8_t heights[3][4]={{8,16,32,64},{8,8,16,32},{16,32,32,64}};
+ for(unsigned index=0;index<128;++index){
+  uint16_t a0=0,a1=0,a2=0;
+  if(!read16(bus,oamBase+index*8u,a0)||!read16(bus,oamBase+index*8u+2u,a1)||!read16(bus,oamBase+index*8u+4u,a2))return false;
+  if(((a0>>10)&3u)!=2u)continue;
+  const bool affine=(a0&(1u<<8))!=0;
+  if(affine){unsupported=true;continue;}
+  if(a0&(1u<<9))continue;
+  const unsigned shape=(a0>>14)&3u,size=(a1>>14)&3u;
+  if(shape>=3u)continue;
+  const uint32_t width=widths[shape][size],height=heights[shape][size];
+  int ox=int(a1&0x1FFu);if(ox>=256)ox-=512;
+  int oy=int(a0&0xFFu);if(oy>=192)oy-=256;
+  const bool color256=(a0&(1u<<13))!=0,mosaicEnabled=(a0&(1u<<12))!=0;
+  uint32_t tileNumber=a2&0x03FFu;if(color256)tileNumber&=~1u;
+  if(!engineB&&(dispcnt&7u)>=3u&&tileNumber<512u)continue;
+  const uint32_t tileBytes=color256?64u:32u,tilesWide=width/8u;
+  const uint32_t tileBase=tileNumber*boundary,rowStride=tilesWide*tileBytes;
+  const bool hflip=(a1&(1u<<12))!=0,vflip=(a1&(1u<<13))!=0;
+  const uint32_t mw=((mosaic>>8)&15u)+1u,mh=((mosaic>>12)&15u)+1u;
+  for(uint32_t y=0;y<height;++y){
+   const int sy=oy+int(y);if(sy<0||sy>=int(Framebuffer::kHeight))continue;
+   for(uint32_t x=0;x<width;++x){
+    const int sxScreen=ox+int(x);if(sxScreen<0||sxScreen>=int(Framebuffer::kWidth))continue;
+    uint32_t sx=hflip?width-1u-x:x,syLocal=vflip?height-1u-y:y;
+    if(mosaicEnabled){sx=(sx/mw)*mw;syLocal=(syLocal/mh)*mh;}
+    const uint32_t tx=sx>>3,ty=syLocal>>3,px=sx&7u,py=syLocal&7u;
+    const uint32_t address=objBase+tileBase+ty*rowStride+tx*tileBytes;
+    uint32_t pixel=0;
+    if(color256){uint8_t v=0;if(!read8(bus,address+py*8u+px,v))return false;pixel=v;}
+    else{uint8_t v=0;if(!read8(bus,address+py*4u+(px>>1),v))return false;pixel=(px&1u)?(v>>4):(v&15u);}
+    if(pixel)mask[uint32_t(sy)*Framebuffer::kWidth+uint32_t(sxScreen)]=1u;
+   }
+  }
+ }
+ return true;
+}
+
 bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t mosaic,
- const std::vector<uint8_t>& bgPriorities,const std::vector<uint8_t>& windowMasks,
+ const std::vector<uint8_t>& bgPriorities,const std::vector<uint8_t>& bgLayers,
+ const std::vector<uint8_t>& windowMasks,const std::array<uint16_t,3>& blend,
  std::vector<uint32_t>& pixels,bool& unsupported){
  if((dispcnt&(1u<<12))==0)return true;
- // This renderer supports 1D tiled normal and affine OBJ transforms. 2D tile mapping,
- // semi-transparency, OBJ windows, and bitmap OBJs remain explicit gaps.
+ // This renderer supports 1D tiled normal/affine OBJ, semi-transparency and normal OBJ windows.
+ // 2D tile mapping, affine OBJ-window and bitmap OBJ remain explicit gaps.
  if((dispcnt&(1u<<4))==0){unsupported=true;return true;}
  const uint32_t objBase=engineB?0x06600000u:0x06400000u;
  const uint32_t paletteBase=engineB?0x05000600u:0x05000200u;
@@ -119,6 +167,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
  const uint32_t boundary=32u<<((dispcnt>>20)&3u);
  std::vector<uint16_t> ranks(pixels.size(),0xFFFFu);
  std::vector<uint32_t> colors(pixels.size(),0u);
+ std::vector<uint8_t> modes(pixels.size(),0u);
  static constexpr uint8_t widths[3][4]={{8,16,32,64},{16,32,32,64},{8,8,16,32}};
  static constexpr uint8_t heights[3][4]={{8,16,32,64},{8,8,16,32},{16,32,32,64}};
  for(unsigned index=0;index<128;++index){
@@ -129,8 +178,8 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
   const bool affine=(attr0&(1u<<8))!=0;
   const bool disabled=!affine&&(attr0&(1u<<9))!=0;
   const unsigned mode=(attr0>>10)&3u;
-  if(disabled)continue;
-  if(mode!=0u){unsupported=true;continue;}
+  if(disabled||mode==2u)continue;
+  if(mode==3u){unsupported=true;continue;}
   const unsigned shape=(attr0>>14)&3u,size=(attr1>>14)&3u;
   if(shape>=3u)continue;
   const uint32_t width=widths[shape][size],height=heights[shape][size];
@@ -194,14 +243,22 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
     const uint32_t outIndex=uint32_t(screenY)*Framebuffer::kWidth+uint32_t(screenX);
     if((windowMasks[outIndex]&(1u<<4))==0)continue;
     const uint16_t rank=uint16_t((priority<<7)|index);
-    if(rank<ranks[outIndex]){ranks[outIndex]=rank;colors[outIndex]=color(raw);}
+    if(rank<ranks[outIndex]){ranks[outIndex]=rank;colors[outIndex]=color(raw);modes[outIndex]=uint8_t(mode);}
    }
   }
  }
  for(std::size_t i=0;i<pixels.size();++i){
   if(ranks[i]==0xFFFFu)continue;
   const unsigned objPriority=ranks[i]>>7;
-  if(objPriority<=bgPriorities[i])pixels[i]=colors[i]; // OBJ wins equal-priority BG ties
+  if(objPriority<=bgPriorities[i]){
+   if(modes[i]==1u&&(windowMasks[i]&(1u<<5))&&((blend[0]>>6)&3u)==1u&&
+      (blend[0]&(1u<<4))&&(blend[0]&(1u<<(8u+bgLayers[i])))){
+    const unsigned eva=std::min(16u,unsigned(blend[1]&31u)),evb=std::min(16u,unsigned((blend[1]>>8)&31u));
+    const uint32_t first=colors[i],second=pixels[i];
+    auto channel=[&](unsigned shift){return std::min(31u,((((first>>shift)&255u)>>3)*eva+(((second>>shift)&255u)>>3)*evb)/16u);};
+    pixels[i]=color(uint16_t(channel(16)|(channel(8)<<5)|(channel(0)<<10)));
+   }else pixels[i]=colors[i];
+  }
  }
  return true;
 }
@@ -249,15 +306,19 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
   if(y2>192u||y1>y2)y2=192u;
   return x>=x1&&x<x2&&y>=y1&&y<y2;
  };
+ std::vector<uint8_t> objWindowMask;
+ if(!buildObjWindowMask(bus,engineB,dispcnt,mosaic,objWindowMask,unsupported))return RenderStatus::InvalidMemory;
  std::vector<uint8_t> windowMasks(pixels.size(),0x3Fu);
  if(anyWindow){
   for(unsigned y=0;y<Framebuffer::kHeight;++y)for(unsigned x=0;x<Framebuffer::kWidth;++x){
+   const std::size_t i=y*Framebuffer::kWidth+x;
    uint8_t mask=uint8_t(windows[5]&0x3Fu);
    if(win0&&inWindow(x,y,windows[0],windows[2]))mask=uint8_t(windows[4]&0x3Fu);
    else if(win1&&inWindow(x,y,windows[1],windows[3]))mask=uint8_t((windows[4]>>8)&0x3Fu);
-   windowMasks[y*Framebuffer::kWidth+x]=mask;
+   else if(objWindow&&objWindowMask[i])mask=uint8_t((windows[5]>>8)&0x3Fu);
+   windowMasks[i]=mask;
   }
-  if(objWindow)unsupported=true;
+  // Affine OBJ-window sprites are explicitly unsupported by buildObjWindowMask.
  }
  auto blendPixel=[](uint32_t first,uint32_t second,unsigned eva,unsigned evb)->uint32_t{
   const unsigned r1=(first>>16)&255u,g1=(first>>8)&255u,b1=first&255u;
@@ -278,7 +339,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
   charBase[bg]=bgBase+charHigh+((cnt[bg]>>2)&15u)*0x4000u;
   mapBase[bg]=bgBase+mapHigh+((cnt[bg]>>8)&31u)*0x800u;
  }
- std::vector<uint8_t> bgPriorities(pixels.size(),4u);
+ std::vector<uint8_t> bgPriorities(pixels.size(),4u),bgLayers(pixels.size(),5u);
  for(unsigned y=0;y<Framebuffer::kHeight;++y){
   for(unsigned x=0;x<Framebuffer::kWidth;++x){
    uint32_t bestColor=backdrop,secondColor=backdrop;
@@ -352,10 +413,10 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      bestColor=brightness(bestColor,std::min(16u,unsigned(blend[2]&31u)),effect==2u);
     }
    }
-   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);
+   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);bgLayers[outIndex]=uint8_t(bestBg);
   }
  }
- if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,windowMasks,pixels,unsupported))return RenderStatus::InvalidMemory;
+ if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,bgLayers,windowMasks,blend,pixels,unsupported))return RenderStatus::InvalidMemory;
  return unsupported?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
 }
 }
