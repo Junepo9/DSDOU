@@ -456,3 +456,10 @@ TEST_CASE("P8 unsupported ARM9 CP15 selectors report Undefined instead of SWI","
  REQUIRE(write.status==cpu::interp::StepStatus::Unimplemented);
  REQUIRE(c.currentPc()==0x02000004);
 }
+
+
+TEST_CASE("P8 CP15 c7 accepts only implemented cache-maintenance hooks","[p8][cp15][cache]"){
+ cpu::Arm9State c;
+ REQUIRE(c.writeCp15(cp15Selector(0,7,10,4),0)==cpu::CpuControlStatus::Ok); // drain write buffer hook
+ REQUIRE(c.writeCp15(cp15Selector(0,7,1,0),0)==cpu::CpuControlStatus::NotImplemented); // reserved selector
+}
