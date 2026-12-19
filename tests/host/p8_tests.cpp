@@ -460,6 +460,7 @@ TEST_CASE("P8 unsupported ARM9 CP15 selectors report Undefined instead of SWI","
 
 TEST_CASE("P8 CP15 c7 accepts only implemented cache-maintenance hooks","[p8][cp15][cache]"){
  cpu::Arm9State c;
- REQUIRE(c.writeCp15(cp15Selector(0,7,10,4),0)==cpu::CpuControlStatus::Ok); // drain write buffer hook
+ REQUIRE(c.writeCp15(cp15Selector(0,7,5,0),0)==cpu::CpuControlStatus::Ok); // invalidate entire instruction cache hook
  REQUIRE(c.writeCp15(cp15Selector(0,7,1,0),0)==cpu::CpuControlStatus::NotImplemented); // reserved selector
+ REQUIRE(c.writeCp15(cp15Selector(0,7,0,4),0)==cpu::CpuControlStatus::NotImplemented); // WFI requires scheduler integration
 }
