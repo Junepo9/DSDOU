@@ -54,9 +54,4 @@ ExceptionReturnStatus Arm7State::returnFromException(ExceptionKind kind){
  const uint32_t target=r[14]-adjust;setCpsr(saved);writePc(target);
  return ExceptionReturnStatus::Returned;
 }
-ExceptionReturnStatus Arm7State::returnFromIrq(){
- if(cpsr.mode()!=ProcessorMode::Irq)return ExceptionReturnStatus::InvalidMode;
- const uint32_t target=r[14]-4u,saved=banked.spsr_irq;setCpsr(saved);writePc(target);
- return ExceptionReturnStatus::Returned;
-}
 }
