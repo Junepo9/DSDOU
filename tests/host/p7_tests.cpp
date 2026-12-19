@@ -1,18 +1,161 @@
 #include <catch2/catch_test_macros.hpp>
+#include "p7/p7_components.h"
+#include "emulator.h"
+#include "loader/homebrew_loader.h"
+#include "synthetic_homebrew.h"
+#include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
-// P7 red-phase contract tests. These intentionally fail until the corresponding
-// cartridge, NitroROM, backup-memory, and SPU interfaces are implemented.
+namespace {
+using namespace dsdou::p7;
+
+std::vector<uint8_t> makeNitroFixture() {
+    // Hand-built synthetic NDS image: root contains "data", which contains "test.bin".
+    std::vector<uint8_t> image(0x9000, 0);
+    const uint32_t fntOffset = 0x200, fntSize = 0x24;
+    const uint32_t fatOffset = 0x240, fatSize = 8;
+    const uint32_t dataOffset = 0x8000;
+    auto put16=[&](size_t p,uint16_t v){image[p]=uint8_t(v);image[p+1]=uint8_t(v>>8);};
+    auto put32=[&](size_t p,uint32_t v){for(unsigned i=0;i<4;++i)image[p+i]=uint8_t(v>>(i*8));};
+    put32(0x40,fntOffset); put32(0x44,fntSize);
+    put32(0x48,fatOffset); put32(0x4C,fatSize);
+    put32(0x50,0x260); put32(0x54,0x20);
+    // Directory F000: "data" -> F001. Directory F001: "test.bin" -> file ID 0.
+    put32(fntOffset+0,0x10); put16(fntOffset+4,0); put16(fntOffset+6,2);
+    put32(fntOffset+8,0x18); put16(fntOffset+12,1); put16(fntOffset+14,0xF000);
+    image[fntOffset+0x10]=0x84;
+    std::copy_n("data",4,image.begin()+fntOffset+0x11);
+    put16(fntOffset+0x15,0xF001); image[fntOffset+0x17]=0;
+    image[fntOffset+0x18]=0x08;
+    std::copy_n("test.bin",8,image.begin()+fntOffset+0x19);
+    image[fntOffset+0x21]=0;
+    put32(fatOffset,dataOffset); put32(fatOffset+4,dataOffset+4);
+    image[dataOffset]=0x11; image[dataOffset+1]=0x22;
+    image[dataOffset+2]=0x33; image[dataOffset+3]=0x44;
+    // One ARM9 overlay record: ID 7, file ID 0, RAM address 0x02001000.
+    put32(0x260,7); put32(0x264,0x02001000); put32(0x268,4);
+    put32(0x27C,0);
+    return image;
+}
+
+uint64_t fnv1a(const std::vector<int16_t>& samples) {
+    uint64_t h=1469598103934665603ull;
+    for(int16_t s:samples){const uint16_t u=static_cast<uint16_t>(s);h^=uint8_t(u);h*=1099511628211ull;h^=uint8_t(u>>8);h*=1099511628211ull;}
+    return h;
+}
+}
+
 TEST_CASE("P7 cartridge ROMCTRL command/data phases and bounds", "[p7][cartridge]") {
-    FAIL("P7 cartridge protocol is not implemented: ROMCTRL/CARD_CMD/CARD_DATA/AUXSPI");
+    std::vector<uint8_t> rom(0xA000,0xFF);
+    for(size_t i=0;i<0x200;++i)rom[i]=uint8_t(i);
+    for(size_t i=0x8000;i<0xA000;++i)rom[i]=uint8_t(i>>4);
+    Cartridge cart;
+    REQUIRE(cart.load(rom));
+    REQUIRE(cart.writeRomCtrl(0x80000000u | (1u<<24) | (1u<<31)));
+    const std::array<uint8_t,8> readHeader{{0,0,0,0,0,0,0,0}};
+    REQUIRE(cart.writeCommand(readHeader));
+    uint32_t word=0;
+    REQUIRE(cart.readData32(word));
+    REQUIRE(word==0x03020100u);
+    REQUIRE(cart.writeRomCtrl(0x80000000u | (1u<<24) | (1u<<31)));
+    const std::array<uint8_t,8> readMain{{0xB7,0,0,0x80,0,0,0,0}};
+    REQUIRE(cart.writeCommand(readMain));
+    REQUIRE(cart.readData32(word));
+    REQUIRE(word==uint32_t(rom[0x8000]) | (uint32_t(rom[0x8001])<<8) |
+                    (uint32_t(rom[0x8002])<<16) | (uint32_t(rom[0x8003])<<24));
+    const std::array<uint8_t,8> invalid{{0x12,0,0,0,0,0,0,0}};
+    REQUIRE_FALSE(cart.writeCommand(invalid));
+    REQUIRE_FALSE(cart.seekRom(0xA000));
+    REQUIRE_FALSE(cart.seekRom(0xFFFFFFFFu));
+    REQUIRE_FALSE(cart.load(std::vector<uint8_t>{0x01,0x02,0x03}));
 }
-TEST_CASE("P7 synthetic NitroROM FNT FAT and overlay loading", "[p7][nitrofs]") {
-    FAIL("P7 NitroROM filesystem and overlay loader are not implemented");
+
+TEST_CASE("P7 synthetic NitroROM FNT FAT path lookup and overlay bounds", "[p7][nitrofs]") {
+    const auto image=makeNitroFixture();
+    NitroRom fs;
+    REQUIRE(fs.open(image));
+    const auto file=fs.readFile("/data/test.bin");
+    REQUIRE(file.has_value());
+    REQUIRE(file->size()==4);
+    REQUIRE((*file)[0]==0x11);
+    REQUIRE((*file)[3]==0x44);
+    const auto overlay=fs.loadOverlay(7);
+    REQUIRE(overlay.has_value());
+    REQUIRE(overlay->ramAddress==0x02001000u);
+    REQUIRE(overlay->bytes==*file);
+    REQUIRE_FALSE(fs.readFile("/data/missing.bin").has_value());
+    auto bad=image;
+    bad[0x240]=0xFF; bad[0x241]=0xFF; bad[0x242]=0xFF; bad[0x243]=0xFF;
+    NitroRom invalid;
+    REQUIRE_FALSE(invalid.open(bad));
 }
-TEST_CASE("P7 backup SPI save round-trip and persistence", "[p7][backup]") {
-    FAIL("P7 backup SRAM/Flash/EEPROM SPI and persistent save store are not implemented");
+
+TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[p7][backup]") {
+    const auto root=std::filesystem::temp_directory_path()/"dsdou-p7-backup-test";
+    std::filesystem::remove_all(root);
+    const auto save=root/"files/dsdou/saves/synthetic-rom.sav";
+    BackupMemory backup(BackupType::Flash, 0x10000, save);
+    REQUIRE(backup.valid());
+    REQUIRE(backup.transfer(0x06)==0xFF); // WREN
+    REQUIRE((backup.status()&2u)!=0);
+    REQUIRE(backup.transfer(0x02)==0xFF); // WRITE + 16-bit address
+    backup.transfer(0x00); backup.transfer(0x20);
+    backup.transfer(0xA5); backup.transfer(0x5A);
+    REQUIRE(backup.commitTransaction());
+    REQUIRE((backup.status()&2u)==0);
+    REQUIRE(backup.transfer(0x05)==0xFF);
+    REQUIRE((backup.transfer(0x00)&2u)==0);
+    REQUIRE(backup.read(0x20)==0xA5);
+    REQUIRE(backup.read(0x21)==0x5A);
+    REQUIRE(backup.flush());
+    BackupMemory restored(BackupType::Flash,0x10000,save);
+    REQUIRE(restored.valid());
+    REQUIRE(restored.load());
+    REQUIRE(restored.read(0x20)==0xA5);
+    restored.setWriteProtected(true);
+    REQUIRE(restored.transfer(0x06)==0xFF);
+    REQUIRE(restored.transfer(0x02)==0xFF);
+    restored.transfer(0); restored.transfer(0x20); restored.transfer(0x11);
+    REQUIRE(restored.commitTransaction());
+    REQUIRE(restored.read(0x20)==0xA5);
+    REQUIRE_FALSE(BackupMemory(BackupType::Flash,0x18000,save).valid());
+    std::filesystem::remove_all(root);
 }
-TEST_CASE("P7 SPU PCM8 PCM16 deterministic stereo mixer", "[p7][spu]") {
-    FAIL("P7 ARM7 sound registers and deterministic PCM mixer are not implemented");
+
+TEST_CASE("P7 SPU PCM8 PCM16 loop stop and deterministic stereo output", "[p7][spu]") {
+    std::array<uint8_t,64> samples{};
+    for(size_t i=0;i<samples.size();++i)samples[i]=uint8_t(i*7u);
+    Spu spu([&](uint32_t address,uint8_t&value){if(address>=0x02000000u&&address-0x02000000u<samples.size()){value=samples[address-0x02000000u];return true;}return false;});
+    REQUIRE(spu.writeRegister(0x04000500,2,0x807Fu));
+    REQUIRE(spu.writeRegister(0x04000404,4,0x02000000u));
+    REQUIRE(spu.writeRegister(0x04000408,2,0xFF00u));
+    REQUIRE(spu.writeRegister(0x0400040A,2,1));
+    REQUIRE(spu.writeRegister(0x0400040C,4,4));
+    REQUIRE(spu.writeRegister(0x04000400,4,0x8000007Fu));
+    spu.advanceSchedulerTicks(4096);
+    const auto first=spu.takeStereoSamples();
+    REQUIRE_FALSE(first.empty());
+    REQUIRE((first.size()%2)==0);
+    REQUIRE(spu.channelActive(0));
+    REQUIRE(spu.writeRegister(0x04000400,4,0));
+    REQUIRE_FALSE(spu.channelActive(0));
+    REQUIRE(spu.writeRegister(0x04000404,4,0x02000000u));
+    REQUIRE(spu.writeRegister(0x04000408,2,0xFE00u));
+    REQUIRE(spu.writeRegister(0x0400040C,4,4));
+    REQUIRE(spu.writeRegister(0x04000400,4,0xA000007Fu)); // PCM16, one-shot
+    spu.advanceSchedulerTicks(4096);
+    const auto second=spu.takeStereoSamples();
+    REQUIRE_FALSE(second.empty());
+    Spu repeat([&](uint32_t address,uint8_t&value){if(address>=0x02000000u&&address-0x02000000u<samples.size()){value=samples[address-0x02000000u];return true;}return false;});
+    repeat.writeRegister(0x04000500,2,0x807Fu);
+    repeat.writeRegister(0x04000404,4,0x02000000u);
+    repeat.writeRegister(0x04000408,2,0xFF00u);
+    repeat.writeRegister(0x0400040C,4,4);
+    repeat.writeRegister(0x04000400,4,0x8000007Fu);
+    repeat.advanceSchedulerTicks(4096);
+    REQUIRE(fnv1a(first)==fnv1a(repeat.takeStereoSamples()));
 }
