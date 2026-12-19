@@ -96,6 +96,7 @@ std::uint32_t Emulator::runFrame(){
  return frameCount_;
 }
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}
+std::vector<int16_t> Emulator::takeAudioSamples(){std::lock_guard<std::mutex>lock(mutex_);return machine_&&machine_->memoryMap?machine_->memoryMap->spu().takeStereoSamples():std::vector<int16_t>{};}
 uint32_t Emulator::debugArm9Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm9.currentPc():0;}
 uint32_t Emulator::debugArm7Pc()const{std::lock_guard<std::mutex>lock(mutex_);return machine_?machine_->arm7.currentPc():0;}
 uint64_t Emulator::debugArm9Instructions()const{std::lock_guard<std::mutex>lock(mutex_);return arm9Instructions_;}
