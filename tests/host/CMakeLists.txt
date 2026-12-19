@@ -13,6 +13,7 @@ add_executable(dsdou_host_tests
  p4_tests.cpp
  p5_tests.cpp
  p6_tests.cpp
+ p7_tests.cpp
  ${CORE}/peripherals/timer_bank.cpp ${CORE}/peripherals/dma_controller.cpp ${CORE}/bios/bios_hle.cpp
  ${DSDOU_ROOT}/tests/fixtures/synthetic_homebrew.cpp
  ${CORE}/cpu/arm9/arm9_state.cpp
