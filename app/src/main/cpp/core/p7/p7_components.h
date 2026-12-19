@@ -99,7 +99,7 @@ public:
    const uint32_t id=detail::u32(image_,p),ram=detail::u32(image_,p+4),size=detail::u32(image_,p+8),bss=detail::u32(image_,p+12),fid=detail::u32(image_,p+24);
    if(fid>=fatCount)return false;
    const size_t fp=ao+size_t(fid)*8;const uint32_t start=detail::u32(image_,fp),end=detail::u32(image_,fp+4);
-   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size||bss>size)return false;
+   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size||bss>size||uint64_t(end-start)+bss!=size)return false;
    overlays_[id]={id,ram,size,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
   }
   return true;
