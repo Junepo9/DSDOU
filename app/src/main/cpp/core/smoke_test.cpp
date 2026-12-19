@@ -287,5 +287,73 @@ bool runP8IntegrationSmoke(){
   return true;
  }catch(...){return false;}
 }
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke()&&runP8IntegrationSmoke();}catch(...){return false;}}
+bool runP9IntegrationSmoke(){
+ try{
+  const auto image=testdata::makeSyntheticP9HomebrewImage();
+  loader::HomebrewMachine machine;
+  if(!loader::loadHomebrewImage(image.data(),image.size(),machine)||!machine.ready())return false;
+  auto& bus=machine.arm9Bus();
+  auto& arm7=machine.arm7Bus();
+  // Engine A: affine BG2/BG3, BG2 mosaic, WIN0 selection and a transparent 3D clear plane.
+  if(!bus.write8(0x04000240u,0x81u,memory::CpuArm9)||
+     !bus.write8(0x04000248u,0x81u,memory::CpuArm9))return false; // A -> Engine A BG, H -> Engine B BG
+  if(!bus.write16(0x0400000Cu,1u|(1u<<2)|(1u<<6)|(1u<<8),memory::CpuArm9)||
+     !bus.write16(0x0400000Eu,2u|(2u<<2)|(2u<<8),memory::CpuArm9))return false;
+  for(const uint32_t base:{0x04000020u,0x04000030u}){
+   if(!bus.write16(base,0x0100u,memory::CpuArm9)||
+      !bus.write16(base+2u,0,memory::CpuArm9)||
+      !bus.write16(base+4u,0,memory::CpuArm9)||
+      !bus.write16(base+6u,0x0100u,memory::CpuArm9)||
+      !bus.write32(base+8u,0,memory::CpuArm9)||
+      !bus.write32(base+12u,0,memory::CpuArm9))return false;
+  }
+  if(!bus.write16(0x06000800u,0,memory::CpuArm9)||
+     !bus.write16(0x06001000u,0,memory::CpuArm9)||
+     !bus.write16(0x05000002u,0x001Fu,memory::CpuArm9)||
+     !bus.write16(0x05000004u,0x03E0u,memory::CpuArm9))return false;
+  for(unsigned i=0;i<16;++i){
+   if(!bus.write32(0x06004000u+i*4u,0x01010101u,memory::CpuArm9)||
+      !bus.write32(0x06008000u+i*4u,0x02020202u,memory::CpuArm9))return false;
+  }
+  if(!bus.write16(0x04000040u,0x0080u,memory::CpuArm9)||
+     !bus.write16(0x04000044u,0x00C0u,memory::CpuArm9)||
+     !bus.write16(0x04000048u,(1u<<0)|(1u<<3)|(1u<<5),memory::CpuArm9)||
+     !bus.write16(0x0400004Au,(1u<<0)|(1u<<2)|(1u<<5),memory::CpuArm9)||
+     !bus.write16(0x0400004Cu,1u,memory::CpuArm9)||
+     !bus.write32(0x04000000u,2u|(1u<<16)|(1u<<8)|(1u<<10)|(1u<<11)|(1u<<13)|(1u<<3),memory::CpuArm9))return false;
+  // Engine B bottom screen: independent BG VRAM, palette and BG0 tile.
+  if(!bus.write16(0x04001008u,1u<<2,memory::CpuArm9)||
+     !bus.write16(0x06200000u,0,memory::CpuArm9)||
+     !bus.write16(0x05000402u,0x7C00u,memory::CpuArm9))return false;
+  for(unsigned i=0;i<16;++i)if(!bus.write32(0x06204000u+i*4u,0x01010101u,memory::CpuArm9))return false;
+  if(!bus.write32(0x04001000u,(1u<<16)|(1u<<8),memory::CpuArm9))return false;
+  // 3D FIFO: blue triangle over transparent rear plane, composited with affine 2D BGs.
+  if(!bus.write16(0x04000060u,0,memory::CpuArm9)||
+     !bus.write32(0x04000350u,0x7C00u,memory::CpuArm9)||
+     !bus.write16(0x04000354u,0x7FFFu,memory::CpuArm9))return false;
+  auto fifo=[&](uint32_t word){return bus.write32(0x04000400u,word,memory::CpuArm9);};
+  if(!fifo(0x15u)||!fifo(0x10u)||!fifo(1u)||!fifo(0x15u)||
+     !fifo(0x20u)||!fifo(0x7C00u)||
+     !fifo(0x29u)||!fifo((1u<<6)|(1u<<7)|(31u<<16))||
+     !fifo(0x40u)||!fifo(0u)||
+     !fifo(0x23u)||!fifo(0xFFF8FFF8u)||!fifo(0u)||
+     !fifo(0x23u)||!fifo(0xFFF80008u)||!fifo(0u)||
+     !fifo(0x23u)||!fifo(0x00080000u)||!fifo(0u)||
+     !fifo(0x41u))return false;
+  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame,repeat;
+  if(renderer.render(*machine.memoryMap,frame)!=gpu::RenderStatus::Rendered||
+     renderer.render(*machine.memoryMap,repeat)!=gpu::RenderStatus::Rendered)return false;
+  if(frame.width!=256||frame.height!=192||frame.bottomPixels.size()!=256u*192u)return false;
+  if(frame.pixels[0]!=0xFF00FF00u||frame.pixels[240]!=0xFFFF0000u||
+     frame.pixels[96u*256u+128u]!=0xFF0000FFu||frame.bottomPixels[0]!=0xFF0000FFu)return false;
+  if(hashPixels(frame.pixels)!=hashPixels(repeat.pixels)||
+     hashPixels(frame.bottomPixels)!=hashPixels(repeat.bottomPixels))return false;
+  // Preserve the ARM7 bus mapping and CPU smoke path alongside the new GPU fixture.
+  uint32_t arm7Entry=0;
+  if(!arm7.read32(machine.header.arm7.entryAddress,arm7Entry,memory::CpuArm7)||arm7Entry!=0xE3A00003u)return false;
+  return true;
+ }catch(...){return false;}
+}
+
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke()&&runP8IntegrationSmoke()&&runP9IntegrationSmoke();}catch(...){return false;}}
 }
