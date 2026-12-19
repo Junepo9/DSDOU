@@ -108,7 +108,7 @@ EncryptionInfo inspectEncryption(const uint8_t*image,std::size_t size){
   static constexpr uint8_t plain[8]={'e','n','c','r','y','O','b','j'},destroyed[8]={0xFF,0xDE,0xFF,0xE7,0xFF,0xDE,0xFF,0xE7};
   info.secureAreaIdPlaintext=std::equal(plain,plain+8,image+arm9);info.secureAreaIdDestroyed=std::equal(destroyed,destroyed+8,image+arm9);info.key1MayBeRequired=!info.secureAreaIdPlaintext&&!info.secureAreaIdDestroyed;
  }
- if(info.dsiUnitCode&&size>=0x230){info.dsiModcryptAdvertised=(image[0x1C]&2u)!=0;if(info.dsiModcryptAdvertised){uint32_t a1=le32(image+0x220),s1=le32(image+0x224),a2=le32(image+0x228),s2=le32(image+0x22C);info.modcryptRangesValid=(!s1||(a1>=kNdsHeaderBytes&&range(a1,s1,size)))&&(!s2||(a2>=kNdsHeaderBytes&&range(a2,s2,size));}}
+ if(info.dsiUnitCode&&size>=0x230){info.dsiModcryptAdvertised=(image[0x1C]&2u)!=0;if(info.dsiModcryptAdvertised){uint32_t a1=le32(image+0x220),s1=le32(image+0x224),a2=le32(image+0x228),s2=le32(image+0x22C);info.modcryptRangesValid=(!s1||(a1>=kNdsHeaderBytes&&range(a1,s1,size)))&&(!s2||(a2>=kNdsHeaderBytes&&range(a2,s2,size)));}}
  return info;
 }
 bool loadRomFile(const std::filesystem::path&source,const std::filesystem::path&romDirectory,RomImage&result,std::string&error){

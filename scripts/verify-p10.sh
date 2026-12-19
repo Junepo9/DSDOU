@@ -5,7 +5,8 @@ cd "$ROOT"
 HOST_BUILD_DIR="${HOST_BUILD_DIR:-build/host}"
 
 static_checks() {
-  bash -n scripts/verify-p10.sh scripts/install-device.sh
+  bash -n scripts/verify-p10.sh scripts/verify-rom-compat.sh scripts/install-device.sh
+  bash scripts/verify-rom-compat.sh --static-only
   local controller="app/src/main/java/com/dsdou/EmulatorController.kt"
   local activity="app/src/main/java/com/dsdou/MainActivity.kt"
   local jni="app/src/main/cpp/jni/jni_bridge.cpp"

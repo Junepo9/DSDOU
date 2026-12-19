@@ -1,4 +1,5 @@
 #include "ds_memory_map.h"
+#include "../rom/rom_image.h"
 #include "../gpu/geometry_engine.h"
 #include <cstdio>
 #include <fstream>
@@ -565,12 +566,29 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  // WindowRegion callbacks dereference cartRom_ at access time, so replacing
  // this shared region updates both CPU cartridge windows without remapping.
  cartRom_=std::move(candidateRom);
- uint64_t hash=1469598103934665603ull;
- for(uint8_t b:copy){hash^=b;hash*=1099511628211ull;}
- std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
- const auto path=saveDirectory_/name.str();
+ const std::string identity=rom::sha256Hex(copy.data(),copy.size());
+ if(identity.empty()){cartridgeLoadError_="could not compute canonical ROM SHA-256 identity";return false;}
+ const auto path=saveDirectory_/(identity+".sav");
+ const auto meta=std::filesystem::path(path.string()+".meta");
+ uint64_t legacyHash=1469598103934665603ull;
+ for(uint8_t b:copy){legacyHash^=b;legacyHash*=1099511628211ull;}
+ std::ostringstream legacyName;legacyName<<std::hex<<std::setw(16)<<std::setfill('0')<<legacyHash<<".sav";
+ const auto legacyPath=saveDirectory_/legacyName.str();
+ std::error_code migrationError;std::filesystem::create_directories(saveDirectory_,migrationError);
+ if(migrationError){cartridgeLoadError_="could not create save directory for SHA-256 identity";return false;}
+ auto migrate=[&](const std::filesystem::path&source,const std::filesystem::path&destination){
+  std::error_code ec;const bool sourceExists=std::filesystem::exists(source,ec);if(ec)return false;if(!sourceExists)return true;
+  const bool destinationExists=std::filesystem::exists(destination,ec);if(ec)return false;if(destinationExists)return true;
+  auto temporary=destination;temporary+=".migrate.tmp";
+  std::filesystem::copy_file(source,temporary,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return false;
+  std::filesystem::rename(temporary,destination,ec);
+  if(ec){const auto failure=ec;std::error_code ignored;std::filesystem::remove(temporary,ignored);ec=failure;return false;}
+  return true;
+ };
+ if(!migrate(legacyPath,path)||!migrate(std::filesystem::path(legacyPath.string()+".meta"),meta)){
+  cartridgeLoadError_="could not migrate legacy FNV-1a save to canonical SHA-256 path";return false;
+ }
  p7::BackupProfile profile=p7::detectBackupProfile(copy.data(),copy.size());
- auto meta=path;meta+=".meta";
  {
   std::ifstream in(meta);
   unsigned storedType=0;size_t storedSize=0;

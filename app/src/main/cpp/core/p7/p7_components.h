@@ -54,7 +54,7 @@ public:
   }
   cursor_+=4;remaining_-=4;return true;
  }
- bool seekRom(uint32_t address){if(uint64_t(address)>rom_.size())return fail("cartridge address is out of range");cursor_=address;return true;}
+ bool seekRom(uint32_t address){if(uint64_t(address)>=rom_.size())return fail("cartridge address is out of range");cursor_=address;return true;}
  uint32_t romCtrl()const{return romctrl_;}
  const std::string& error()const{return error_;}
 private:

@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify P10 static contracts
+      - name: Verify ROM compatibility and P10 static contracts
         run: bash scripts/verify-p10.sh --static-only
       - name: Install host toolchain
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++

@@ -171,8 +171,8 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
         h.arm7Overlay = {};
         optionalMetadataDisabled = true;
     } else {
-        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm9Overlay, limit, 32, 32);
-        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm7Overlay, limit, 32, 32);
+        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm9Overlay, limit, 1, 1);
+        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm7Overlay, limit, 1, 1);
     }
     if (h.bannerOffset != 0 &&
         (h.bannerOffset < kNdsHeaderBytes || h.bannerOffset >= limit)) {

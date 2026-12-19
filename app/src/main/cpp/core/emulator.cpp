@@ -1,6 +1,8 @@
 #include "emulator.h"
 #include "bios/bios_hle.h"
 #include "cpu/interpreter/interpreter.h"
+#include "rom/rom_image.h"
+#include <filesystem>
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -61,16 +63,18 @@ void Emulator::shutdown(){
 }
 bool Emulator::start(const std::string&path){
  if(path.empty()){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM path is empty.");}
- std::ifstream input(path,std::ios::binary|std::ios::ate);
- if(!input){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("Could not open ROM image: "+path);}
- const auto end=input.tellg();
- if(end<=0){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM image is empty or unreadable.");}
- if(uint64_t(end)>512ull*1024ull*1024ull){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM image exceeds the 512 MiB import limit.");}
- std::vector<uint8_t>bytes(static_cast<std::size_t>(end));input.seekg(0);
- if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))){
-  std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("Could not read the complete ROM image.");
+ std::filesystem::path saveDirectory;
+ {
+  std::lock_guard<std::mutex>lock(mutex_);
+  if(!initialized_)return failStartLocked("Emulator is not initialized.");
+  saveDirectory=saveDirectory_;
  }
- if(!startImage(bytes.data(),bytes.size())){
+ rom::RomImage imported;std::string error;
+ const auto romDirectory=saveDirectory.parent_path()/"roms";
+ if(!rom::loadRomFile(path,romDirectory,imported,error)){
+  std::lock_guard<std::mutex>lock(mutex_);return failStartLocked(error.empty()?"Could not normalize the selected ROM file.":error);
+ }
+ if(!startImage(imported.bytes.data(),imported.bytes.size())){
   std::lock_guard<std::mutex>lock(mutex_);
   const std::string message=lastError_.empty()?"NDS header or required sections are invalid.":lastError_;
   return failStartLocked(message);

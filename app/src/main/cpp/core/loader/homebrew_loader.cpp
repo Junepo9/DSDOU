@@ -1,4 +1,5 @@
 #include "homebrew_loader.h"
+#include "../rom/rom_image.h"
 #include <cstdint>
 #include <utility>
 #if defined(__ANDROID__)
@@ -24,6 +25,20 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  const auto parsed=rom::parseNdsHeader(image,size);
  if(!parsed)return fail(LoaderError::InvalidHeader,parsed.message.c_str(),parsed.error);
  const auto&h=parsed.header;
+ const auto encryption=rom::inspectEncryption(image,size);
+ std::string securityWarning;
+ if(encryption.secureAreaPresent){
+  if(encryption.secureAreaIdPlaintext)securityWarning="Secure Area ID is plaintext; no KEY1 ID decryption is required. ";
+  else if(encryption.secureAreaIdDestroyed)securityWarning="Secure Area ID has the BIOS-processed marker. ";
+  else if(encryption.key1MayBeRequired)securityWarning="Secure Area ID is not plaintext; KEY1 may be required. No decryption/bypass was performed; use a legally decrypted/normalized image. ";
+ }
+ if(encryption.key2TransportRelevant)securityWarning+="KEY2 is per-session cartridge transport; static ROM data cannot confirm session negotiation. ";
+ if(encryption.dsiModcryptAdvertised)securityWarning+=encryption.modcryptRangesValid?"DSi Modcrypt metadata is bounded; AES-CTR decryption is not implemented. ":"DSi Modcrypt metadata has invalid bounds; no decryption was attempted. ";
+ if(!securityWarning.empty()){
+#if defined(__ANDROID__)
+  __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","ROM security: %s",securityWarning.c_str());
+#endif
+ }
  if(!parsed.message.empty()){
 #if defined(__ANDROID__)
   __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","ROM compatibility: %s",parsed.message.c_str());
@@ -45,7 +60,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  // Deterministic direct-entry profile. Stack pointers are emulator policy, not BIOS state.
  candidate.arm9.resetForHomebrew(h.arm9.entryAddress,0x02400000u,0);
  candidate.arm7.resetForHomebrew(h.arm7.entryAddress,0x03810000u,0);
- std::string warning=parsed.message;
+ std::string warning=parsed.message+securityWarning;
  if(h.fnt.size>=8&&image[h.fnt.offset+6]!=0){
   p7::NitroRom optionalFilesystem;
   std::vector<uint8_t> romImage(image,image+size);

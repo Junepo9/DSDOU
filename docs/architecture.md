@@ -359,7 +359,7 @@ P7 adds a deliberately bounded homebrew cartridge path. It is not a claim of ret
 
 The memory map retains the loaded image as cartridge backing and exposes the implemented ROMCTRL, CARD_CMD, and CARD_DATA path to ARM9 and ARM7. The implemented command subset is the unencrypted header read and B7 main-data read. Invalid commands, out-of-range reads, and attempts to enter the encrypted Secure Area are rejected. KEY1/KEY2 setup, encrypted retail Secure Area handling, card DMA, and retail boot are not implemented.
 
-AUXSPI routes the backup-memory command subset through the slot control/data registers. Save files are keyed by a 64-bit FNV-1a ROM hash and stored under `files/dsdou/saves/<rom-hash>.sav`. Save replacement writes a temporary file and renames it into place. The current default machine profile uses 8 KiB EEPROM; this is not automatic detection of every cartridge's save hardware.
+AUXSPI routes the backup-memory command subset through the slot control/data registers. Save files are keyed by canonical SHA-256 of extracted NDS bytes and stored under `files/dsdou/saves/<sha256>.sav`. Existing P10 FNV-1a save files are copied to the matching SHA-256 path on first load; the legacy file is retained. Save replacement writes a temporary file and renames it into place. The current default machine profile uses 8 KiB EEPROM; this is not automatic detection of every cartridge's save hardware.
 
 ### NitroROM
 
@@ -603,7 +603,7 @@ P9 FIFO edge coverage includes packed command-byte ordering, invalid command IDs
 ### Backup persistence
 
 - Kotlin configures the native save directory at startup: `files/dsdou/saves/`.
-- Existing P7 SRAM/Flash/EEPROM detection and metadata are retained. Save identity is the native 64-bit FNV-1a hash of the ROM bytes; the resulting path is `files/dsdou/saves/<16-lowercase-hex-rom-hash>.sav`, with a companion metadata file.
+- Existing P7 SRAM/Flash/EEPROM detection and metadata are retained. Save identity is canonical SHA-256 over extracted NDS bytes; the path is `files/dsdou/saves/<64-lowercase-hex-sha256>.sav`, with companion metadata. Existing FNV-1a saves are copied to the SHA-256 path before opening; legacy files are retained.
 - Saves are atomically written through a temporary file and rename. The core flushes on pause, stop, shutdown, ROM replacement, and every 300 completed frames (approximately five seconds at 60 Hz). Periodic flushing is synchronous on the emulation worker and can cause a brief frame-time spike for larger Flash saves.
 - Catch2 verifies that a synthetic SRAM-profile homebrew image creates the expected ROM-hash-keyed 32 KiB save in a configured private-style directory on pause. The P10 lifecycle smoke is also part of `nativeSmokeTestCore()`, and therefore reachable through the JNI smoke entry point.
 
@@ -640,22 +640,35 @@ Deferred beyond P10:
 - Physical-device validation and performance/thermal measurements until the manual checklist is completed.
 
 
-## ROM compatibility hotfix (2026-12-20; partial implementation)
+## ROM compatibility hotfix (2026-12-20)
 
-Compatibility code remains outside the interpreter, AOT, GPU, audio, and scheduler. The first hotfix slices change the cartridge backing, legacy header parser, SAF importer, and loader diagnostics only.
+Compatibility normalization is confined to core/rom, core/loader, core/p7 and the Android SAF importer. CPU interpreter, GPU, SPU/audio, deterministic scheduler and AOT infrastructure are unchanged.
 
-Implemented on `main`:
-- Cartridge ROM backing is allocated to the supplied image length, with a 512 MiB hard safety cap; the former 16 MiB backing limit is removed. The two mapped cartridge windows resolve the current backing region at access time.
-- Header CRC-16 and logo CRC mismatches are warnings rather than launch blockers. DSi unit codes are accepted using the legacy DS-mode ARM9/ARM7 fields. Declared ROM size larger than the supplied bytes is advisory; actual supplied bytes remain the section-bounds authority.
-- Android SAF import sniffs ZIP and GZIP magic bytes irrespective of extension. ZIP import chooses the largest structurally plausible `.nds` entry. GZIP is decompressed before canonical SHA-256 naming. XZ, BZIP2, 7z and RAR are detected and return explicit unsupported-decoder errors.
-- Cartridge initialization now records a specific reason for null, empty, oversized, backing-allocation/write, or cartridge-device rejection. Loader rejection paths emit Android logcat diagnostics under `DSDOU/ROM`.
+### Canonical identity and import
 
-Known incomplete work (do not infer compatibility from the implemented slices):
-- Native `Emulator::start(path)` fallback does not yet decompress archives; archive handling currently occurs in Android SAF import.
-- XZ/BZIP2/7z/RAR extraction is not implemented.
-- Tolerant normalization does not yet repair missing/truncated ARM9/ARM7 payloads, remap unsafe load addresses, or normalize malformed FNT/FAT/overlay tables.
-- Retail KEY1 Secure Area and KEY2/Main Data cryptography is not implemented. Encrypted retail images may be diagnosed, but a successful header parse is not evidence of retail execution. No Nintendo BIOS, commercial ROM, or key table is bundled.
-- Save identity still uses the existing P10 64-bit FNV-1a path contract. Canonical SHA-256 identity has not yet been wired through native saves or the future AOT cache; do not change P10 save semantics until a migration-compatible design and tests exist.
-- Synthetic host coverage currently includes the >16 MiB cartridge backing and tolerant header cases. ZIP/GZIP extraction, execution-loop progress, trimmed/overdumped sections, transactional failure, and encrypted-ROM diagnostic fixtures remain to be added and verified.
+- Raw NDS, ZIP entries and GZIP streams normalize to the same NDS byte sequence. Canonical identity is lowercase SHA-256 of those bytes.
+- Native Emulator::start(path) sniffs magic bytes, accepts raw NDS, ZIP and GZIP irrespective of extension, validates required header and ARM9/ARM7 bounds, then atomically writes files/dsdou/roms/<sha256>.nds.
+- ZIP selection checks .nds central-directory entries largest-first, supports Stored and Deflate entries, verifies size and CRC-32, and bounds extraction to 512 MiB. ZIP64, encrypted entries and other compression methods are explicitly unsupported.
+- GZIP uses streaming zlib inflate with a 512 MiB output ceiling. XZ, BZIP2, 7z and RAR are detected and rejected with actionable messages; no incompatible archive library is bundled.
+- Android SAF writes the same canonical SHA-256 naming. Native saves use the same 64-character identity under files/dsdou/saves/; future P11 AOT caches should use files/dsdou/aot/<sha256>/.
+- Existing P10 FNV-1a saves are copied to the SHA-256 path on first load. Legacy files are retained; subsequent flushes write to the canonical path.
 
-P11 must consume the canonical normalized ROM identity once that identity is implemented. Keep AOT/interpreter differential tests downstream of this compatibility layer; do not put compatibility branches into either execution engine.
+### Header and optional-section policy
+
+- Header/logo CRC mismatches, zeroed logos, unusual header-size values, DSi unit codes and declared ROM sizes larger than supplied bytes are diagnostic warnings, not automatic rejection.
+- Required ARM9/ARM7 executable offsets, sizes, load ranges and entry points remain strictly bounded. Missing executable bytes are never synthesized.
+- Invalid optional FNT/FAT, overlay, banner and debug metadata is disabled or left unavailable with warnings. Malformed NitroROM filesystem tables do not block direct ARM9/ARM7 entry; file and overlay operations remain unavailable for that image.
+- Cartridge reads beyond a trimmed image tail return erased 0xFF bytes after a valid in-range seek. Seeking to or beyond EOF remains invalid. Cartridge backing is dynamically sized and capped at 512 MiB.
+
+### Secure Area, KEY1, KEY2 and DSi Modcrypt
+
+- The loader identifies a Secure Area candidate from the ARM9 source range and checks the first eight bytes for the plaintext encryObj ID or BIOS-processed E7FFDEFF marker. Other IDs are reported as potentially KEY1-protected, not conclusively encrypted or decrypted automatically.
+- KEY2 is a per-session cartridge transfer stream, not a static ciphertext marker in a ROM file. The loader reports that KEY2 transport may be relevant but cannot infer successful negotiation from static bytes.
+- DSi unit-code and Modcrypt flag/region metadata are detected and region bounds checked. AES-CTR Modcrypt decryption is not implemented.
+- There is no retail KEY1/KEY2 or DSi Modcrypt decryption, no BIOS/key-table bundling, and no bypass that pretends encrypted instructions are plaintext. The supported legal route is to use homebrew or a user-owned image already lawfully decrypted/normalized with tools and keys the user is authorized to use. DSDOU validates structure; it does not provide keys or decrypt retail content.
+
+### Verification and boundaries
+
+- Host tests cover >16 MiB cartridge backing, CRC/logo tolerance, DSi legacy-field fallback, optional metadata fallback, trimmed-tail bus fill, raw/ZIP/GZIP SHA-256 identity, native ZIP/GZIP launch, Secure Area marker classification, DSi Modcrypt metadata, FNV save migration and runFrame instruction progress.
+- Android CI builds the arm64 debug APK. It is not a physical Android 10 runtime test or proof of commercial retail compatibility.
+- No changes are made to CPU interpreter, GPU renderer, SPU/audio mixer, deterministic scheduler or AOT. P0-P10 framebuffer golden constants and deterministic audio fixtures are unchanged.
