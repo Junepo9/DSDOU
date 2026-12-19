@@ -158,8 +158,7 @@ TEST_CASE("P6 extended bitmap BG supports indexed 256-color pixels and transpare
  REQUIRE(bus.write16(0x0400000E,(1u<<7)|(1u<<8),memory::CpuArm9)); // indexed bitmap, screen base 1
  REQUIRE(bus.write16(0x05000000,0x03E0,memory::CpuArm9)); // green backdrop
  REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // palette[1] red
- REQUIRE(bus.write8(0x06004000,1,memory::CpuArm9)); // first bitmap pixel -> palette[1]
- REQUIRE(bus.write8(0x06004001,0,memory::CpuArm9)); // second pixel -> transparent backdrop
+ REQUIRE(bus.write16(0x06004000,1,memory::CpuArm9)); // first bitmap pixel -> palette[1], second -> transparent
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
