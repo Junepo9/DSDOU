@@ -137,7 +137,7 @@ private:
 enum class BackupType:uint8_t{Eeprom,Sram,Flash};
 struct BackupProfile{BackupType type=BackupType::Eeprom;size_t size=8192;bool markerMatched=false;};
 inline BackupProfile detectBackupProfile(const uint8_t*image,size_t size){
- auto has=[&](const char*marker){const size_t n=std::char_traits<char>::length(marker);return image&&size>=n&&std::search(image,image+size,marker,marker+n)!=image+size;};
+ auto has=[&](const char*marker){const size_t n=std::char_traits<char>::length(marker);if(!image||size<n)return false;for(size_t p=0;p+n<=size;p+=4)if(std::equal(image+p,image+p+n,marker))return true;return false;};
  if(has("FLASH1M_V"))return {BackupType::Flash,131072,true};
  if(has("FLASH2M_V"))return {BackupType::Flash,262144,true};
  if(has("FLASH512_V")||has("FLASH_V"))return {BackupType::Flash,65536,true};
