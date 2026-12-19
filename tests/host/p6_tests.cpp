@@ -186,7 +186,7 @@ TEST_CASE("P6 Engine A Mode 5 BG2 renders direct-color bitmap pixels") {
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
- REQUIRE(frame.pixels[128]==0xFFFFFFFFu); // outside bitmap uses backdrop
+ REQUIRE(frame.pixels[128]==0xFF000000u); // outside bitmap uses the default black backdrop
 }
 
 TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffer") {
