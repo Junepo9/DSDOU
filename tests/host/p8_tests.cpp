@@ -81,7 +81,7 @@ TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return
   {cpu::ExceptionKind::Fiq,cpu::ProcessorMode::Fiq,0x1C,0x02000104,4,0,true}};
  for(const auto& item:cases){
   cpu::Arm7State c;c.resetForHomebrew(0x02000100);c.cpsr.setFlag(1u<<7,false);c.cpsr.setFlag(1u<<6,false);
-  const uint32_t old=c.getCpsr();REQUIRE(c.enterException(item.kind)==cpu::ExceptionEntryStatus::Entered);
+  c.r[15]=item.entryPc;const uint32_t old=c.getCpsr();REQUIRE(c.enterException(item.kind)==cpu::ExceptionEntryStatus::Entered);
   REQUIRE(c.cpsr.mode()==item.mode);REQUIRE(c.r[15]==item.vector);REQUIRE(c.r[14]==item.entryPc+item.lrOffset);
   REQUIRE((c.getCpsr()&(1u<<7))!=0);REQUIRE(((c.getCpsr()>>6)&1u)==(item.fiqMask?1u:0u));
   uint32_t saved=0;
@@ -168,9 +168,9 @@ TEST_CASE("P8 Thumb PUSH POP SP adjustment and LDMIA STMIA execute","[p8][thumb]
  f.thumb(0x02000024,0xC203); // STMIA r2!,{r0,r1}
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[2]==0x02000148);c.r[0]=0;c.r[1]=0;
- f.thumb(0x02000026,0xCA03); // LDMIA r2!,{r0,r1}
+ c.r[2]=0x02000140;f.thumb(0x02000026,0xCA03); // LDMIA r2!,{r0,r1}
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
- REQUIRE(c.r[0]==0xAABBCCDD);REQUIRE(c.r[1]==0x11223344);REQUIRE(c.r[2]==0x02000150);
+ REQUIRE(c.r[0]==0xAABBCCDD);REQUIRE(c.r[1]==0x11223344);REQUIRE(c.r[2]==0x02000148);
 }
 
 TEST_CASE("P8 ARM9 CLZ and saturating Q arithmetic are ARMv5TE-only","[p8][arm9][armv5te]"){
