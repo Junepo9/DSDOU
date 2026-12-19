@@ -9,11 +9,34 @@ bool condition(uint32_t c,const Cpsr&s){
  switch(c){case 0:return z;case 1:return !z;case 2:return carry;case 3:return !carry;case 4:return n;case 5:return !n;case 6:return v;case 7:return !v;case 8:return carry&&!z;case 9:return !carry||z;case 10:return n==v;case 11:return n!=v;case 12:return !z&&(n==v);case 13:return z||(n!=v);case 14:return true;default:return false;}
 }
 uint32_t ror(uint32_t x,unsigned n){n&=31;return n?(x>>n)|(x<<(32-n)):x;}
-uint32_t operand2(uint32_t x,const std::array<uint32_t,16>&r){
- if(x&(1u<<25))return ror(x&255u,((x>>8)&15)*2);
- unsigned rm=x&15;uint32_t v=rm==15?r[15]+8:r[rm];unsigned type=(x>>5)&3,amount=(x>>7)&31;
- if(x&(1u<<4))amount=r[(x>>8)&15]&255;
- switch(type){case 0:return amount>=32?0:v<<amount;case 1:return amount>=32?0:v>>amount;case 2:return amount>=32?((v&0x80000000)?0xffffffff:0):uint32_t(int32_t(v)>>amount);default:return ror(v,amount?amount:1);}
+uint32_t operand2(uint32_t x,const std::array<uint32_t,16>&r,bool&carry,bool carryIn){
+ if(x&(1u<<25)){
+  const unsigned rotate=((x>>8)&15u)*2u;const uint32_t value=ror(x&255u,rotate);
+  carry=rotate?((value>>31)!=0):carryIn;return value;
+ }
+ const unsigned rm=x&15u;uint32_t value=rm==15?r[15]+8u:r[rm];
+ const unsigned type=(x>>5)&3u;const bool byRegister=(x&(1u<<4))!=0;
+ unsigned amount=byRegister?(r[(x>>8)&15u]&255u):((x>>7)&31u);
+ if(byRegister&&(x&(1u<<7)))return value; // reserved encoding is rejected by decoder in the full ISA path
+ if(!byRegister&&type==3&&amount==0){const bool oldCarry=carryIn;carry=(value&1u)!=0;return (uint32_t(oldCarry)<<31)|(value>>1);}
+ if(amount==0)return value;
+ switch(type){
+ case 0:
+  if(amount<32){carry=((value>>(32-amount))&1u)!=0;return value<<amount;}
+  if(amount==32){carry=(value&1u)!=0;return 0;}
+  carry=false;return 0;
+ case 1:
+  if(amount<32){carry=((value>>(amount-1))&1u)!=0;return value>>amount;}
+  if(amount==32){carry=(value>>31)!=0;return 0;}
+  carry=false;return 0;
+ case 2:
+  if(amount<32){carry=((value>>(amount-1))&1u)!=0;return uint32_t(int32_t(value)>>amount);}
+  carry=(value>>31)!=0;return carry?0xFFFFFFFFu:0u;
+ default:
+  amount&=31u;
+  if(amount==0){carry=(value>>31)!=0;return value;}
+  value=ror(value,amount);carry=(value>>31)!=0;return value;
+ }
 }
 void setNz(Cpsr&s,uint32_t v){s.setFlag(1u<<31,(v>>31)!=0);s.setFlag(1u<<30,v==0);}
 void setAddFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);uint64_t wide=uint64_t(a)+b;s.setFlag(1u<<29,(wide>>32)!=0);s.setFlag(1u<<28,((~(a^b)&(a^v))>>31)!=0);}
@@ -207,11 +230,37 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
  return result(c,StepStatus::Unimplemented,0,op);
 }
 template<class S> StepResult executeDataProcessing(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){
- const unsigned op=(raw>>21)&15,rn=(raw>>16)&15,rd=(raw>>12)&15;const uint32_t a=rn==15?at+8:c.r[rn],b=operand2(raw,c.r);uint32_t v=0;bool writes=true,logical=false,carry=c.cpsr.c(),overflow=c.cpsr.v();
- switch(op){case 0:v=a&b;logical=true;break;case 1:v=a^b;logical=true;break;case 2:v=a-b;carry=a>=b;overflow=((a^b)&(a^v))>>31;break;case 3:v=b-a;carry=b>=a;overflow=((b^a)&(b^v))>>31;break;case 4:{uint64_t wide=uint64_t(a)+b;v=uint32_t(wide);carry=(wide>>32)!=0;overflow=(~(a^b)&(a^v))>>31;break;}case 8:v=a&b;writes=false;logical=true;break;case 10:v=a-b;writes=false;carry=a>=b;overflow=((a^b)&(a^v))>>31;break;case 12:v=a|b;logical=true;break;case 13:v=b;logical=true;break;case 14:v=a&~b;logical=true;break;case 15:v=~b;logical=true;break;default:return result(c,StepStatus::Unimplemented,0,raw);}
- const bool setFlags=(raw&(1u<<20))!=0;if(writes&&rd==15&&setFlags)return result(c,StepStatus::Unimplemented,0,raw);
+ const unsigned op=(raw>>21)&15,rn=(raw>>16)&15,rd=(raw>>12)&15;
+ const uint32_t a=rn==15?at+8:c.r[rn];bool shifterCarry=c.cpsr.c();
+ const uint32_t b=operand2(raw,c.r,shifterCarry,c.cpsr.c());const bool carryIn=c.cpsr.c();
+ uint32_t v=0;bool writes=true,logical=false,carry=carryIn,overflow=c.cpsr.v();
+ switch(op){
+ case 0:v=a&b;logical=true;break;
+ case 1:v=a^b;logical=true;break;
+ case 2:v=a-b;carry=a>=b;overflow=((a^b)&(a^v))>>31;break;
+ case 3:v=b-a;carry=b>=a;overflow=((b^a)&(b^v))>>31;break;
+ case 4:{const uint64_t wide=uint64_t(a)+b;v=uint32_t(wide);carry=(wide>>32)!=0;overflow=((~(a^b)&(a^v))>>31)!=0;break;}
+ case 5:{const uint64_t wide=uint64_t(a)+b+(carryIn?1u:0u);v=uint32_t(wide);carry=(wide>>32)!=0;const int64_t signedWide=int64_t(int32_t(a))+int64_t(int32_t(b))+(carryIn?1:0);overflow=signedWide>INT32_MAX||signedWide<INT32_MIN;break;}
+ case 6:{const uint64_t sub=uint64_t(b)+(carryIn?0u:1u);v=a-uint32_t(sub);carry=uint64_t(a)>=sub;const int64_t signedWide=int64_t(int32_t(a))-int64_t(int32_t(b))-(carryIn?0:1);overflow=signedWide>INT32_MAX||signedWide<INT32_MIN;break;}
+ case 7:{const uint64_t sub=uint64_t(a)+(carryIn?0u:1u);v=b-uint32_t(sub);carry=uint64_t(b)>=sub;const int64_t signedWide=int64_t(int32_t(b))-int64_t(int32_t(a))-(carryIn?0:1);overflow=signedWide>INT32_MAX||signedWide<INT32_MIN;break;}
+ case 8:v=a&b;writes=false;logical=true;break;
+ case 9:v=a^b;writes=false;logical=true;break;
+ case 10:v=a-b;writes=false;carry=a>=b;overflow=((a^b)&(a^v))>>31;break;
+ case 11:{const uint64_t wide=uint64_t(a)+b;v=uint32_t(wide);writes=false;carry=(wide>>32)!=0;overflow=((~(a^b)&(a^v))>>31)!=0;break;}
+ case 12:v=a|b;logical=true;break;
+ case 13:v=b;logical=true;break;
+ case 14:v=a&~b;logical=true;break;
+ case 15:v=~b;logical=true;break;
+ default:return result(c,StepStatus::Unimplemented,0,raw);
+ }
+ const bool setFlags=(raw&(1u<<20))!=0;
+ if(writes&&rd==15&&setFlags){
+  bool valid=false;const uint32_t saved=readSpsr(c,valid);
+  if(!valid)return result(c,StepStatus::Unimplemented,0,raw);
+  c.setCpsr(saved);c.writePc(v);return result(c,StepStatus::Branch,3,raw);
+ }
  if(writes){if(rd==15){c.writePc(v);return result(c,StepStatus::Branch,3,raw);}c.r[rd]=v;}
- if(setFlags){setNz(c.cpsr,v);if(!logical){c.cpsr.setFlag(1u<<29,carry);c.cpsr.setFlag(1u<<28,overflow);}}
+ if(setFlags){setNz(c.cpsr,v);if(logical)c.cpsr.setFlag(1u<<29,shifterCarry);else{c.cpsr.setFlag(1u<<29,carry);c.cpsr.setFlag(1u<<28,overflow);}}
  c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);
 }
 template<class S> StepResult executeTransfer(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
