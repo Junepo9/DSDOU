@@ -23,6 +23,6 @@ struct HomebrewMachine{
  memory::MemoryBus& arm7Bus(){return memoryMap->arm7Bus();}
 };
 struct LoadResult{LoaderError error=LoaderError::None;rom::HeaderError headerError=rom::HeaderError::None;std::string message;explicit operator bool()const{return error==LoaderError::None;}};
-LoadResult loadHomebrewImage(const uint8_t*,std::size_t,HomebrewMachine&);
+LoadResult loadHomebrewImage(const uint8_t*,std::size_t,HomebrewMachine&,const std::filesystem::path& saveDirectory="files/dsdou/saves");
 const char* loaderErrorMessage(LoaderError);
 }
