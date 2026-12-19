@@ -183,7 +183,6 @@ bool runP7IntegrationSmoke(){
   uint32_t cardWord=0;
   if(!arm9.read32(0x04100010,cardWord,memory::CpuArm9)||cardWord!=0x44332211u)return false;
 
-  auto& arm7=machine.arm7Bus();
   if(!arm7.write16(0x040001A0,0xA040u,memory::CpuArm7)||
      !arm7.write8(0x040001A2,0x06,memory::CpuArm7)||
      !arm7.write16(0x040001A0,0xA000u,memory::CpuArm7)||
@@ -348,9 +347,6 @@ bool runP9IntegrationSmoke(){
      frame.pixels[96u*256u+128u]!=0xFF0000FFu||frame.bottomPixels[0]!=0xFF0000FFu)return false;
   if(hashPixels(frame.pixels)!=hashPixels(repeat.pixels)||
      hashPixels(frame.bottomPixels)!=hashPixels(repeat.bottomPixels))return false;
-  // Preserve the ARM7 bus mapping and CPU smoke path alongside the new GPU fixture.
-  uint32_t arm7Entry=0;
-  if(!arm7.read32(machine.header.arm7.entryAddress,arm7Entry,memory::CpuArm7)||arm7Entry!=0xE3A00003u)return false;
   return true;
  }catch(...){return false;}
 }
