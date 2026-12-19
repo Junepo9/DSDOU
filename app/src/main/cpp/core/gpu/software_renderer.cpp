@@ -316,7 +316,19 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      ok=sampleTextPixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],sx,sy,sample);
     }else{
      if((cnt[bg]&(1u<<7))==0){unsupported=true;continue;}
-     ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],sx,sy,sample);
+     const int64_t fx=reference[bg][0]+int64_t(affine[bg][0])*sx+int64_t(affine[bg][1])*sy;
+     const int64_t fy=reference[bg][1]+int64_t(affine[bg][2])*sx+int64_t(affine[bg][3])*sy;
+     auto floor8=[](int64_t value)->int64_t{return value>=0?value/256:-(((-value)+255)/256);};
+     int64_t bx=floor8(fx),by=floor8(fy);
+     static constexpr uint32_t bitmapWidths[4]={128,256,512,512};
+     static constexpr uint32_t bitmapHeights[4]={128,256,256,512};
+     const unsigned bitmapSize=(cnt[bg]>>14)&3u;
+     const int64_t bitmapWidth=bitmapWidths[bitmapSize],bitmapHeight=bitmapHeights[bitmapSize];
+     if(cnt[bg]&(1u<<13)){
+      bx=(bx%bitmapWidth+bitmapWidth)%bitmapWidth;
+      by=(by%bitmapHeight+bitmapHeight)%bitmapHeight;
+     }else if(bx<0||by<0||bx>=bitmapWidth||by>=bitmapHeight)continue;
+     ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],uint32_t(bx),uint32_t(by),sample);
     }
     if(!ok)return RenderStatus::InvalidMemory;
     const unsigned priority=cnt[bg]&3u;
