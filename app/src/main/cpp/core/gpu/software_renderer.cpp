@@ -141,7 +141,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
    const unsigned matrix=(attr1>>9)&31u;
    uint16_t raw[4]{};
    for(unsigned n=0;n<4;++n)
-    if(!read16(bus,oamBase+(matrix*4u+n)*8u+6u,*reinterpret_cast<uint16_t*>(&raw[n])))return false;
+    if(!read16(bus,oamBase+(matrix*4u+n)*8u+6u,raw[n]))return false;
    pa=int16_t(raw[0]);pb=int16_t(raw[1]);pc=int16_t(raw[2]);pd=int16_t(raw[3]);
   }
   const bool color256=(attr0&(1u<<13))!=0;
