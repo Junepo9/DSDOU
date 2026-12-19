@@ -45,7 +45,8 @@ private:
  bool insidePrimitive_=false,unsupported_=false,stackError_=false;
  mutable bool unsupportedTextureSeen_=false,unsupportedFeatureSeen_=false;
  std::vector<Vertex> primitiveVertices_;
- std::vector<Triangle> triangles_;
+ std::vector<Triangle> triangles_,completedTriangles_;
+ bool swapReady_=false;
  std::deque<uint8_t> queuedCommands_;
  uint8_t pendingCommand_=0,portPendingCommand_=0;
  unsigned pendingCount_=0,portPendingCount_=0;
