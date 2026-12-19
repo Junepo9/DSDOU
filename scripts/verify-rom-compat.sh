@@ -20,7 +20,7 @@ static_checks() {
   grep -Fq 'retail KEY1/KEY2' docs/architecture.md
 }
 static_checks
-if [[ "$1" == "--static-only" ]]; then echo "ROM compatibility static checks passed."; exit 0; fi
+if [[ "${1:-}" == "--static-only" ]]; then echo "ROM compatibility static checks passed."; exit 0; fi
 if [[ $# -gt 0 ]]; then echo "Usage: $0 [--static-only]" >&2; exit 2; fi
 cmake -S tests/host -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host --parallel

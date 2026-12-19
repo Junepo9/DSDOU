@@ -292,26 +292,60 @@ gradle --no-daemon :app:assembleDebug
 No Nintendo BIOS, firmware, commercial ROMs, Nintendo logo assets, encryption keys, or copied Nintendo/emulator code are bundled or distributed. BIOS behavior is clean-room HLE and contains no Nintendo BIOS code. Use only homebrew images and other material you are authorized to use. Do not share or distribute copyrighted dumps. DSDOU is not affiliated with Nintendo. Test fixtures are synthetic hand-encoded programs and data. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
 
 
-## ROM compatibility hotfix — partial, CI pending
+## ROM compatibility hotfix — implemented with explicit retail limits
 
-The 2026-12-20 compatibility work is in progress and does **not** yet establish universal ROM compatibility.
+The compatibility layer is implemented in core/rom, core/loader, core/p7 and the Android SAF importer. It does not add branches to the CPU interpreter, GPU renderer, SPU/audio mixer, deterministic scheduler or AOT infrastructure.
 
-Implemented:
-- Cartridge backing now scales to the supplied image size up to a 512 MiB safety cap; the old 16 MiB cap is removed.
-- Bad/zeroed logo checksums and bad header CRC-16 are warnings rather than immediate launch blockers.
-- DSi unit codes are accepted using the legacy DS-mode ARM9/ARM7 fields.
-- Android SAF import now detects ZIP and GZIP by magic bytes even when the document is named `.nds`. ZIP import selects the largest plausible `.nds` entry and GZIP is decompressed automatically before SHA-256 file naming.
-- XZ, BZIP2, 7z and RAR signatures are detected with explicit unsupported-decoder messages.
-- Cartridge initialization failures now retain specific sub-reasons and emit Android logcat diagnostics under `DSDOU/ROM`.
+### Supported import and normalization
 
-Not yet implemented or verified:
-- Native `start(path)` ZIP/GZIP fallback.
-- XZ/BZIP2/7z/RAR extraction.
-- Full trimmed/overdumped payload normalization, missing FNT/FAT/overlay defaults, and malformed-section repair.
-- Retail KEY1 Secure Area / KEY2 Main Data decryption. No Nintendo BIOS, proprietary key tables, or commercial ROMs are bundled. Encrypted retail execution is not claimed.
-- Canonical normalized SHA-256 identity in native saves and future AOT caches. Existing P10 FNV-1a save identity remains unchanged pending a migration design.
-- Full synthetic ZIP/GZIP, encrypted, trimmed, transactional and runFrame regression coverage.
+- Raw NDS, ZIP and GZIP are detected by magic bytes, independent of filename extension. Native Emulator::start(path) and Android SAF import both accept ZIP/GZIP inputs.
+- ZIP import chooses the largest structurally valid .nds entry, supports Stored and Deflate compression, verifies extracted size and CRC-32, and enforces a 512 MiB extraction limit. ZIP64, encrypted ZIP entries and other compression methods are not supported.
+- GZIP is decompressed with bounded zlib streaming. XZ, BZIP2, 7z and RAR are detected and produce explicit messages; no archive decoder with incompatible licensing is bundled.
+- Normalized NDS bytes are named files/dsdou/roms/<64-lowercase-hex-sha256>.nds. Raw, ZIP and GZIP representations of the same NDS bytes have the same tested SHA-256 identity.
+- Native saves use the same SHA-256 under files/dsdou/saves/<sha256>.sav. Existing P10 FNV-1a save and metadata files are copied forward to the SHA-256 path on first load; legacy files are retained. Future P11 AOT identity should use files/dsdou/aot/<sha256>/.
 
-**Verification:** P10 baseline remains [CI run #555](https://github.com/Junepo9/DSDOU/actions/runs/50504651378), reported as 3,780 assertions in 209 test cases with Android arm64 APK success. The compatibility commits have not yet completed a post-hotfix CI run. Do not use an APK from the baseline run as evidence of these changes; wait for a successful compatibility CI artifact.
+### Header, optional sections and cartridge reads
 
-Implementation plan: [ROM compatibility hotfix plan](docs/superpowers/plans/2026-12-20-rom-compatibility-hotfix-plan.md). Architecture boundaries and deferred work: [docs/architecture.md](docs/architecture.md).
+- Cartridge backing scales to the supplied ROM length up to a 512 MiB cap; the old 16 MiB limit is removed.
+- Bad/zeroed logo data, header CRC-16 mismatches, unusual header-size values and DSi unit codes are tolerated with diagnostics. Supplied bytes—not a larger declared ROM size—are authoritative for bounds.
+- Required ARM9/ARM7 executable offsets, sizes, load ranges and entry points remain enforced. Missing executable payload bytes are not synthesized.
+- Malformed optional FNT/FAT, overlay, banner and debug metadata is disabled or left unavailable with warnings. A malformed NitroROM filesystem table does not block direct ARM9/ARM7 entry.
+- Reads beyond a trimmed image tail return erased 0xFF bytes after a valid seek. Seeking to or beyond EOF remains invalid. Overdumped trailing bytes are accepted when required executable bounds remain valid.
+
+### Secure Area and encryption boundary
+
+- Secure Area presence and the first-eight-byte ID are classified as plaintext encryObj, BIOS-processed E7FFDEFF, zero-filled homebrew bypass, or unknown/potentially KEY1-protected.
+- The zero-filled BIOS-safe bypass is recognized only when the first 0x800 bytes are zero and the ARM9 entry is beyond that prefix. The loader does not claim to decrypt it.
+- KEY2 is a per-session cartridge transport stream; a static ROM file cannot prove successful KEY2 negotiation. The loader reports when that transport may be relevant.
+- DSi Modcrypt flags and region bounds are detected. AES-CTR Modcrypt decryption is not implemented. Retail KEY1/KEY2 and DSi encrypted execution are not claimed as supported.
+- No Nintendo BIOS, firmware, proprietary key tables, commercial ROMs, or Nintendo assets are bundled. The legal route for protected content is to use an image the user is authorized to use and has already lawfully decrypted/normalized with authorized tools and keys.
+
+### Verification evidence
+
+The implementation commit was verified by [GitHub Actions run #579](https://github.com/Junepo9/DSDOU/actions/runs/50515101388) on commit d0f30a1e36811acef0bd5b3f93ddee4ef24c14a6.
+
+Raw Catch2 reporter output:
+
+```
+RNG seed: 1767180172
+All tests passed (3858 assertions in 217 test cases)
+```
+
+The same run passed the Android arm64 debug APK build and uploaded artifact [dsdou-debug-apk (artifact 17320159656)](https://api.github.com/repos/Junepo9/DSDOU/actions/artifacts/17320159656/zip). Artifact SHA-256: 0f84d22f20e91f705665137b60f91d6a027cb1c04a93851e316b28c3475af75a.
+
+Key hotfix commits:
+- Native archive and SHA-256 implementation: [67df67e](https://github.com/Junepo9/DSDOU/commit/67df67ed04f1ccd255dbdda2b9160a3bd0f3e38b)
+- Save-directory lifecycle preservation and Secure Area bypass classification: [d0f30a1](https://github.com/Junepo9/DSDOU/commit/d0f30a1e36811acef0bd5b3f93ddee4ef24c14a6)
+- Regression-first archive/identity/encryption fixtures: [5e43899](https://github.com/Junepo9/DSDOU/commit/5e43899cea12d5628153ee079000aabd3d4d9d9d)
+
+### Android 10 retest
+
+1. Download the dsdou-debug-apk artifact ZIP from the Actions run above and extract app-debug.apk.
+2. Install it on an Android 10+ arm64 device with USB debugging enabled: adb install -r app-debug.apk.
+3. Launch DSDOU and select a lawful homebrew .nds, .zip or .gz with Pick ROM. Confirm the import succeeds and the app starts.
+4. Test an archive whose filename ends in .nds to verify magic-byte detection is independent of extension.
+5. Verify both DS screens, input, run/pause/resume/stop, and a supported SRAM/Flash/EEPROM save. Restart and confirm the save persists under the SHA-256 filename.
+6. Capture native diagnostics with adb logcat -s DSDOU/ROM DSDOU AndroidRuntime. Report any device-only failure; CI is not a substitute for physical-device validation.
+
+Run the host compatibility checks with bash scripts/verify-rom-compat.sh --static-only, or run its host build and tests without arguments. The combined project verification remains bash scripts/verify-p10.sh.
+
