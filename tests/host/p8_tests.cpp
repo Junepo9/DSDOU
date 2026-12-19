@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "cpu/arm9/arm9_state.h"
+#include "core/smoke_test.h"
 #include "cpu/arm7/arm7_state.h"
 #include "cpu/interpreter/interpreter.h"
 #include "bios/bios_hle.h"
@@ -305,4 +306,8 @@ TEST_CASE("P8 ARM single transfers support shifted register address offsets","[p
  f.arm(0x02000004,0xE7835104); // STR r5,[r3,r4,LSL #2]
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  uint32_t stored=0;REQUIRE(f.bus.read32(0x0200012C,stored,memory::CpuArm9));REQUIRE(stored==0xAABBCCDD);
+}
+
+TEST_CASE("P8 synthetic end-to-end CPU cartridge DMA overlay save and BIOS smoke","[p8][integration]"){
+ REQUIRE(runP8IntegrationSmoke());
 }
