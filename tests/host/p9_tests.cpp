@@ -565,3 +565,22 @@ TEST_CASE("P9 A3I5 textured quad rasterizes deterministically","[p9][3d][texture
  for(uint32_t pixel:second.pixels){hashB^=pixel;hashB*=1099511628211ull;}
  REQUIRE(hashA!=0u);REQUIRE(hashA==hashB);
 }
+
+
+TEST_CASE("P9 coordinate matrix stack accepts 31 entries and flags the next push","[p9][3d][matrix][stack]"){
+ gpu::GeometryEngine geometry;
+ REQUIRE(geometry.writePort(0x10u,1u)); // Position matrix mode
+ for(unsigned i=0;i<31;++i)REQUIRE(geometry.writePort(0x11u,0u));
+ REQUIRE((geometry.readStatus()&(1u<<15))==0u);
+ REQUIRE(geometry.writePort(0x11u,0u));
+ REQUIRE((geometry.readStatus()&(1u<<15))!=0u);
+}
+
+TEST_CASE("P9 geometry FIFO distinguishes invalid padding from known unsupported commands","[p9][3d][fifo][unsupported]"){
+ gpu::GeometryEngine geometry;
+ REQUIRE(geometry.writeFifo(0x000000FEu)); // Invalid packed command IDs are NOP padding.
+ REQUIRE_FALSE(geometry.unsupportedCommandSeen());
+ REQUIRE(geometry.writeFifo(0x00000021u)); // NORMAL is recognized but not implemented.
+ REQUIRE(geometry.writeFifo(0u));
+ REQUIRE(geometry.unsupportedCommandSeen());
+}
