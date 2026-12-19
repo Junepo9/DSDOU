@@ -42,6 +42,7 @@ jboolean nativeInit(JNIEnv*,jobject){
 }
 void nativeShutdown(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
+ g_audio.stop();
  if(g_window){ANativeWindow_release(g_window);g_window=nullptr;}
  if(g_emulator){g_emulator->shutdown();g_emulator.reset();}
 }
@@ -67,7 +68,8 @@ jint nativeRunFrame(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(!g_emulator)return 0;
  const jint frame=static_cast<jint>(g_emulator->runFrame());
- if(frame>0)presentFrame();
+ g_audio.service();
+ if(frame>0){const auto pcm=g_emulator->takeAudioSamples();g_audio.pushSamples(pcm.data(),pcm.size());presentFrame();}
  return frame;
 }
 void nativeSetSurface(JNIEnv*e,jobject,jobject surface){
