@@ -27,6 +27,7 @@ private:
  alignas(64) std::atomic<uint32_t> read_{0};
  std::atomic<bool> running_{false};
  std::atomic<bool> shutdownRequested_{false};
+ std::atomic<uint32_t> underrunSamples_{0};
 #if defined(__ANDROID__)
  AAudioStream* stream_=nullptr;
  static aaudio_data_callback_result_t dataCallback(AAudioStream*,void*,void*,int32_t);
