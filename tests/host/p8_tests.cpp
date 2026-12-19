@@ -378,3 +378,17 @@ TEST_CASE("P8 ARM7 cartridge-slot DMA timing 2 reads CARD_DATA into main RAM","[
  uint32_t value=0;REQUIRE(bus.read32(0x02000100,value,memory::CpuArm7));
  REQUIRE(value==0x78563412u);REQUIRE(map.arm7Dma().completedTransfers()==1);
 }
+
+TEST_CASE("P8 ARM9 CLZ and QADD family execute while ARM7 rejects v5TE-only encodings","[p8][arm9][arm7][dsp]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0;c.r[15]=0x02000000;f.arm(0x02000000,0xE16F0F11u); // CLZ r0,r1
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==32);
+ c.r[1]=0x00F00000;c.r[15]=0x02000004;f.arm(0x02000004,0xE16F0F11u);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==8);
+ c.r[1]=0x7FFFFFFF;c.r[2]=1;c.r[15]=0x02000008;f.arm(0x02000008,0xE1020051u); // QADD r0,r1,r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x7FFFFFFFu);REQUIRE(c.cpsr.value&(1u<<27));
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);
+ REQUIRE(f.bus.write32(0x02000000,0xE16F0F11u,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
+}
