@@ -20,19 +20,13 @@ bool rangeWithin(uint32_t offset, uint32_t size, std::size_t limit) {
     return offset <= limit && size <= limit - offset;
 }
 
-bool validText(const char* text, std::size_t size, bool requireNonEmpty) {
-    bool found = false;
-    bool ended = false;
+bool hasNonStandardTitleByte(const char* text, std::size_t size) {
     for (std::size_t i = 0; i < size; ++i) {
         const unsigned char c = static_cast<unsigned char>(text[i]);
-        if (c == 0) {
-            ended = true;
-            continue;
-        }
-        if (ended || c < 0x20 || c > 0x7E) return false;
-        found = true;
+        if (c == 0x00 || c == 0x20 || (c >= 0x21 && c <= 0x7E)) continue;
+        return true;
     }
-    return !requireNonEmpty || found;
+    return false;
 }
 
 bool validCode(const char* text, std::size_t size) {
@@ -127,8 +121,7 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     h.debugSize = read32(image + 0x164);
     h.debugRamAddress = read32(image + 0x168);
 
-    if (!validText(h.title.data(), h.title.size(), true))
-        return fail(HeaderError::InvalidTitle);
+    const bool nonStandardTitleBytes = hasNonStandardTitleByte(h.title.data(), h.title.size());
     if (!validCode(h.gameCode.data(), h.gameCode.size()))
         return fail(HeaderError::InvalidGameCode);
     if (!validCode(h.makerCode.data(), h.makerCode.size()))
@@ -190,6 +183,8 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
 
     HeaderParseResult result;
     result.header = h;
+    if (nonStandardTitleBytes)
+        result.message += "NDS title contains non-standard bytes; preserving raw title field. ";
     if (optionalMetadataDisabled)
         result.message += "Malformed optional ROM metadata was disabled; ARM9/ARM7 executable sections retained. ";
     if (h.unitCode != 0) result.message += "DSi unit code detected; using legacy DS-mode ARM9/ARM7 header fields. ";
