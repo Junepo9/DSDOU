@@ -120,3 +120,22 @@ TEST_CASE("P9 Engine B Mode 0 composes BG0 and BG1 with independent VRAM and pal
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.bottomPixels[0]==0xFFFF0000u);
 }
+
+TEST_CASE("P9 BG mosaic replicates the upper-left pixel of each mosaic cell","[p9][2d][mosaic]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000008,(1u<<7)|(1u<<6)|(1u<<2),memory::CpuArm9)); // BG0 8bpp, mosaic, charbase 1
+ REQUIRE(bus.write16(0x0400004C,2u,memory::CpuArm9)); // BG H-size = 3 pixels
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000006,0x7C00,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000008,0x7FFF,memory::CpuArm9));
+ REQUIRE(bus.write32(0x06004000,0x04030201u,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[1]==0xFFFF0000u);
+ REQUIRE(frame.pixels[2]==0xFFFF0000u);
+ REQUIRE(frame.pixels[3]==0xFFFFFFFFu);
+}
