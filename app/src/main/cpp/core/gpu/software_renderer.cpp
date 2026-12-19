@@ -229,7 +229,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      sy=(sy+(vofs[bg]&0x1FFu))&0x1FFu;
      ok=sampleTextPixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],sx,sy,sample);
     }else{
-     if((cnt[bg]&(1u<<7))==0||(cnt[bg]&(1u<<2))==0){unsupported=true;continue;}
+     if((cnt[bg]&(1u<<7))==0){unsupported=true;continue;}
      ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],sx,sy,sample);
     }
     if(!ok)return RenderStatus::InvalidMemory;
