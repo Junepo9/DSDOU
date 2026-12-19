@@ -376,7 +376,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,
  for(unsigned y=0;y<Framebuffer::kHeight;++y){
   for(unsigned x=0;x<Framebuffer::kWidth;++x){
    uint32_t bestColor=backdrop,secondColor=backdrop;
-   unsigned bestPriority=4,bestBg=5,secondPriority=5,secondBg=5;
+   unsigned bestPriority=4,bestBg=5,secondPriority=5,secondBg=5;bool bestIs3D=false;
    const uint8_t windowMask=windowMasks[y*Framebuffer::kWidth+x];
    for(unsigned bg=0;bg<4;++bg){
     if(!enabled[bg]||(windowMask&(1u<<bg))==0)continue;
@@ -433,13 +433,19 @@ RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,
     if(sample.visible){
      if(priority<bestPriority||(priority==bestPriority&&bg<bestBg)){
       secondPriority=bestPriority;secondBg=bestBg;secondColor=bestColor;
-      bestPriority=priority;bestBg=bg;bestColor=sample.color;
+      bestPriority=priority;bestBg=bg;bestColor=sample.color;bestIs3D=threeDLayer;
      }else if(priority<secondPriority||(priority==secondPriority&&bg<secondBg)){
       secondPriority=priority;secondBg=bg;secondColor=sample.color;
      }
     }
    }
    const std::size_t outIndex=y*Framebuffer::kWidth+x;
+   if(bestIs3D&&((bestColor>>24)&255u)<255u){
+    const unsigned alpha5=(((bestColor>>24)&255u)*31u+127u)/255u,inv=31u-alpha5;
+    auto mix3D=[&](unsigned shift){return ((((bestColor>>shift)&255u)>>3)*(alpha5+1u)+(((secondColor>>shift)&255u)>>3)*inv)/32u;};
+    bestColor=0xFF000000u|(uint32_t((mix3D(16)<<3)|(mix3D(16)>>2))<<16)|
+     (uint32_t((mix3D(8)<<3)|(mix3D(8)>>2))<<8)|uint32_t((mix3D(0)<<3)|(mix3D(0)>>2));
+   }
    if(windowMask&(1u<<5)){
     const unsigned effect=(blend[0]>>6)&3u;
     const bool firstTarget=(blend[0]&(1u<<bestBg))!=0;
