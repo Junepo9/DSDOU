@@ -6,6 +6,7 @@
 #include "../p7/p7_components.h"
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 namespace dsdou::loader {
