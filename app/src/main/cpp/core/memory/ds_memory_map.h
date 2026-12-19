@@ -7,6 +7,7 @@
 #include "../display/display_timing.h"
 #include "../p7/p7_components.h"
 #include <array>
+#include <filesystem>
 namespace dsdou::memory {
 class WindowRegion final:public Region{
 public:
@@ -36,6 +37,8 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size);
+ p7::BackupMemory& backup(){return *backup_;}
+ bool flushBackup(){return backup_&&backup_->flush();}
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
@@ -62,6 +65,7 @@ private:
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  std::unique_ptr<p7::Spu> spu_;
  std::unique_ptr<p7::Cartridge> cartridge_;
+ std::unique_ptr<p7::BackupMemory> backup_;
  std::array<uint8_t,8> cardCommand_{};
  uint16_t auxSpiCnt_=0;
  uint8_t auxSpiData_=0;
