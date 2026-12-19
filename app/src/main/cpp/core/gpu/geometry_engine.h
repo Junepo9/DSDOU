@@ -4,7 +4,7 @@
 #include <deque>
 #include <vector>
 
-namespace dsdou::memory { class MemoryBus; }
+namespace dsdou::memory { class DsMemoryMap; }
 
 namespace dsdou::gpu {
 class GeometryEngine {
@@ -14,7 +14,8 @@ public:
  bool writePort(uint8_t command,uint32_t parameter);
  uint32_t readStatus()const;
  bool unsupportedCommandSeen()const{return unsupported_;}
- void render(const memory::MemoryBus& bus,std::vector<uint32_t>& pixels,
+ bool unsupportedTextureSeen()const{return unsupportedTextureSeen_;}
+ void render(const memory::DsMemoryMap& map,std::vector<uint32_t>& pixels,
              uint32_t clearColor,uint16_t clearDepth)const;
  void reset();
 private:
@@ -41,6 +42,7 @@ private:
  uint32_t textureParam_=0,paletteBase_=0,viewport_=0xBFFF0000u;
  float texS_=0,texT_=0;
  bool insidePrimitive_=false,unsupported_=false,stackError_=false;
+ mutable bool unsupportedTextureSeen_=false;
  std::vector<Vertex> primitiveVertices_;
  std::vector<Triangle> triangles_;
  std::deque<uint8_t> queuedCommands_;
