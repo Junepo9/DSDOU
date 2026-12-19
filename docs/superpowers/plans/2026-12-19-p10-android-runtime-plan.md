@@ -115,7 +115,7 @@ Findings and dispositions:
 ### Latest verification checkpoint
 
 - CI #551, run ID `50503562356`: [success](https://github.com/Junepo9/DSDOU/actions/runs/50503562356), RNG seed `1112033244`, 3,780 assertions in 209 test cases, Android arm64 APK passed.
-- The latest audit-fix implementation commit and its follow-up CI run are still pending.
+- The latest audit-fix implementation is green in CI #552. The architecture/plan documentation commit `31118d364731e564eabb1713fdc9a494ced96c9d` is green in CI #553: RNG seed `648710779`, 3,780 assertions in 209 test cases, Android arm64 APK passed, and `dsdou-debug-apk` artifact uploaded (14-day retention).
 - The Actions workflow uploads `dsdou-debug-apk` with 14-day retention for device testing.
 
 ### Task status
@@ -140,3 +140,11 @@ Physical Android device validation remains **unverified** pending the user's man
 - Device scripts/docs: `a90e71d06138e7de0cb60f00e5cad78b114086a4`.
 - Latest audited implementation HEAD: `69430851ffe365cb28098013a6e6ad93cd9bcb46`.
 - P10 closeout README is intentionally not yet committed.
+
+
+### Final pre-README verification
+
+- [GitHub Actions run #553](https://github.com/Junepo9/DSDOU/actions/runs/50504197848) passed both host and Android arm64 jobs on documentation SHA `31118d364731e564eabb1713fdc9a494ced96c9d`.
+- Raw Catch2: `RNG seed: 648710779`; `All tests passed (3780 assertions in 209 test cases)`.
+- Artifact: `dsdou-debug-apk`, uploaded successfully with 14-day retention.
+- The only remaining repository closeout step is the dedicated README-only P10 commit and its own CI run. Physical-device validation remains unverified.
