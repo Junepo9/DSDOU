@@ -242,3 +242,84 @@ TEST_CASE("P9 A3I5 texture samples the mapped texture and palette slots","[p9][3
  REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
  REQUIRE_FALSE(map.geometryEngine().unsupportedTextureSeen());
 }
+
+namespace {
+void disableAllOam(memory::MemoryBus& bus){
+ for(unsigned i=0;i<128;++i)REQUIRE(bus.write16(0x07000000u+i*8u,1u<<9,memory::CpuArm9));
+}
+}
+
+TEST_CASE("P9 OBJ window selects WINOUT upper mask while outside uses lower mask","[p9][2d][window][obj-window]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,0);
+ setupTextBg(bus,0x04000000,0x06000000,1,2,1,1);
+ solid4bppTile(bus,0x06008000,2);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+ solid4bppTile(bus,0x06400000,1);
+ disableAllOam(bus);
+ REQUIRE(bus.write16(0x07000000,2u<<10,memory::CpuArm9)); // OBJ-window sprite
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9)|(1u<<12)|(1u<<15)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x0400004A,1u|(1u<<9),memory::CpuArm9)); // outside BG0, OBJ window BG1
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
+ REQUIRE(frame.pixels[8]==0xFFFF0000u);
+}
+
+TEST_CASE("P9 semi-transparent OBJ blends only when BLDCNT selects its second BG target","[p9][2d][blend][obj]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,1);
+ REQUIRE(bus.write16(0x05000002,0x7C00,memory::CpuArm9)); // BG0 blue
+ REQUIRE(bus.write16(0x05000202,0x001F,memory::CpuArm9)); // OBJ red
+ solid4bppTile(bus,0x06400000,1);
+ disableAllOam(bus);
+ REQUIRE(bus.write16(0x07000000,1u<<10,memory::CpuArm9)); // semi-transparent OBJ
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000050,(1u<<4)|(1u<<6)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000052,8u|(8u<<8),memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF7B007Bu);
+}
+
+TEST_CASE("P9 Engine A extended indexed bitmap applies the affine transform","[p9][2d][affine][bitmap]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,3u|(1u<<16)|(1u<<11),memory::CpuArm9)); // Mode 3, BG3 extended
+ REQUIRE(bus.write16(0x0400000E,(1u<<7)|(2u<<8),memory::CpuArm9)); // indexed extended bitmap, screen base 2
+ REQUIRE(bus.write16(0x04000030,0x0100,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000032,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000034,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000036,0x0100,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000038,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x0400003C,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06008000,0x0201,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[1]==0xFF00FF00u);
+}
+
+TEST_CASE("P9 BLDY brightness increase clips each channel at five-bit white","[p9][2d][blend][brightness]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,0);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // red
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000050,(2u<<6)|(1u<<0),memory::CpuArm9)); // brightness increase, BG0 first target
+ REQUIRE(bus.write16(0x04000054,16u,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFFFFFFu);
+}
