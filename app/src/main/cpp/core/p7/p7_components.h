@@ -190,7 +190,7 @@ public:
  }
  void advanceSchedulerTicks(uint64_t ticks){
   tickRemainder_+=ticks;
-  while(tickRemainder_>=64){tickRemainder_-=64;mixOne();}
+  while(tickRemainder_>=2048){tickRemainder_-=2048;mixOne();}
  }
  std::vector<int16_t> takeStereoSamples(){auto out=std::move(output_);output_.clear();return out;}
  bool channelActive(unsigned i)const{return i<16&&channels_[i].active;}
@@ -211,7 +211,12 @@ private:
    const int volume=int(c.control&0x7Fu),pan=int((c.control>>16)&0x7Fu),div=int((c.control>>8)&3u);
    sample=sample*volume/127/(div==3?16:(1<<div));
    left+=sample*(127-pan)/127;right+=sample*pan/127;
-   ++c.position;
+   const uint32_t timerDiv=0x10000u-uint32_t(c.timer);
+   const uint32_t sampleRate=timerDiv?16756991u/timerDiv:0u;
+   c.phase+=sampleRate;
+   const uint64_t advance=c.phase/32768u;
+   c.phase%=32768u;
+   c.position+=advance;
    if(c.position>=maxSamples){if(repeat==1){const size_t loop=size_t(c.loop)*(format==0?4u:2u);c.position=std::min(loop,maxSamples-1);}else c.active=false;}
   }
   const int master=int(master_&0x7Fu);
