@@ -8,7 +8,7 @@
 #include <memory>
 #include <string>
 namespace dsdou::loader {
-enum class LoaderError:uint8_t{None,InvalidHeader,MemoryMapFailure,OverlappingLoadRegions,SectionCopyFailure};
+enum class LoaderError:uint8_t{None,InvalidHeader,MemoryMapFailure,OverlappingLoadRegions,SectionCopyFailure,CartridgeLoadFailure};
 struct HomebrewMachine{
  std::shared_ptr<memory::DsMemoryMap> memoryMap;
  std::shared_ptr<memory::RamRegion> arm9MainRam;
