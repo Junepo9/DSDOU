@@ -362,3 +362,27 @@ TEST_CASE("P9 geometry matrix stack underflow is exposed through GXSTAT","[p9][3
  REQUIRE(bus.read32(0x04000600,status,memory::CpuArm9));
  REQUIRE((status&(1u<<15))!=0);
 }
+
+TEST_CASE("P9 affine OBJ double-size expands bounds around the original sprite center","[p9][2d][obj][affine]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000000,0x7C00,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000202,0x001F,memory::CpuArm9));
+ solid4bppTile(bus,0x06400000,1);
+ disableAllOam(bus);
+ REQUIRE(bus.write16(0x07000000,(1u<<8)|(1u<<9),memory::CpuArm9)); // affine + double size
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000006,0x0100,memory::CpuArm9));
+ REQUIRE(bus.write16(0x0700000E,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000016,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x0700001E,0x0100,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF0000FFu);
+ REQUIRE(frame.pixels[4u*256u+4u]==0xFFFF0000u);
+ REQUIRE(frame.pixels[11u*256u+11u]==0xFFFF0000u);
+ REQUIRE(frame.pixels[12u*256u+4u]==0xFF0000FFu);
+}
