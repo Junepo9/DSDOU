@@ -86,6 +86,9 @@ private:
  std::filesystem::path saveDirectory_{"files/dsdou/saves"};
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
+ bool readTextureImageByte(uint32_t offset,uint8_t& value)const;
+ bool readTextureImageHalfword(uint32_t offset,uint16_t& value)const;
+ bool readTexturePaletteHalfword(uint32_t offset,uint16_t& value)const;
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
  void updateKeypadIrq(interrupts::CpuId);
  uint8_t transferTouch(uint8_t);
