@@ -2,7 +2,8 @@
 #include "p7/p7_components.h"
 #include "emulator.h"
 #include "loader/homebrew_loader.h"
-#include "synthetic_homebrew.h"
+#include "tests/fixtures/synthetic_homebrew.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -65,8 +66,8 @@ TEST_CASE("P7 cartridge ROMCTRL command/data phases and bounds", "[p7][cartridge
     const std::array<uint8_t,8> readMain{{0xB7,0,0,0x80,0,0,0,0}};
     REQUIRE(cart.writeCommand(readMain));
     REQUIRE(cart.readData32(word));
-    REQUIRE(word==uint32_t(rom[0x8000]) | (uint32_t(rom[0x8001])<<8) |
-                    (uint32_t(rom[0x8002])<<16) | (uint32_t(rom[0x8003])<<24));
+    REQUIRE(word==(uint32_t(rom[0x8000]) | (uint32_t(rom[0x8001])<<8) |
+                    (uint32_t(rom[0x8002])<<16) | (uint32_t(rom[0x8003])<<24)));
     const std::array<uint8_t,8> invalid{{0x12,0,0,0,0,0,0,0}};
     REQUIRE_FALSE(cart.writeCommand(invalid));
     REQUIRE_FALSE(cart.seekRom(0xA000));
