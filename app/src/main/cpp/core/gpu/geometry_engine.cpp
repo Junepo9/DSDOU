@@ -1,5 +1,5 @@
 #include "geometry_engine.h"
-#include "../memory/memory_bus.h"
+#include "../memory/ds_memory_map.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -185,15 +185,17 @@ uint32_t GeometryEngine::readStatus()const{
  return value;
 }
 uint32_t GeometryEngine::color555(uint16_t value,uint8_t alpha){return packColor(value,alpha);}
-void GeometryEngine::render(const memory::MemoryBus& bus,std::vector<uint32_t>& pixels,
+void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>& pixels,
  uint32_t clearColor,uint16_t clearDepth)const{
- (void)bus;
  const uint8_t clearAlpha=uint8_t(std::min(31u,(clearColor>>16)&31u)*255u/31u);
  const uint32_t clear=packColor(uint16_t(clearColor&0x7FFFu),clearAlpha);
  pixels.assign(256u*192u,clear);
  std::vector<float> depth(256u*192u,float(clearDepth&0x7FFFu)/32767.0f);
  for(const auto&t:triangles_){
-  if(t.textureParam&0x1C000000u)continue; // Textures are added in a later P9 slice.
+  const unsigned textureFormat=(t.textureParam>>26)&7u;
+  const unsigned textureTransform=(t.textureParam>>30)&3u;
+  if(textureFormat!=0u&&(textureFormat!=1u&&textureFormat!=6u&&textureFormat!=7u)){unsupportedTextureSeen_=true;continue;}
+  if(textureFormat!=0u&&textureTransform!=0u){unsupportedTextureSeen_=true;continue;}
   const Vertex* v[3]={&t.a,&t.b,&t.c};
   float sx[3]{},sy[3]{},sz[3]{};
   bool valid=true;
@@ -235,9 +237,53 @@ void GeometryEngine::render(const memory::MemoryBus& bus,std::vector<uint32_t>& 
     const float c0=float((colors[0]>>shift)&255u),c1=float((colors[1]>>shift)&255u),c2=float((colors[2]>>shift)&255u);
     return uint32_t(std::clamp(c0*w0+c1*w1+c2*w2,0.0f,255.0f));
    };
-   const uint8_t alpha=uint8_t(alpha5*255u/31u);
-   pixels[index]=(uint32_t(alpha)<<24)|(interp(16)<<16)|(interp(8)<<8)|interp(0);
-   if(alpha5==31u||(t.attributes&(1u<<11)))depth[index]=z;
+   uint32_t sourceColor=(interp(16)<<16)|(interp(8)<<8)|interp(0);
+   unsigned textureAlpha=31u;
+   if(textureFormat!=0u){
+    const unsigned width=8u<<((t.textureParam>>20)&7u),height=8u<<((t.textureParam>>23)&7u);
+    const float s=t.a.s*w0+t.b.s*w1+t.c.s*w2,tv=t.a.t*w0+t.b.t*w1+t.c.t*w2;
+    auto coord=[](float value,unsigned size,bool repeat,bool flip)->unsigned{
+     const int texel=int(std::floor(value));
+     if(!repeat)return unsigned(std::clamp(texel,0,int(size)-1));
+     int tile=texel/int(size),local=texel%int(size);if(local<0){local+=int(size);--tile;}
+     if(flip&&(tile&1))local=int(size)-1-local;
+     return unsigned(local);
+    };
+    const unsigned u=coord(s,width,(t.textureParam&(1u<<16))!=0,(t.textureParam&(1u<<18))!=0);
+    const unsigned vv=coord(tv,height,(t.textureParam&(1u<<17))!=0,(t.textureParam&(1u<<19))!=0);
+    const uint32_t textureBase=(t.textureParam&0xFFFFu)*8u;
+    uint16_t raw=0;
+    if(textureFormat==7u){
+     if(!map.readTextureImageHalfword(textureBase+(vv*width+u)*2u,raw))continue;
+     if((raw&0x8000u)==0)continue;
+     sourceColor=packColor(uint16_t(raw&0x7FFFu),255)&0x00FFFFFFu;
+    }else{
+     uint8_t texel=0;if(!map.readTextureImageByte(textureBase+vv*width+u,texel))continue;
+     const unsigned paletteIndex=textureFormat==1u?(texel&31u):(texel&7u);
+     textureAlpha=textureFormat==1u?(((texel>>5)&7u)*4u+((texel>>5)&7u)/2u):((texel>>3)&31u);
+     if(textureAlpha==0u)continue;
+     const uint32_t paletteOffset=(t.paletteBase&0x1FFFu)*16u+paletteIndex*2u;
+     if(!map.readTexturePaletteHalfword(paletteOffset,raw))continue;
+     sourceColor=packColor(raw,255)&0x00FFFFFFu;
+    }
+    for(unsigned shift:{0u,8u,16u}){
+     const unsigned tex=(sourceColor>>shift)&255u,vertex=(interp(shift));
+     const unsigned modulated=(tex*vertex)/255u;
+     sourceColor=(sourceColor&~(255u<<shift))|(modulated<<shift);
+    }
+   }
+   const unsigned effectiveAlpha=(alpha5*textureAlpha)/31u;
+   if(effectiveAlpha==0u)continue;
+   const uint8_t alpha=uint8_t(effectiveAlpha*255u/31u);
+   if(effectiveAlpha==31u)pixels[index]=(uint32_t(alpha)<<24)|sourceColor;
+   else{
+    const uint32_t dest=pixels[index];const unsigned inv=31u-effectiveAlpha;
+    auto mix=[&](unsigned shift){return (((sourceColor>>shift)&255u)*effectiveAlpha+((dest>>shift)&255u)*inv)/31u;};
+    const unsigned destAlpha=(dest>>24)&255u;
+    const unsigned outAlpha=std::min(255u,unsigned(alpha)+destAlpha*inv/31u);
+    pixels[index]=(outAlpha<<24)|(mix(16)<<16)|(mix(8)<<8)|mix(0);
+   }
+   if(effectiveAlpha==31u||(t.attributes&(1u<<11)))depth[index]=z;
   }
  }
 }
