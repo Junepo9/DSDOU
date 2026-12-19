@@ -126,7 +126,7 @@ bool GeometryEngine::dispatch(uint8_t command,const std::vector<uint32_t>& p){
    if(matrixMode_==0){if(projectionStack_.size()>=1u){stackError_=true;return true;}projectionStack_.push_back(projection_);}
    else if(matrixMode_==3){if(textureStack_.size()>=1u){stackError_=true;return true;}textureStack_.push_back(texture_);}
    else{
-    if(positionStack_.size()>=30u||vectorStack_.size()>=30u){stackError_=true;return true;}
+    if(positionStack_.size()>=31u||vectorStack_.size()>=31u){stackError_=true;return true;}
     positionStack_.push_back(position_);vectorStack_.push_back(vector_);
    }
    return true;
