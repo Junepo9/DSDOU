@@ -275,3 +275,28 @@ TEST_CASE("P7 SPU reports ADPCM as explicitly unimplemented", "[p7][spu][unsuppo
     REQUIRE(spu.unimplemented());
     REQUIRE_FALSE(spu.channelActive(0));
 }
+
+TEST_CASE("P7 backup save directory is configurable for app-private files storage", "[p7][backup][path]") {
+    const auto root=std::filesystem::temp_directory_path()/"dsdou-p7-map-save";
+    std::filesystem::remove_all(root);
+    dsdou::memory::DsMemoryMap map;
+    map.setSaveDirectory(root/"files/dsdou/saves");
+    std::vector<uint8_t> rom(0x9000,0x37);
+    REQUIRE(map.loadCartridgeImage(rom.data(),rom.size()));
+    auto& bus=map.arm7Bus();
+    REQUIRE(bus.write16(0x040001A0,0xA040u,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x06,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x040001A0,0xA000u,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x040001A0,0xA040u,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x02,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x20,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x5A,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x040001A0,0xA000u,dsdou::memory::CpuArm7));
+    REQUIRE(map.flushBackup());
+    bool found=false;
+    for(const auto& entry:std::filesystem::directory_iterator(root/"files/dsdou/saves"))
+        if(entry.path().extension()==".sav")found=true;
+    REQUIRE(found);
+    std::filesystem::remove_all(root);
+}
