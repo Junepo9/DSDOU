@@ -53,6 +53,8 @@ private:
  display::DisplayTiming displayTiming_;
  uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
+ std::array<uint16_t,8> bgAffineParamsA_{},bgAffineParamsB_{};
+ std::array<uint32_t,4> bgAffineRefsA_{},bgAffineRefsB_{};
  std::array<uint8_t,9> vramControl_{};
  std::array<uint16_t,2> keyCnt_{};
  uint16_t pressedKeys_=0,pressedExtKeys_=0,touchX_=0,touchY_=0x0FFF;
