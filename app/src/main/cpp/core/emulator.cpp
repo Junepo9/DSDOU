@@ -62,6 +62,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->arm9Timers().advanceMasterTicks(ticks);
   machine->memoryMap->arm7Timers().advanceMasterTicks(ticks);
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
+  machine->memoryMap->spu().advanceSchedulerTicks(ticks);
  });
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
