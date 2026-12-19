@@ -242,6 +242,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != PICK_ROM_REQUEST || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        // A successful selection means the previous ROM should stay paused until
+        // the user explicitly starts the newly imported image.
+        resumeAfterLifecyclePause = false
         status.text = "Importing selected ROM into app storage…"
         worker.execute {
             try {
@@ -354,12 +357,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         status.text = "Pausing…"
         worker.execute {
             val ok = emulator.nativePause()
-            val error = if (ok) "" else emulator.nativeLastError()
+            val error = emulator.nativeLastError()
             runOnUiThread {
                 if (version != stateVersion) return@runOnUiThread
                 if (ok) {
                     pauseResumeButton.text = "Resume"
-                    status.text = "Paused."
+                    status.text = if (error.isBlank()) "Paused." else "Paused (save warning): $error"
                 } else {
                     paused = false
                     status.text = "Pause failed: ${error.ifBlank { "core is not running" }}"
@@ -374,7 +377,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         status.text = "Resuming…"
         worker.execute {
             val ok = emulator.nativeResume()
-            val error = if (ok) "" else emulator.nativeLastError()
+            val error = emulator.nativeLastError()
             val audioAvailable = ok && emulator.nativeAudioAvailable()
             runOnUiThread {
                 if (version != stateVersion) return@runOnUiThread
@@ -382,7 +385,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     paused = false
                     running = true
                     pauseResumeButton.text = "Pause"
-                    status.text = if (audioAvailable) "Running: $selectedRomName" else "Running silently: AAudio is unavailable."
+                    status.text = when {
+                        !error.isBlank() -> "Running (save warning): $error"
+                        audioAvailable -> "Running: $selectedRomName"
+                        else -> "Running silently: AAudio is unavailable."
+                    }
                     Choreographer.getInstance().postFrameCallback(frameCallback)
                 } else {
                     paused = false
@@ -402,10 +409,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         status.text = "Stopping…"
         worker.execute {
             emulator.nativeStop()
+            val error = emulator.nativeLastError()
             runOnUiThread {
                 if (version != stateVersion) return@runOnUiThread
                 pauseResumeButton.text = "Pause"
-                status.text = "Stopped."
+                status.text = if (error.isBlank()) "Stopped." else "Stopped (save warning): $error"
             }
         }
     }
@@ -469,9 +477,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             releaseInput()
             worker.execute {
                 val ok = emulator.nativePause()
+                val error = emulator.nativeLastError()
                 Log.i(TAG, if (ok) "Paused for activity background" else "Core was not running during activity pause")
+                if (error.isNotBlank()) Log.w(TAG, "Save/lifecycle warning: $error")
                 runOnUiThread {
-                    if (version == stateVersion && ok) pauseResumeButton.text = "Resume"
+                    if (version == stateVersion && ok) {
+                        pauseResumeButton.text = "Resume"
+                        if (error.isNotBlank()) status.text = "Paused (save warning): $error"
+                    }
                 }
             }
         } else {
@@ -487,7 +500,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val version = ++stateVersion
             worker.execute {
                 val ok = emulator.nativeResume()
-                val error = if (ok) "" else emulator.nativeLastError()
+                val error = emulator.nativeLastError()
                 val audioAvailable = ok && emulator.nativeAudioAvailable()
                 runOnUiThread {
                     if (version != stateVersion) return@runOnUiThread
@@ -495,7 +508,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         running = true
                         paused = false
                         pauseResumeButton.text = "Pause"
-                        status.text = if (audioAvailable) "Running: $selectedRomName" else "Running silently: AAudio is unavailable."
+                        status.text = when {
+                            !error.isBlank() -> "Running (save warning): $error"
+                            audioAvailable -> "Running: $selectedRomName"
+                            else -> "Running silently: AAudio is unavailable."
+                        }
                         Choreographer.getInstance().postFrameCallback(frameCallback)
                     } else {
                         running = false

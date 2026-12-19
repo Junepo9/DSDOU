@@ -580,7 +580,7 @@ P9 FIFO edge coverage includes packed command-byte ordering, invalid command IDs
 
 ### SAF ROM import and launch
 
-- MainActivity launches Android's `Intent.ACTION_OPEN_DOCUMENT` picker for openable documents and accepts user-supplied `.nds` files only.
+- MainActivity launches Android's `Intent.ACTION_OPEN_DOCUMENT` picker for openable documents and accepts user-supplied `.nds` files only. A successful selection keeps the previous machine paused until the user explicitly starts the newly imported image; cancelling the picker resumes a previously running machine.
 - The selected URI is copied immediately to app-private `files/dsdou/roms/<sha256>.nds` using a bounded 64 KiB stream (512 MiB maximum). A temporary file is renamed into place only after the complete copy succeeds. A persistable URI grant is deliberately not retained: native code reads the app-owned copy, not a provider URI.
 - Empty/truncated files, unsupported extensions, I/O failures, invalid NDS headers, and missing required sections are reported in the status line. The file-based `Emulator::start(path)` path leaves the core stopped on failure and retains an actionable error string. The lower-level `startImage()` helper preserves its pre-existing candidate-load semantics for host tests and smoke fixtures.
 - Cartridge command failures are surfaced as runtime errors. In particular, the clean-room cartridge model reports that encrypted retail Secure Area/Key1 access and unsupported KEY1/KEY2 commands are not implemented; no decryption or proprietary keys are supplied.
@@ -596,8 +596,8 @@ P9 FIFO edge coverage includes packed command-byte ordering, invalid command IDs
 
 ### Pause, resume, audio and errors
 
-- Pause stops frame scheduling, pauses the core and flushes the backup save. Resume reactivates the loaded machine without resetting its state. Stop flushes and prevents resume. Activity backgrounding pauses the core; returning to the activity resumes only if it had been running before backgrounding.
-- AAudio opens only after a ROM starts, stops on pause/stop/shutdown, and restarts on resume. If the device cannot open the stream, emulation continues silently and the UI reports the audio warning. The callback emits silence on ring underrun, records underrun samples, and logs sustained underruns; AAudio stream errors request shutdown on the emulation thread and are logged under tag `DSDOU`.
+- Pause stops frame scheduling, pauses the core and flushes the backup save. Resume reactivates the loaded machine without resetting its state. Stop flushes and prevents resume. Save-flush warnings are queried after pause/stop and surfaced in the UI/logcat. Activity backgrounding pauses the core; returning to the activity resumes only if it had been running before backgrounding.
+- AAudio opens only after a ROM starts, stops on pause/stop/shutdown or failed ROM/frame execution, and restarts on resume. If the device cannot open the stream, emulation continues silently and the UI reports the audio warning. The callback emits silence on ring underrun, records underrun samples, and logs sustained underruns; AAudio stream errors request shutdown on the emulation thread and are logged under tag `DSDOU`.
 - Native errors are exposed through `nativeLastError()`. Native lifecycle and audio events use Android log tag `DSDOU`.
 
 ### Backup persistence

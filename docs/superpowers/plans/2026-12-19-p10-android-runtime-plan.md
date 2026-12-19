@@ -95,3 +95,34 @@
 - [ ] Dedicated README P10 closeout after latest implementation/docs CI green.
 
 Physical Android device validation remains **unverified**. Do not claim that the picker, screen, touch, audio, lifecycle, or save persistence has been exercised on a physical phone until the user reports observations.
+
+
+## Manual adversarial audit (2026-12-19)
+
+The audit was performed manually against the P10 review-focus list; GrillMe was treated as a design interview workflow, not as an automated code reviewer.
+
+Findings and dispositions:
+1. **ROM picker lifecycle:** a successful picker return could auto-resume the previous ROM, leaving the Start button unable to launch the newly selected image while the old core was running. Fixed: successful selection now clears the lifecycle auto-resume flag; cancelling the picker still resumes the previous running image.
+2. **Save-flush visibility:** native pause intentionally remains paused even if save flushing fails, so its boolean can be true while lastError contains a save warning. The UI previously queried lastError only on a false return. Fixed: pause, stop and activity-lifecycle transitions now query and surface save warnings.
+3. **Audio after core failure:** failed file-based start and frame execution stopped the core but could leave the AAudio stream open. Fixed: JNI stops AAudio on either failure path.
+4. **Surface lifetime:** SurfaceHolder attach/detach and frame presentation share the native mutex; surfaceDestroyed waits for the active frame before releasing ANativeWindow. No change required.
+5. **Concurrency/input:** a single executor and frameInFlight guard prevent overlapping frames; event-driven atomic input snapshots avoid per-frame JNI input calls. No change required.
+6. **ROM import/storage:** imports are size-bounded, copied to a temporary app-private file, SHA-256 named, and renamed only after a complete copy. No provider URI grant is retained. Save-path errors are now covered by Catch2.
+7. **Residual risks:** real ANativeWindow/AAudio callback behavior, device-specific audio availability, touchscreen feel, performance/thermal behavior, and physical save persistence cannot be established by host tests or APK compilation. Physical-device validation remains unverified. Periodic save flushes are synchronous and may cause brief frame-time spikes.
+
+### Latest verification checkpoint
+
+- CI #551, run ID `50503562356`: [success](https://github.com/Junepo9/DSDOU/actions/runs/50503562356), RNG seed `1112033244`, 3,780 assertions in 209 test cases, Android arm64 APK passed.
+- The latest audit-fix implementation commit and its follow-up CI run are still pending.
+- The Actions workflow uploads `dsdou-debug-apk` with 14-day retention for device testing.
+
+### Task status
+
+- [x] Task 1 native lifecycle/error contract.
+- [x] Task 2 JNI/AAudio lifecycle boundary.
+- [x] Task 3 SAF import and Android runtime controls.
+- [x] Task 4 save path and JNI lifecycle smoke coverage.
+- [x] Task 5 device scripts, architecture docs, static checks, and manual audit.
+- [ ] Task 6 dedicated README P10 closeout after the final audit-fix CI is green.
+
+Physical Android device validation remains **unverified** pending the user's manual test report.

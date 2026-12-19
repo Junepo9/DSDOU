@@ -5,6 +5,7 @@ cd "$ROOT"
 HOST_BUILD_DIR="${HOST_BUILD_DIR:-build/host}"
 
 static_checks() {
+  bash -n scripts/verify-p10.sh scripts/install-device.sh
   local controller="app/src/main/java/com/dsdou/EmulatorController.kt"
   local activity="app/src/main/java/com/dsdou/MainActivity.kt"
   local jni="app/src/main/cpp/jni/jni_bridge.cpp"
@@ -24,6 +25,9 @@ static_checks() {
   grep -Fq 'nativeResume' "$jni"
   grep -Fq 'nativeLastError' "$jni"
   grep -Fq 'nativeAudioAvailable' "$jni"
+  grep -Fq 'resumeAfterLifecyclePause = false' "$activity"
+  grep -Fq 'Paused (save warning)' "$activity"
+  grep -Fq 'Stopped (save warning)' "$activity"
   grep -Fq 'const_cast<char*>("nativePause"),const_cast<char*>("()Z")' "$jni"
   grep -Fq 'const_cast<char*>("nativeResume"),const_cast<char*>("()Z")' "$jni"
   grep -Fq 'const_cast<char*>("nativeLastError"),const_cast<char*>("()Ljava/lang/String;")' "$jni"
@@ -34,6 +38,7 @@ static_checks() {
   grep -Fq 'encrypted retail Secure Area/Key1 access is unsupported' app/src/main/cpp/core/p7/p7_components.h
   grep -Fq 'P10 native JNI smoke covers pause and resume lifecycle' tests/host/p10_tests.cpp
   grep -Fq 'P10 emulator pause flushes ROM-hash keyed SRAM save' tests/host/p10_tests.cpp
+  grep -Fq 'P10 pause exposes an unwritable backup directory' tests/host/p10_tests.cpp
   grep -Fq 'concurrency:' .github/workflows/ci.yml
   grep -Fq 'cancel-in-progress: true' .github/workflows/ci.yml
   if grep -q 'paths-ignore' .github/workflows/ci.yml; then
