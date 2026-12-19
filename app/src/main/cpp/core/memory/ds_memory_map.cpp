@@ -1,4 +1,5 @@
 #include "ds_memory_map.h"
+#include "../gpu/geometry_engine.h"
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -73,6 +74,7 @@ DsMemoryMap::DsMemoryMap(){
  cartRom_=std::make_shared<RamRegion>(0x1000000);
  cartridge_=std::make_unique<p7::Cartridge>();
  backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,std::filesystem::path("files/dsdou/saves/default.sav"));
+ geometryEngine_=std::make_unique<gpu::GeometryEngine>();
  cartSram_=std::make_shared<RamRegion>(0x10000);
  arm9Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm9,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(3+i));});
  arm7Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm7,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(3+i));});
@@ -163,6 +165,27 @@ DsMemoryMap::DsMemoryMap(){
  registerDisplay(arm9Mmio_,MmioArm9,0,false);
 
  registerDisplay(arm9Mmio_,MmioArm9,0x1000,true);
+ arm9Mmio_.registerRegister(0x060,MmioWidth16,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=disp3dControl_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){disp3dControl_=uint16_t(v);return true;});
+ arm9Mmio_.registerRegister(0x350,MmioWidth32,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=clearColor3d_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){clearColor3d_=v;return true;});
+ arm9Mmio_.registerRegister(0x354,MmioWidth16,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=clearDepth3d_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){clearDepth3d_=uint16_t(v&0x7FFFu);return true;});
+ arm9Mmio_.registerRegister(0x400,MmioWidth32,MmioArm9,true,false,
+  [](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){return geometryEngine_->writeFifo(v);});
+ constexpr uint8_t geometryCommands[]={0x10,0x11,0x12,0x15,0x16,0x18,0x1B,0x1C,0x20,0x22,0x23,0x29,0x2A,0x2B,0x40,0x41,0x50,0x60};
+ for(uint8_t command:geometryCommands){
+  arm9Mmio_.registerRegister(0x440u+uint32_t(command)*4u,MmioWidth32,MmioArm9,true,false,
+   [](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
+   [this,command](unsigned,uint32_t,AccessKind,uint32_t v){return geometryEngine_->writePort(command,v);});
+ }
+ arm9Mmio_.registerRegister(0x600,MmioWidth32,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=geometryEngine_->readStatus();return true;},{});
+
  arm7Mmio_.registerRegister(0x004,MmioWidth16,MmioArm7,true,false,
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){
    v=uint16_t((dispstat7_&0xFFB8u)|(displayTiming_.inVBlank()?1u:0u)|
