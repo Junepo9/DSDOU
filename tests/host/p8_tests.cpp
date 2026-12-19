@@ -451,7 +451,7 @@ TEST_CASE("P8 unsupported ARM9 CP15 selectors report Undefined instead of SWI","
  const auto read=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
  REQUIRE(read.status==cpu::interp::StepStatus::Unimplemented);
  REQUIRE(c.currentPc()==0x02000000);
- c.r[1]=0x12345678;f.arm(0x02000004,0xEE021F10); // MCR p15,0,r1,c2,c0,0 (unsupported selector)
+ c.writePc(0x02000004);c.r[1]=0x12345678;f.arm(0x02000004,0xEE021F10); // MCR p15,0,r1,c2,c0,0 (unsupported selector)
  const auto write=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
  REQUIRE(write.status==cpu::interp::StepStatus::Unimplemented);
  REQUIRE(c.currentPc()==0x02000004);
