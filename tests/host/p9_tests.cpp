@@ -344,3 +344,21 @@ TEST_CASE("P9 extended affine BG uses 16-bit map palette selectors and Engine A 
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
 }
+
+TEST_CASE("P9 FIFO invalid command IDs are NOP while known unsupported commands are explicit","[p9][3d][fifo][unsupported]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000400,0x000000FEu,memory::CpuArm9)); // invalid command index is NOP padding
+ REQUIRE_FALSE(map.geometryEngine().unsupportedCommandSeen());
+ REQUIRE(bus.write32(0x04000400,0x00000024u,memory::CpuArm9)); // VTX_10 has one parameter but is not implemented
+ REQUIRE(bus.write32(0x04000400,0u,memory::CpuArm9));
+ REQUIRE(map.geometryEngine().unsupportedCommandSeen());
+}
+
+TEST_CASE("P9 geometry matrix stack underflow is exposed through GXSTAT","[p9][3d][matrix][stack]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000400,0x00000012u,memory::CpuArm9)); // MTX_POP
+ REQUIRE(bus.write32(0x04000400,1u,memory::CpuArm9));
+ uint32_t status=0;
+ REQUIRE(bus.read32(0x04000600,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<15))!=0);
+}
