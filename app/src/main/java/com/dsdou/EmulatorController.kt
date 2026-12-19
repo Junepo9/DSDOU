@@ -8,6 +8,10 @@ class EmulatorController {
  external fun nativeShutdown()
  external fun nativeStart(romPath: String): Boolean
  external fun nativeStop()
+ external fun nativePause(): Boolean
+ external fun nativeResume(): Boolean
+ external fun nativeLastError(): String
+ external fun nativeAudioAvailable(): Boolean
  /** Input changes are sent on key/touch events, not once per frame. */
  external fun nativeSetInput(keys: Int, extKeys: Int, touchDown: Boolean, touchX: Int, touchY: Int)
  /** Advances exactly one deterministic emulated frame and presents its framebuffer if a Surface is attached. */
