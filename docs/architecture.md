@@ -404,7 +404,7 @@ P8 expands the interpreter and homebrew runtime without claiming full ARM946E-S 
 | Single transfers | LDR/STR/LDRB/STRB with immediate or shifted-register offsets | Shared ARMv4T forms |
 | Extra transfers | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD subset | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD Unimplemented |
 | Multiple transfers | LDM/STM IA/IB/DA/DB with base writeback | Basic and user-bank ^ forms |
-| Multiply | MUL/MLA, UMULL/UMLAL/SMULL/SMLAL; CLZ and QADD/QSUB/QDADD/QDSUB | MUL/MLA and long multiply; CLZ/Q arithmetic Unimplemented |
+| Multiply | MUL/MLA, UMULL/UMLAL/SMULL/SMLAL, SMLAxy/SMLAWy/SMULWy/SMLALxy/SMULxy; CLZ and Q arithmetic | MUL/MLA and long multiply; CLZ/Q arithmetic Unimplemented |
 | Status/swap | MRS/MSR CPSR/SPSR field masks; SWP/SWPB | Shared ARMv4T MRS/MSR/SWP subset |
 | Branch/interworking | B/BL, BX, BLX register and immediate | B/BL and BX; BLX Unimplemented |
 | Thumb | Shifts, add/sub, ALU, high registers, memory offsets, SP-relative/address generation, PUSH/POP, LDMIA/STMIA, conditional/unconditional branches, BL/BLX | Common Thumb-1 forms; BLX unsupported |
@@ -430,7 +430,7 @@ Both CPU states implement banked exception entry and SPSR restoration for Undefi
 | IRQ | 0x18 | next instruction + 4 | next instruction + 4 | -4 |
 | FIQ | 0x1C | next instruction + 4 | next instruction + 4 | -4 |
 
-Failed instruction fetches enter Prefetch Abort; failed ARM/Thumb data accesses enter Data Abort. Precise abort timing, protection-unit fault status, imprecise aborts and complete debug-handler conventions are not implemented.
+Failed instruction fetches enter Prefetch Abort; failed ARM/Thumb data accesses enter Data Abort. The clean-room BIOS vector pages contain self-branch trap stubs by default so an unhandled exception cannot run through empty memory; homebrew can replace the writable ARM9 ITCM/ARM7 HLE vector entries. Precise abort timing, protection-unit fault status, imprecise aborts and complete debug-handler conventions are not implemented.
 
 ### Clean-room BIOS HLE additions
 
@@ -467,7 +467,7 @@ The synthetic integration smoke combines ARM9 STM/LDM, MUL, MRS, CP15 MRC/contro
 
 ### Deferred beyond P8
 
-- Full ARMv5TE DSP multiply family, complete ARM946E-S/ARM7TDMI conformance, privileged/unpredictable corner cases, exact pipeline timing and full coprocessor space.
+- Other optional ARMv5TE/ARM946E-S extensions, complete ARM946E-S/ARM7TDMI conformance, privileged/unpredictable corner cases, exact pipeline timing and full coprocessor space.
 - Dynamic CP15 TCM remapping, MPU permissions, cache data/tag model, cache lockdown/replacement and precise maintenance.
 - Complete BIOS HLE (LZ77 VRAM, RLE/RL, Huffman, LZSS, Diff, extended math and reset/register-reset variants).
 - Automatic overlay scheduling/unloading, relocation/static initializers and full ARM7 overlay runtime management.
