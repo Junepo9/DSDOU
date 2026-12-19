@@ -139,3 +139,25 @@ TEST_CASE("P9 BG mosaic replicates the upper-left pixel of each mosaic cell","[p
  REQUIRE(frame.pixels[2]==0xFFFF0000u);
  REQUIRE(frame.pixels[3]==0xFFFFFFFFu);
 }
+
+TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box","[p9][2d][obj][affine]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // A -> BG
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9)); // B -> OBJ
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000000,0x7C00,memory::CpuArm9)); // blue backdrop
+ REQUIRE(bus.write16(0x05000202,0x001F,memory::CpuArm9)); // red OBJ palette[1]
+ solid4bppTile(bus,0x06400000,1);
+ REQUIRE(bus.write16(0x07000000,1u<<8,memory::CpuArm9)); // affine OBJ
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9)); // matrix 0, x=0
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9)); // tile 0, priority 0
+ REQUIRE(bus.write16(0x07000006,0x0200,memory::CpuArm9)); // PA=2.0
+ REQUIRE(bus.write16(0x0700000E,0,memory::CpuArm9)); // PB=0
+ REQUIRE(bus.write16(0x07000016,0,memory::CpuArm9)); // PC=0
+ REQUIRE(bus.write16(0x0700001E,0x0200,memory::CpuArm9)); // PD=2.0
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[3]==0xFFFF0000u);
+ REQUIRE(frame.pixels[4]==0xFF0000FFu); // inverse scale maps outside source sprite
+}
