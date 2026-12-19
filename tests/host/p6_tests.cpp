@@ -165,6 +165,30 @@ TEST_CASE("P6 extended bitmap BG supports indexed 256-color pixels and transpare
  REQUIRE(frame.pixels[1]==0xFF00FF00u);
 }
 
+TEST_CASE("P6 Engine A Mode 0 BG2 renders 8bpp tile pixels") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<10),memory::CpuArm9)); // Mode 0, BG2
+ REQUIRE(bus.write16(0x0400000C,(1u<<7)|(1u<<2),memory::CpuArm9)); // 8bpp, char base 1
+ REQUIRE(bus.write16(0x05000006,0x001F,memory::CpuArm9)); // palette[3] red
+ for(unsigned i=0;i<16;++i)REQUIRE(bus.write32(0x06004000+i*4,0x03030303u,memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+}
+
+TEST_CASE("P6 Engine A Mode 5 BG2 renders direct-color bitmap pixels") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,5u|(1u<<16)|(1u<<10),memory::CpuArm9)); // Mode 5, BG2
+ REQUIRE(bus.write16(0x0400000C,(1u<<7)|(1u<<2),memory::CpuArm9)); // direct-color bitmap, size 128x128
+ REQUIRE(bus.write16(0x06000000,0x801F,memory::CpuArm9)); // opaque red
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[128]==0xFFFFFFFFu); // outside bitmap uses backdrop
+}
+
 TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffer") {
  memory::DsMemoryMap map;
  auto& bus=map.arm9Bus();
