@@ -130,7 +130,11 @@ private:
 enum class BackupType:uint8_t{Eeprom,Sram,Flash};
 class BackupMemory {
 public:
- BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){switch(type_){\n   case BackupType::Eeprom: valid_=size==512||size==8192||size==65536||size==131072;break;\n   case BackupType::Sram: valid_=size==32768||size==65536;break;\n   case BackupType::Flash: valid_=size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;break;\n  }}
+ BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){switch(type_){
+   case BackupType::Eeprom: valid_=size==512||size==8192||size==65536||size==131072;break;
+   case BackupType::Sram: valid_=size==32768||size==65536;break;
+   case BackupType::Flash: valid_=size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;break;
+  }}
  bool valid()const{return valid_;}
  uint8_t status()const{return uint8_t((wel_?2u:0u)|(writeProtect_?0x0Cu:0u));}
  void setWriteProtected(bool v){writeProtect_=v;}
