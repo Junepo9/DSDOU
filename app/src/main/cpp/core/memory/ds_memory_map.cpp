@@ -47,6 +47,9 @@ WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),
 bool WindowRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){uint32_t p=0;if(!translate_(o,w,k,false,p))return false;v=p;return true;}
 bool WindowRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){uint32_t p=v;if(!translate_(o,w,k,true,p))return false;return true;}
 DsMemoryMap::DsMemoryMap(){
+  // Nitro hardware powers affine BG matrices on with an identity transform.
+  bgAffineParamsA_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
+  bgAffineParamsB_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
  mainRam_=std::make_shared<RamRegion>(0x400000,kMain);
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);

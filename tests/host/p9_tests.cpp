@@ -162,6 +162,11 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
  REQUIRE(bus.write16(0x07000016,0,memory::CpuArm9)); // PC=0
  REQUIRE(bus.write16(0x07000018,1u<<9,memory::CpuArm9)); // disable OAM entry 3; attr3 stores PD
  REQUIRE(bus.write16(0x0700001E,0x0200,memory::CpuArm9)); // PD=2.0
+ uint16_t pa=0,pb=1,pc=1,pd=0;
+ REQUIRE(bus.read16(0x07000006,pa,memory::CpuArm9));REQUIRE(pa==0x0200);
+ REQUIRE(bus.read16(0x0700000E,pb,memory::CpuArm9));REQUIRE(pb==0);
+ REQUIRE(bus.read16(0x07000016,pc,memory::CpuArm9));REQUIRE(pc==0);
+ REQUIRE(bus.read16(0x0700001E,pd,memory::CpuArm9));REQUIRE(pd==0x0200);
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[4u*256u]==0xFF0000FFu); // scaled sprite is centered in its bounds
@@ -171,7 +176,7 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
 
 TEST_CASE("P9 3D geometry FIFO parses commands and rasterizes a depth-tested triangle","[p9][3d][fifo][raster]"){
  memory::DsMemoryMap map;auto&bus=map.arm9Bus();
- REQUIRE(bus.write16(0x04000240,0x0081,memory::CpuArm9)); // BG A VRAM for 2D backdrop path
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // BG A VRAM for 2D backdrop path
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9)); // BG0 selects 3D
  REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9)); // opaque blue clear plane
  REQUIRE(bus.write16(0x04000354,0x7FFFu,memory::CpuArm9));
