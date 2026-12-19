@@ -33,7 +33,7 @@ An enabled MST/OFS combination outside this routing subset is rejected and logge
 
 The renderer produces two independent 256×192 ARGB8888 buffers: `Framebuffer::pixels` is the top screen and `Framebuffer::bottomPixels` is the bottom screen. Android presents them as one vertically stacked 256×384 image through the existing native-window path. The frame loop remains scheduler-driven; Android presentation timing does not advance guest time.
 
-Engine A supports Mode 0 BG0-BG3 text/tile layers, 4bpp and 8bpp tiles, per-layer scroll, palette banks, BG priority, and BG mosaic. BG0 wins equal-priority BG ties, followed by BG1, BG2, then BG3. Engine A also supports a direct-color bitmap subset for Modes 3, 4, and 5; bit 15 is used as the transparent/visible flag. Unsupported affine BG paths are reported as `UnsupportedMode`.
+Engine A supports Mode 0 BG0-BG3 text/tile layers, 4bpp and 8bpp tiles, per-layer scroll, palette banks, BG priority, and BG mosaic. BG0 wins equal-priority BG ties, followed by BG1, BG2, then BG3. Engine A supports the extended bitmap BG positions selected by Modes 3–5, for the implemented bitmap-size encodings. BGxCNT selects either 8-bit indexed pixels (palette index zero is transparent) or 16-bit direct-color pixels (bit 15 is the visible/alpha flag). Indexed and direct-color paths are both bounds-checked; unsupported affine BG paths are reported as `UnsupportedMode`.
 
 Engine B currently supports Mode 0 BG0 text rendering, its own BG VRAM/palette/OAM windows, and force blank. Other Engine B BG layers and bitmap/affine paths are not implemented.
 
@@ -75,7 +75,7 @@ Run `bash scripts/verify-p6.sh` to execute host tests and build the Android arm6
 
 ## Platform boundary
 
-The Android shell remains Kotlin (package com.dsdou) and calls libdsdou.so through JNI. The app targets Android 10 / API 29, arm64-v8a, and C++17. Portable core code has no Android/JNI dependency. P3 memory-map, MMIO dispatch, and Thumb execution foundations are host-testable. The app startup nativeSmokeTest() exercises synthetic ARM and Thumb programs. This is not a complete DS boot. Emulator::start() and runFrame() remain outside the loader/execution path; runFrame() is still a frame-counter placeholder.
+The Android shell remains Kotlin (package com.dsdou) and calls libdsdou.so through JNI. The app targets Android 10 / API 29, arm64-v8a, and C++17. Portable core code has no Android/JNI dependency. Host tests cover the memory map, MMIO, CPU subsets, scheduler, renderer, timing, and input. The Android native smoke path exercises synthetic ARM/Thumb and P4–P6 hardware fixtures. `Emulator::startImage()` validates and loads a supplied homebrew image; `runFrame()` advances the deterministic scheduler and updates both software framebuffers. This is not a complete DS boot or playable retail-game emulator.
 
 ## CPU-visible memory maps
 
