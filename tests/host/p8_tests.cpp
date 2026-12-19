@@ -211,9 +211,9 @@ TEST_CASE("P8 ARM9 CP15 selects high exception vectors and exposes TCM regions",
  REQUIRE(c.enterException(cpu::ExceptionKind::Fiq)==cpu::ExceptionEntryStatus::Entered);
  REQUIRE(c.currentPc()==0xFFFF001Cu);
  REQUIRE(c.returnFromException(cpu::ExceptionKind::Fiq)==cpu::ExceptionReturnStatus::Returned);
- REQUIRE(c.writeCp15(cp15Selector(0,9,1,0),0x027C001Au)==cpu::CpuControlStatus::Ok);
+ REQUIRE(c.writeCp15(cp15Selector(0,9,1,0),0x027C001Bu)==cpu::CpuControlStatus::Ok);
  REQUIRE(c.readCp15(cp15Selector(0,9,1,0),value)==cpu::CpuControlStatus::Ok);
- REQUIRE(value==0x027C001Au);
+ REQUIRE(value==0x027C001Bu);
 }
 
 TEST_CASE("P8 interpreter converts invalid instruction and data accesses to abort exceptions","[p8][exceptions][memory]"){
