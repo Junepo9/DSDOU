@@ -151,6 +151,21 @@ TEST_CASE("P6 Engine A Mode 3 BG3 direct-color bitmap honors alpha transparency"
  REQUIRE(frame.pixels[1]==0xFF00FF00u);
 }
 
+TEST_CASE("P6 extended bitmap BG supports indexed 256-color pixels and transparent zero") {
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // A -> Engine A BG
+ REQUIRE(bus.write32(0x04000000,4u|(1u<<16)|(1u<<11),memory::CpuArm9)); // Mode 4, BG3
+ REQUIRE(bus.write16(0x0400000E,(1u<<7)|(1u<<8),memory::CpuArm9)); // indexed bitmap, screen base 1
+ REQUIRE(bus.write16(0x05000000,0x03E0,memory::CpuArm9)); // green backdrop
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // palette[1] red
+ REQUIRE(bus.write8(0x06004000,1,memory::CpuArm9)); // first bitmap pixel -> palette[1]
+ REQUIRE(bus.write8(0x06004001,0,memory::CpuArm9)); // second pixel -> transparent backdrop
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.pixels[1]==0xFF00FF00u);
+}
+
 TEST_CASE("P6 Engine B renders BG0 into the independent bottom-screen framebuffer") {
  memory::DsMemoryMap map;
  auto& bus=map.arm9Bus();

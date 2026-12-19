@@ -56,10 +56,9 @@ bool sampleTextPixel(memory::MemoryBus& bus,uint32_t charBase,uint32_t mapBase,
 
 bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBase,
  uint16_t cnt,uint32_t x,uint32_t y,PixelSample& sample){
- (void)paletteBase;
  sample={};
- // This slice intentionally supports direct-color extended bitmap only.
- if((cnt&(1u<<7))==0||(cnt&(1u<<2))==0)return false;
+ // Extended bitmap BGs select indexed 256-color (bit 2 clear) or direct-color (bit 2 set).
+ if((cnt&(1u<<7))==0)return false;
  static constexpr uint32_t widths[4]={128,256,512,512};
  static constexpr uint32_t heights[4]={128,256,256,512};
  const uint32_t size=(cnt>>14)&3u;
@@ -67,8 +66,18 @@ bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBa
  if(cnt&(1u<<13)){x%=width;y%=height;}
  else if(x>=width||y>=height)return true;
  const uint32_t screenBase=((cnt>>8)&31u)*0x4000u;
+ const uint32_t pixelOffset=y*width+x;
+ if((cnt&(1u<<2))==0){
+  uint8_t index=0;
+  if(!read8(bus,bgBase+screenBase+pixelOffset,index))return false;
+  if(index==0)return true; // indexed bitmap color zero is transparent
+  uint16_t value=0;
+  if(!read16(bus,paletteBase+uint32_t(index)*2u,value))return false;
+  sample.visible=true;sample.color=color(value);
+  return true;
+ }
  uint16_t value=0;
- if(!read16(bus,bgBase+screenBase+(y*width+x)*2u,value))return false;
+ if(!read16(bus,bgBase+screenBase+pixelOffset*2u,value))return false;
  if((value&0x8000u)==0)return true; // NDS direct-color alpha clear
  sample.visible=true;sample.color=color(value);
  return true;
