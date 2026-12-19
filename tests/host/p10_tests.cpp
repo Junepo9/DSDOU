@@ -26,6 +26,24 @@ TEST_CASE("P10 pause freezes frame progression and resume continues the loaded m
  emulator.stop();
 }
 
+TEST_CASE("P10 valid synthetic homebrew image starts through the file-based ROM path","[p10][rom][loader]"){
+ const auto root=std::filesystem::temp_directory_path()/"dsdou-p10-valid-file-start";
+ std::filesystem::remove_all(root);
+ std::filesystem::create_directories(root);
+ const auto image=dsdou::testdata::makeSyntheticP5HomebrewImage();
+ const auto romPath=root/"synthetic-homebrew.nds";
+ {std::ofstream out(romPath,std::ios::binary|std::ios::trunc);REQUIRE(out.good());out.write(reinterpret_cast<const char*>(image.data()),std::streamsize(image.size()));REQUIRE(out.good());}
+ Emulator emulator;
+ REQUIRE(emulator.init());
+ emulator.setSaveDirectory((root/"saves").string());
+ REQUIRE(emulator.start(romPath.string()));
+ REQUIRE(emulator.lastError().empty());
+ REQUIRE(emulator.runFrame()==1u);
+ emulator.stop();
+ emulator.shutdown();
+ std::filesystem::remove_all(root);
+}
+
 TEST_CASE("P10 failed replacement leaves the emulator stopped and reports a useful error","[p10][lifecycle][errors]"){
  Emulator emulator;
  REQUIRE(emulator.init());
