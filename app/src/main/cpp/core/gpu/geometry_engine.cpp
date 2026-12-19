@@ -25,7 +25,7 @@ GeometryEngine::Matrix GeometryEngine::identity(){
 GeometryEngine::GeometryEngine(){reset();}
 void GeometryEngine::reset(){
  projection_=position_=vector_=texture_=identity();
- projectionStack_.clear();positionStack_.clear();vectorStack_.clear();textureStack_.clear();unsupportedTextureSeen_=false;
+ projectionStack_.clear();positionStack_.clear();vectorStack_.clear();textureStack_.clear();unsupportedTextureSeen_=unsupportedFeatureSeen_=false;
  matrixMode_=primitiveMode_=0;currentColor_=0xFFFFFFFFu;
  polygonAttributes_=(31u<<16)|(1u<<6)|(1u<<7);
  textureParam_=paletteBase_=0;viewport_=0xBFFF0000u;
@@ -177,12 +177,15 @@ bool GeometryEngine::dispatch(uint8_t command,const std::vector<uint32_t>& p){
   case 0x20:currentColor_=packColor(uint16_t(value(0)),255);return true;
   case 0x22:texS_=float(static_cast<int16_t>(value(0)&0xFFFFu))/16.0f;texT_=float(static_cast<int16_t>(value(0)>>16))/16.0f;return true;
   case 0x23:addVertex(signed16(value(0)),signed16(value(0)>>16),signed16(value(1)));return true;
-  case 0x29:polygonAttributes_=value(0);return true;
+  case 0x29:
+   polygonAttributes_=value(0);
+   if(((polygonAttributes_>>4)&3u)!=0u||(polygonAttributes_&(1u<<15)))unsupportedFeatureSeen_=true;
+   return true;
   case 0x2A:textureParam_=value(0);return true;
   case 0x2B:paletteBase_=value(0)&0x1FFFu;return true;
   case 0x40:primitiveMode_=uint8_t(value(0)&3u);insidePrimitive_=true;primitiveVertices_.clear();return true;
   case 0x41:insidePrimitive_=false;primitiveVertices_.clear();return true;
-  case 0x50:return true;
+  case 0x50:if(value(0)&2u)unsupportedFeatureSeen_=true;return true;
   case 0x60:viewport_=value(0);return true;
   default:unsupported_=true;return true;
  }
@@ -222,7 +225,8 @@ uint32_t GeometryEngine::readStatus()const{
 }
 uint32_t GeometryEngine::color555(uint16_t value,uint8_t alpha){return packColor(value,alpha);}
 void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>& pixels,
- uint32_t clearColor,uint16_t clearDepth)const{
+ uint32_t clearColor,uint16_t clearDepth,uint16_t displayControl)const{
+ if(displayControl&((1u<<1)|(1u<<2)|(1u<<4)|(1u<<5)|(1u<<7)|(1u<<14)))unsupportedFeatureSeen_=true;
  const uint8_t clearAlpha=uint8_t(std::min(31u,(clearColor>>16)&31u)*255u/31u);
  const uint32_t clear=packColor(uint16_t(clearColor&0x7FFFu),clearAlpha);
  pixels.assign(256u*192u,clear);
@@ -311,12 +315,16 @@ void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>
    const unsigned effectiveAlpha=(alpha5*textureAlpha)/31u;
    if(effectiveAlpha==0u)continue;
    const uint8_t alpha=uint8_t(effectiveAlpha*255u/31u);
-   if(effectiveAlpha==31u)pixels[index]=(uint32_t(alpha)<<24)|sourceColor;
-   else{
-    const uint32_t dest=pixels[index];const unsigned inv=31u-effectiveAlpha;
-    auto mix=[&](unsigned shift){return (((sourceColor>>shift)&255u)*effectiveAlpha+((dest>>shift)&255u)*inv)/31u;};
-    const unsigned destAlpha=(dest>>24)&255u;
-    const unsigned outAlpha=std::min(255u,unsigned(alpha)+destAlpha*inv/31u);
+   const uint32_t dest=pixels[index];
+   const unsigned destAlpha=(dest>>24)&255u;
+   if(effectiveAlpha==31u||(displayControl&(1u<<3))==0||destAlpha==0u){
+    pixels[index]=(uint32_t(alpha)<<24)|sourceColor;
+   }else{
+    const unsigned inv=31u-effectiveAlpha;
+    auto mix=[&](unsigned shift){
+     return ((((sourceColor>>shift)&255u)*(effectiveAlpha+1u)+((dest>>shift)&255u)*inv)/32u);
+    };
+    const unsigned outAlpha=std::max(unsigned(alpha),destAlpha);
     pixels[index]=(outAlpha<<24)|(mix(16)<<16)|(mix(8)<<8)|mix(0);
    }
    if(effectiveAlpha==31u||(t.attributes&(1u<<11)))depth[index]=z;
