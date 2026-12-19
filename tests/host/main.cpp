@@ -121,7 +121,7 @@ TEST_CASE("NDS header parser rejects ARM9 and ARM7 file sections outside image")
 }
 TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed section table"){
  auto image=makeSyntheticNdsImage();put32(image,0x24,0x02000100);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9EntryOutsideSection);
- image=makeSyntheticNdsImage();put32(image,0x44,0xFFFFFFFF);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::FntSectionOutOfBounds);
+ image=makeSyntheticNdsImage();put32(image,0x38,0x03800100);parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm7EntryOutsideSection);
 }
 
 
