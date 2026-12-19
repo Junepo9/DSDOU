@@ -194,15 +194,16 @@ public:
  }
  std::vector<int16_t> takeStereoSamples(){auto out=std::move(output_);output_.clear();return out;}
  bool channelActive(unsigned i)const{return i<16&&channels_[i].active;}
+ bool unimplemented()const{return unimplemented_;}
 private:
  struct Channel{uint32_t control=0,source=0,length=0;uint16_t timer=0,loop=0;uint64_t position=0,phase=0;bool active=false;};
- Reader reader_;std::array<Channel,16> channels_{};uint16_t master_=0;uint64_t tickRemainder_=0;std::vector<int16_t> output_;
+ Reader reader_;std::array<Channel,16> channels_{};uint16_t master_=0;uint64_t tickRemainder_=0;std::vector<int16_t> output_;bool unimplemented_=false;
  void mixOne(){
   int32_t left=0,right=0;
   if(master_&(1u<<15))for(auto&c:channels_)if(c.active){
    const unsigned format=(c.control>>29)&3u,repeat=(c.control>>27)&3u;
    const size_t maxSamples=size_t(c.loop+c.length)*(format==0?4u:format==1?2u:0u);
-   if(maxSamples==0||format>1){c.active=false;continue;}
+   if(maxSamples==0||format>1){if(format>1)unimplemented_=true;c.active=false;continue;}
    uint8_t lo=0,hi=0;int32_t sample=0;
    const uint32_t address=c.source+uint32_t(c.position*(format==0?1u:2u));
    if(!reader_||!reader_(address,lo)){c.active=false;continue;}
