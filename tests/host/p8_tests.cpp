@@ -196,3 +196,15 @@ TEST_CASE("P8 ARM halfword signed transfers and ARM9 doubleword transfer subset"
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0x11223344);REQUIRE(c.r[1]==0x55667788);
 }
+
+TEST_CASE("P8 ARM9 CP15 selects high exception vectors and exposes TCM regions","[p8][cp15][exceptions]"){
+ cpu::Arm9State c;c.resetForHomebrew(0x02000000);uint32_t value=0;
+ REQUIRE(c.readCp15(cp15Selector(0,1,0,0),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==0x2078u);
+ REQUIRE(c.enterException(cpu::ExceptionKind::Fiq)==cpu::ExceptionEntryStatus::Entered);
+ REQUIRE(c.currentPc()==0xFFFF001Cu);
+ REQUIRE(c.returnFromException(cpu::ExceptionKind::Fiq)==cpu::ExceptionReturnStatus::Returned);
+ REQUIRE(c.writeCp15(cp15Selector(0,9,1,0),0x027C001Au)==cpu::CpuControlStatus::Ok);
+ REQUIRE(c.readCp15(cp15Selector(0,9,1,0),value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==0x027C001Au);
+}
