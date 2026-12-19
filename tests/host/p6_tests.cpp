@@ -533,18 +533,18 @@ TEST_CASE("P6 VRAM banks C and D can be routed into the ARM7 VRAM window") {
  REQUIRE(arm7.read16(0x06020000,value,memory::CpuArm7));REQUIRE(value==0xD00D);
 }
 
-TEST_CASE("P6 affine BG and 2D or affine OBJ paths report unsupported explicitly") {
+TEST_CASE("P9 affine BG and affine OBJ are supported while 2D OBJ mapping remains explicit") {
  memory::DsMemoryMap map;auto&bus=map.arm9Bus();
  REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
  REQUIRE(bus.write32(0x04000000,1u|(1u<<16)|(1u<<11),memory::CpuArm9)); // Mode 1 BG3 affine
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
- REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12),memory::CpuArm9)); // OBJ enabled, 2D mapping
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
  REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9)); // B -> Engine A OBJ
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<12)|(1u<<4),memory::CpuArm9)); // 1D mapping
  REQUIRE(bus.write16(0x07000000,1u<<8,memory::CpuArm9)); // affine OBJ
- REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::UnsupportedMode);
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
 }
 
 TEST_CASE("P6 rejects enabled VRAMCNT modes outside the implemented routing subset") {
