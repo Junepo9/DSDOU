@@ -178,8 +178,9 @@ TEST_CASE("P7 SPU PCM8 PCM16 loop stop and deterministic stereo output", "[p7][s
     repeat.writeRegister(0x04000500,2,0x807Fu);
     repeat.writeRegister(0x04000404,4,0x02000000u);
     repeat.writeRegister(0x04000408,2,0xFF00u);
+    repeat.writeRegister(0x0400040A,2,1);
     repeat.writeRegister(0x0400040C,4,4);
-    repeat.writeRegister(0x04000400,4,0x8000007Fu);
+    repeat.writeRegister(0x04000400,4,0x8800007Fu);
     repeat.advanceSchedulerTicks(4096);
     REQUIRE(fnv1a(first)==fnv1a(repeat.takeStereoSamples()));
 }
