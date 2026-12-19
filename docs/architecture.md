@@ -390,3 +390,87 @@ Hardware behavior references:
 - ADPCM decoding, PSG/noise, capture units, hardware-accurate channel resampling/mixing, and physical-device audio latency measurements.
 - 3D GPU, affine/BG windows/blending, full BIOS HLE, complete ARM/Thumb ISA, full CP15/cache/MPU, AOT backend, save states, and cycle-accurate bus wait states/arbitration.
 - Physical Android device runtime/performance validation. Android CI verifies arm64 APK compilation only.
+
+
+## P8 - CPU ISA, CP15, exceptions, BIOS HLE, overlays, DMA and save profiles
+
+P8 expands the interpreter and homebrew runtime without claiming full ARM946E-S or ARM7TDMI silicon equivalence. ARM9 and ARM7 share common ARM/Thumb paths; version-specific instructions are gated by CPU type. Unsupported forms return an explicit Unimplemented status rather than succeeding silently.
+
+### ISA coverage matrix
+
+| Family | ARM9 (ARMv5TE / ARM946E-S subset) | ARM7 (ARMv4T / ARM7TDMI subset) |
+|---|---|---|
+| Data processing | Logical/arithmetic opcodes, immediate and register-shifted operands, shifter carry, ADC/SBC/RSC, test/compare forms | Shared ARMv4T forms |
+| Single transfers | LDR/STR/LDRB/STRB with immediate or shifted-register offsets | Shared ARMv4T forms |
+| Extra transfers | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD subset | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD Unimplemented |
+| Multiple transfers | LDM/STM IA/IB/DA/DB with base writeback | Basic forms; user-bank ^ forms Unimplemented |
+| Multiply | MUL/MLA, UMULL/UMLAL/SMULL/SMLAL; CLZ and QADD/QSUB/QDADD/QDSUB | MUL/MLA and long multiply; CLZ/Q arithmetic Unimplemented |
+| Status/swap | MRS/MSR CPSR/SPSR field masks; SWP/SWPB | Shared ARMv4T MRS/MSR/SWP subset |
+| Branch/interworking | B/BL, BX, BLX register and immediate | B/BL and BX; BLX Unimplemented |
+| Thumb | Shifts, add/sub, ALU, high registers, memory offsets, SP-relative/address generation, PUSH/POP, LDMIA/STMIA, conditional/unconditional branches, BL/BLX | Common Thumb-1 forms; BLX unsupported |
+
+This is an implemented subset, not a complete instruction-set certification. ARMv5TE DSP halfword multiply families (SMLAxy/SMLAWy/SMLALxy/SMULxy/SMULWy), ARM9 optional extensions, ARM7 user-bank multiple transfers, privileged corner cases, and several unpredictable encodings remain deferred or explicitly unsupported. Unaligned access, pipeline refill and PC-relative corner cases are not cycle-accurate.
+
+### CP15, TCM and cache model
+
+ARM9 CP15 MRC/MCR supports the implemented subset: ARM946 identification/cache-type/TCM-type reads (c0), masked control register (c1), and ITCM/DTCM region configuration registers (c9,c1). The control register V bit selects high vectors (0xFFFF0000) or low vectors (0x00000000). The default homebrew profile uses high vectors. ARM7 has no CP15; CP15 access on ARM7 returns Unimplemented.
+
+CP15 c7 cache-maintenance operations are deterministic no-op/synchronization hooks because cache contents are not modeled. TCM region register values are retained with masks, but changing TCM enable/size/base does not dynamically remap complete TCM windows; the existing memory map provides fixed ITCM/DTCM backing. MPU region registers (c5/c6), cache lockdown/replacement, full TCM remapping and other CP15 encodings remain unimplemented. Unsupported selectors return Unimplemented rather than fabricated values.
+
+### Exception entry and return
+
+Both CPU states implement banked exception entry and SPSR restoration for Undefined Instruction, SWI, Prefetch Abort, Data Abort, IRQ and FIQ. Entry saves CPSR to the target SPSR, banks registers/LR, clears Thumb state, sets IRQ masking, and sets FIQ masking only for FIQ. ARM7 uses low vectors. ARM9 uses the CP15 V-bit-selected vector page.
+
+| Exception | Vector | ARM LR | Thumb LR | Return adjustment |
+|---|---:|---:|---:|---:|
+| Undefined | 0x04 | fault + 4 | fault + 2 | 0 |
+| SWI | 0x08 | SWI + 4 | SWI + 2 | 0 |
+| Prefetch Abort | 0x0C | fault + 4 | fault + 4 | -4 |
+| Data Abort | 0x10 | instruction + 8 | instruction + 8 | -8 |
+| IRQ | 0x18 | next instruction + 4 | next instruction + 4 | -4 |
+| FIQ | 0x1C | next instruction + 4 | next instruction + 4 | -4 |
+
+Failed instruction fetches enter Prefetch Abort; failed ARM/Thumb data accesses enter Data Abort. Precise abort timing, protection-unit fault status, imprecise aborts and complete debug-handler conventions are not implemented.
+
+### Clean-room BIOS HLE additions
+
+- BitUnPack (SWI 0x10): validates source/destination unit widths, applies optional offset, and packs 32-bit output.
+- LZ77UnCompWram (SWI 0x11): validates compression header and back-reference bounds; supports literal blocks and overlapping history copies.
+
+These are clean-room implementations exercised with synthetic data. Existing P4 HLE routines remain. SoftReset and RegisterRamReset remain limited/stubbed. LZ77-to-VRAM, RL/RLE, Huffman, LZSS, Diff and extended division variants are not claimed as implemented. Unsupported SWIs remain explicit Unimplemented results.
+
+### ARM7 overlays, card DMA and save profiles
+
+NitroROM parses both ARM9 and ARM7 overlay descriptors at NDS header offsets 0x50/0x54 and 0x58/0x5C. Each overlay record is 32 bytes and contains overlay ID, RAM address, RAM size, BSS size and FAT file ID. HomebrewMachine::loadArm7Overlay validates shared main RAM or ARM7 private WRAM, copies file bytes and clears BSS. Overlay loading is explicit; runtime scheduling/unloading is not automatic.
+
+DMA recognizes DS cartridge-slot timing: ARM9 value 5 and ARM7 value 2. An accepted card command signals cartridge-ready; tests use fixed-source 32-bit transfers from CARD_DATA at 0x04100010. This does not add KEY1/KEY2, retail command sequencing or exact per-word DRQ timing.
+
+Save-device selection scans word-aligned library markers (EEPROM_V, SRAM_V, FLASH_V, FLASH512_V, FLASH1M_V and supported size variants). The selected type/capacity is persisted in a hash-keyed .sav.meta file beside the .sav payload. If no marker is found, fallback is 8 KiB EEPROM. This is a ROM-marker heuristic, not hardware-response probing: stripped markers, unusual layouts, 24-bit EEPROM variants and all flash capacities cannot be reliably detected. The SPI data path remains the bounded WREN/WRDI/RDSR/WRSR/RD/WR subset. Full Flash erase/program/page semantics, JEDEC probing, EEPROM address-width detection, SRAM parallel routing, FRAM and per-transfer re-detection remain deferred.
+
+### P8 synthetic integration
+
+The synthetic integration smoke combines ARM9 STM/LDM, MUL, MRS, CP15 MRC/control/TCM initialization, Data Abort entry/return, clean-room LZ77, ARM7 overlay copy/BSS clear, card DMA, save-profile detection and EEPROM SPI round-trip. The native smoke path also retains P6 rendering/IRQ/input and P7 cartridge/NitroROM/save/SPU paths. All fixtures are hand-built; no Nintendo BIOS, firmware, commercial ROM, logo, encryption key or proprietary code is bundled.
+
+### P8 hardware and architecture references
+
+- GBATEK [ARM Instruction Summary](https://problemkaputt.de/gbatek-arm-instruction-summary.htm) - ARM families and ARMv5TE DSP extensions.
+- GBATEK [CLZ and QADD/QSUB](https://problemkaputt.de/gbatek-arm-opcodes-special-arm9-instructions-clz-qadd-qsub.htm) - ARMv5 special instructions.
+- GBATEK [Halfword, Doubleword and Signed Transfers](https://problemkaputt.de/gbatek-arm-opcodes-memory-halfword-doubleword-and-signed-data-transfer.htm) - LDRH/STRH/LDRSB/LDRSH and LDRD/STRD.
+- GBATEK [Multiply and Multiply-Accumulate](https://problemkaputt.de/gbatek-arm-opcodes-multiply-and-multiply-accumulate-mul-mla.htm) - MUL/MLA, long and DSP multiply.
+- GBATEK [CP15 Overview](https://problemkaputt.de/gbatek-arm-cp15-overview.htm), [CP15 ID Codes](https://problemkaputt.de/gbatek-arm-cp15-id-codes.htm) and [DS Cache/TCM](https://problemkaputt.de/gbatek-ds-memory-control-cache-and-tcm.htm).
+- GBATEK [DS Memory Maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm) - ARM9 high and ARM7 low vectors.
+- ARM [ARM7TDMI Exception Entry/Exit](https://support.arm.com/documentation/ddi0234/b/programmer-s-model/exceptions/exception-entry-exit-summary) and [ARM Architecture Reference Manual](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a) - banked LR/SPSR and exception return offsets.
+- GBATEK [NDS Cartridge Header](https://problemkaputt.de/gbatek-ds-cartridge-header.htm) and [NitroROM Filesystems](http://problemkaputt.de/gbatek-ds-cartridge-nitrorom-and-nitroarc-file-systems.htm) - ARM9/ARM7 OVT descriptors and records.
+- GBATEK [DS DMA Transfers](http://problemkaputt.de/gbatek-ds-dma-transfers.htm) - ARM9 timing 5 and ARM7 timing 2 card DMA.
+- GBATEK [Cartridge I/O Ports](http://problemkaputt.de/gbatek-ds-cart-cartridge-i-o-ports.htm) - ROMCTRL, command layout, CARD_DATA and DMA source.
+- GBATEK [Cartridge Backup](https://problemkaputt.de/gbatek-ds-cartridge-backup.htm) and [GBATEK main reference](https://problemkaputt.de/gbatek.htm) - SPI commands, status, capacity and library marker strings.
+
+### Deferred beyond P8
+
+- Full ARMv5TE DSP multiply family, complete ARM946E-S/ARM7TDMI conformance, user-bank LDM/STM, privileged/unpredictable corner cases, exact pipeline timing and full coprocessor space.
+- Dynamic CP15 TCM remapping, MPU permissions, cache data/tag model, cache lockdown/replacement and precise maintenance.
+- Complete BIOS HLE (LZ77 VRAM, RLE/RL, Huffman, LZSS, Diff, extended math and reset/register-reset variants).
+- Automatic overlay scheduling/unloading, relocation/static initializers and full ARM7 overlay runtime management.
+- KEY1/KEY2, Secure Area, full card commands, exact DRQ timing and retail boot.
+- Hardware-response save probing, all EEPROM widths/sizes, Flash erase/page program/sector operations, SRAM/FRAM and special cartridges.
+- 3D GPU, affine/window/blending/mosaic completeness, full ADPCM/PSG/noise/capture, AOT, save states, cycle-accurate bus timing/arbitration and physical Android runtime/performance testing.
