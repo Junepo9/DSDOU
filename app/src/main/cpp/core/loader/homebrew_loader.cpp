@@ -12,7 +12,7 @@ bool copySection(const uint8_t*image,const rom::ArmBinarySection&s,memory::Memor
 HomebrewMachine::HomebrewMachine():memoryMap(std::make_shared<memory::DsMemoryMap>()){
  arm9MainRam=memoryMap->mainRam();arm7PrivateWram=memoryMap->arm7Wram();
 }
-LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachine&destination){
+LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachine&destination,const std::filesystem::path&saveDirectory){
  const auto parsed=rom::parseNdsHeader(image,size);
  if(!parsed)return fail(LoaderError::InvalidHeader,parsed.message.c_str(),parsed.error);
  const auto&h=parsed.header;
@@ -20,6 +20,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   return fail(LoaderError::OverlappingLoadRegions,"ARM9 and ARM7 load destinations overlap");
  HomebrewMachine candidate;
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
+ candidate.memoryMap->setSaveDirectory(saveDirectory);
  if(!candidate.memoryMap->loadCartridgeImage(image,size))
   return fail(LoaderError::CartridgeLoadFailure,"Could not initialize cartridge ROM device");
  if(!copySection(image,h.arm9,candidate.arm9Bus(),memory::CpuArm9))
