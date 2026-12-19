@@ -73,16 +73,16 @@ TEST_CASE("P8 CP15 ARM9 control and ID registers have deterministic readback","[
 TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return","[p8][exceptions]"){
  struct Case{cpu::ExceptionKind kind;cpu::ProcessorMode mode;uint32_t vector;uint32_t entryPc;uint32_t lrOffset;uint32_t resumeOffset;bool fiqMask;};
  const Case cases[]={
-  {cpu::ExceptionKind::UndefinedInstruction,cpu::ProcessorMode::Undefined,0x04,4,false},
-  {cpu::ExceptionKind::SoftwareInterrupt,cpu::ProcessorMode::Supervisor,0x08,4,false},
-  {cpu::ExceptionKind::PrefetchAbort,cpu::ProcessorMode::Abort,0x0C,4,false},
-  {cpu::ExceptionKind::DataAbort,cpu::ProcessorMode::Abort,0x10,8,false},
-  {cpu::ExceptionKind::Irq,cpu::ProcessorMode::Irq,0x18,4,false},
-  {cpu::ExceptionKind::Fiq,cpu::ProcessorMode::Fiq,0x1C,4,true}};
+  {cpu::ExceptionKind::UndefinedInstruction,cpu::ProcessorMode::Undefined,0x04,0x02000100,4,4,false},
+  {cpu::ExceptionKind::SoftwareInterrupt,cpu::ProcessorMode::Supervisor,0x08,0x02000100,4,4,false},
+  {cpu::ExceptionKind::PrefetchAbort,cpu::ProcessorMode::Abort,0x0C,0x02000100,4,0,false},
+  {cpu::ExceptionKind::DataAbort,cpu::ProcessorMode::Abort,0x10,0x02000100,8,0,false},
+  {cpu::ExceptionKind::Irq,cpu::ProcessorMode::Irq,0x18,0x02000104,4,0,false},
+  {cpu::ExceptionKind::Fiq,cpu::ProcessorMode::Fiq,0x1C,0x02000104,4,0,true}};
  for(const auto& item:cases){
   cpu::Arm7State c;c.resetForHomebrew(0x02000100);c.cpsr.setFlag(1u<<7,false);c.cpsr.setFlag(1u<<6,false);
   const uint32_t old=c.getCpsr();REQUIRE(c.enterException(item.kind)==cpu::ExceptionEntryStatus::Entered);
-  REQUIRE(c.cpsr.mode()==item.mode);REQUIRE(c.r[15]==item.vector);REQUIRE(c.r[14]==0x02000100+item.lrOffset);
+  REQUIRE(c.cpsr.mode()==item.mode);REQUIRE(c.r[15]==item.vector);REQUIRE(c.r[14]==item.entryPc+item.lrOffset);
   REQUIRE((c.getCpsr()&(1u<<7))!=0);REQUIRE(((c.getCpsr()>>6)&1u)==(item.fiqMask?1u:0u));
   uint32_t saved=0;
   switch(item.mode){case cpu::ProcessorMode::Undefined:saved=c.banked.spsr_und;break;case cpu::ProcessorMode::Supervisor:saved=c.banked.spsr_svc;break;case cpu::ProcessorMode::Abort:saved=c.banked.spsr_abt;break;case cpu::ProcessorMode::Irq:saved=c.banked.spsr_irq;break;case cpu::ProcessorMode::Fiq:saved=c.banked.spsr_fiq;break;default:break;}
@@ -224,7 +224,7 @@ TEST_CASE("P8 interpreter converts invalid instruction and data accesses to abor
  REQUIRE(data.status==cpu::interp::StepStatus::Exception);
  REQUIRE(c.cpsr.mode()==cpu::ProcessorMode::Abort);REQUIRE(c.currentPc()==0xFFFF0010u);
  REQUIRE(c.r[14]==0x02000008u);
- cpu::Arm9State fetch;fetch.resetForHomebrew(0x03000000);
+ cpu::Arm9State fetch;fetch.resetForHomebrew(0x03000000);REQUIRE(fetch.writeCp15(cp15Selector(0,1,0,0),0x2078u)==cpu::CpuControlStatus::Ok);
  const auto prefetch=cpu::interp::stepArm(fetch,f.bus,memory::CpuArm9);
  REQUIRE(prefetch.status==cpu::interp::StepStatus::Exception);
  REQUIRE(fetch.cpsr.mode()==cpu::ProcessorMode::Abort);REQUIRE(fetch.currentPc()==0xFFFF000Cu);
