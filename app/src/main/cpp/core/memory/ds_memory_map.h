@@ -34,6 +34,8 @@ public:
  peripherals::DmaController& arm7Dma(){return *arm7Dma_;}
  display::DisplayTiming& displayTiming(){return displayTiming_;}
  p7::Spu& spu(){return *spu_;}
+ p7::Cartridge& cartridge(){return *cartridge_;}
+ bool loadCartridgeImage(const uint8_t* image,std::size_t size);
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
@@ -59,6 +61,10 @@ private:
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  std::unique_ptr<p7::Spu> spu_;
+ std::unique_ptr<p7::Cartridge> cartridge_;
+ std::array<uint8_t,8> cardCommand_{};
+ uint16_t auxSpiCnt_=0;
+ uint8_t auxSpiData_=0;
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
