@@ -16,6 +16,13 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.RandomAccessFile
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -264,51 +271,125 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun copyRomToPrivateStorage(uri: Uri): Pair<File, String> {
         val displayName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            } ?: "selected.nds"
-        if (!displayName.endsWith(".nds", ignoreCase = true)) {
-            throw IOException("Choose a .nds homebrew image.")
-        }
-
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "selected.nds"
         val directory = File(filesDir, "dsdou/roms")
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw IOException("Could not create the private ROM directory.")
-        }
-        val temporary = File(directory, "import-${System.nanoTime()}.nds.tmp")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var totalBytes = 0L
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create the private ROM directory.")
+
+        val normalized = File(directory, "import-${System.nanoTime()}.nds.tmp")
+        val source = contentResolver.openInputStream(uri)
+            ?: throw IOException("The selected document could not be opened.")
         try {
-            val input = contentResolver.openInputStream(uri)
-                ?: throw IOException("The selected document could not be opened.")
-            input.use { source ->
-                temporary.outputStream().buffered().use { destination ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        totalBytes += count
-                        if (totalBytes > MAX_ROM_BYTES) {
-                            throw IOException("ROM image exceeds the 512 MiB import limit.")
-                        }
-                        digest.update(buffer, 0, count)
-                        destination.write(buffer, 0, count)
+            BufferedInputStream(source).use { input ->
+                input.mark(16)
+                val magic = ByteArray(8)
+                val count = input.read(magic)
+                input.reset()
+                fun starts(vararg bytes: Int): Boolean =
+                    count >= bytes.size && bytes.indices.all { (magic[it].toInt() and 0xff) == bytes[it] }
+
+                when {
+                    starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06) -> {
+                        extractLargestZipNds(input, directory, normalized)
                     }
+                    starts(0x1f, 0x8b) -> GZIPInputStream(input).use { gzip ->
+                        normalized.outputStream().buffered().use { out -> copyBounded(gzip, out) }
+                    }
+                    starts(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00) ->
+                        throw IOException("XZ-compressed ROM detected. XZ decoding is not bundled yet; import a decrypted/uncompressed .nds or request the XZ decoder extension.")
+                    starts(0x42, 0x5a, 0x68) ->
+                        throw IOException("BZIP2-compressed ROM detected. BZIP2 decoding is not bundled yet.")
+                    starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) ->
+                        throw IOException("7z archive detected. 7z extraction is not bundled yet.")
+                    starts(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07) ->
+                        throw IOException("RAR archive detected. RAR extraction is not bundled yet.")
+                    else -> normalized.outputStream().buffered().use { out -> copyBounded(input, out) }
                 }
             }
-            if (totalBytes < 0x200L) throw IOException("The selected file is shorter than an NDS header.")
+            if (!looksLikeNds(normalized)) throw IOException("No usable NDS image was found. ZIP archives must contain at least one .nds entry.")
+            val digest = MessageDigest.getInstance("SHA-256")
+            normalized.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
             val hash = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xff) }
             val target = File(directory, "$hash.nds")
-            if (target.exists()) {
-                temporary.delete()
-            } else if (!temporary.renameTo(target)) {
-                throw IOException("Could not finalize the imported ROM file.")
-            }
+            if (target.exists()) normalized.delete()
+            else if (!normalized.renameTo(target)) throw IOException("Could not atomically finalize the imported ROM image.")
             return Pair(target, displayName)
         } catch (failure: Exception) {
-            temporary.delete()
+            normalized.delete()
             throw failure
         }
+    }
+
+    private fun copyBounded(input: InputStream, output: OutputStream) {
+        var total = 0L
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > MAX_ROM_BYTES) throw IOException("Extracted ROM exceeds the 512 MiB safety limit.")
+            output.write(buffer, 0, n)
+        }
+    }
+
+    private fun extractLargestZipNds(input: InputStream, directory: File, destination: File) {
+        var best: File? = null
+        var bestSize = -1L
+        var index = 0
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory && entry.name.substringAfterLast('/').endsWith(".nds", ignoreCase = true)) {
+                    val candidate = File(directory, "candidate-${System.nanoTime()}-${index++}.tmp")
+                    try {
+                        candidate.outputStream().buffered().use { out -> copyBounded(zip, out) }
+                        if (looksLikeNds(candidate) && candidate.length() > bestSize) {
+                            best?.delete()
+                            best = candidate
+                            bestSize = candidate.length()
+                        } else candidate.delete()
+                    } catch (failure: Exception) {
+                        candidate.delete()
+                        if (failure is IOException) throw failure
+                        throw IOException("Could not extract an NDS archive entry.", failure)
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        val selected = best ?: throw IOException("ZIP archive contains no valid .nds candidate.")
+        if (destination.exists()) destination.delete()
+        if (!selected.renameTo(destination)) {
+            selected.delete()
+            throw IOException("Could not finalize the extracted NDS archive entry.")
+        }
+    }
+
+    private fun looksLikeNds(file: File): Boolean {
+        if (!file.isFile || file.length() < 0x200L || file.length() > MAX_ROM_BYTES) return false
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val h = ByteArray(0x200)
+                raf.readFully(h)
+                fun u32(o: Int): Long =
+                    (h[o].toLong() and 0xff) or ((h[o + 1].toLong() and 0xff) shl 8) or
+                    ((h[o + 2].toLong() and 0xff) shl 16) or ((h[o + 3].toLong() and 0xff) shl 24)
+                val arm9Offset = u32(0x20)
+                val arm9Size = u32(0x2c)
+                val arm7Offset = u32(0x30)
+                val arm7Size = u32(0x3c)
+                arm9Offset >= 0x200 && arm7Offset >= 0x200 &&
+                    arm9Size > 0 && arm7Size > 0 &&
+                    arm9Offset + arm9Size <= MAX_ROM_BYTES &&
+                    arm7Offset + arm7Size <= MAX_ROM_BYTES
+            }
+        } catch (_: Exception) { false }
     }
 
     private fun startEmulation() {
