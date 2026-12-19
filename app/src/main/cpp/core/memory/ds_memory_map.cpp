@@ -341,6 +341,7 @@ DsMemoryMap::DsMemoryMap(){
  arm9_.setInvalidAccessHandler(invalid);arm7_.setInvalidAccessHandler(invalid);
  configureWram(0);
 }
+DsMemoryMap::~DsMemoryMap()=default;
 bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
  if(bank>=9)return false;
  const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(value&3u):(value&7u);
