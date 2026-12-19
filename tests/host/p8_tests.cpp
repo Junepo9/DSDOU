@@ -392,3 +392,28 @@ TEST_CASE("P8 ARM9 CLZ and QADD family execute while ARM7 rejects v5TE-only enco
  REQUIRE(f.bus.write32(0x02000000,0xE16F0F11u,memory::CpuArm7));
  REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
 }
+
+TEST_CASE("P8 ARM9 signed halfword DSP multiply family and sticky Q overflow","[p8][arm9][dsp]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0xFFFEu;c.r[2]=3;c.r[3]=10;c.r[15]=0x02000000;
+ f.arm(0x02000000,0xE1003281u); // SMLAxy r0,r1,r2,r3
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==4);
+ c.r[1]=0x00020000u;c.r[2]=3;c.r[3]=5;c.r[15]=0x02000004;
+ f.arm(0x02000004,0xE1243281u); // SMLAWy r4,r1,r2,r3
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[4]==11);
+ c.r[15]=0x02000008;f.arm(0x02000008,0xE12432A1u); // SMULWy r4,r1,r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[4]==6);
+ c.r[1]=2;c.r[2]=3;c.r[4]=1;c.r[6]=5;c.r[15]=0x0200000C;
+ f.arm(0x0200000C,0xE1446281u); // SMLALxy r6,r4,r1,r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[6]==11);REQUIRE(c.r[4]==1);
+ c.r[1]=0xFFFEu;c.r[2]=3;c.r[15]=0x02000010;
+ f.arm(0x02000010,0xE1640281u); // SMULxy r4,r1,r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[4]==uint32_t(-6));
+ c.r[1]=1;c.r[2]=1;c.r[3]=0x7FFFFFFFu;c.r[15]=0x02000014;
+ f.arm(0x02000014,0xE1003281u);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x80000000u);REQUIRE(c.cpsr.value&(1u<<27));
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);
+ REQUIRE(f.bus.write32(0x02000000,0xE1003281u,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
+}
