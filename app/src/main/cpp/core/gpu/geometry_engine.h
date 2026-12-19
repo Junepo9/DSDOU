@@ -15,8 +15,9 @@ public:
  uint32_t readStatus()const;
  bool unsupportedCommandSeen()const{return unsupported_;}
  bool unsupportedTextureSeen()const{return unsupportedTextureSeen_;}
+ bool unsupportedFeatureSeen()const{return unsupportedFeatureSeen_;}
  void render(const memory::DsMemoryMap& map,std::vector<uint32_t>& pixels,
-             uint32_t clearColor,uint16_t clearDepth)const;
+             uint32_t clearColor,uint16_t clearDepth,uint16_t displayControl)const;
  void reset();
 private:
  using Matrix=std::array<float,16>;
@@ -42,7 +43,7 @@ private:
  uint32_t textureParam_=0,paletteBase_=0,viewport_=0xBFFF0000u;
  float texS_=0,texT_=0;
  bool insidePrimitive_=false,unsupported_=false,stackError_=false;
- mutable bool unsupportedTextureSeen_=false;
+ mutable bool unsupportedTextureSeen_=false,unsupportedFeatureSeen_=false;
  std::vector<Vertex> primitiveVertices_;
  std::vector<Triangle> triangles_;
  std::deque<uint8_t> queuedCommands_;
