@@ -19,7 +19,7 @@ namespace {
 constexpr uint32_t cp15Key(unsigned opc1,unsigned crn,unsigned crm,unsigned opc2){
  return (opc1<<16)|(crn<<12)|(crm<<4)|opc2;
 }
-constexpr uint32_t kCp15ControlWritable=0x000FF085u;
+constexpr uint32_t kCp15ControlWritable=0x000FF087u;
 }
 CpuControlStatus Arm9State::readCp15(uint32_t key,uint32_t& value)const{
  switch(key){
