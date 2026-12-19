@@ -136,14 +136,14 @@ public:
    case BackupType::Flash: valid_=size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;break;
   }}
  bool valid()const{return valid_;}
- uint8_t status()const{return uint8_t((wel_?2u:0u)|(writeProtect_?0x0Cu:0u));}
- void setWriteProtected(bool v){writeProtect_=v;}
+ uint8_t status()const{return uint8_t((wel_?2u:0u)|statusRegister_|(pinWriteProtected_?0x0Cu:0u));}
+ void setWriteProtected(bool v){pinWriteProtected_=v;}
  uint8_t read(size_t a)const{return valid_&&a<data_.size()?data_[a]:0xFF;}
  uint8_t transfer(uint8_t v){
   if(!valid_)return 0xFF;
   if(!active_){command_=v;active_=true;pos_=0;address_=0;pending_.clear();if(v==0x06)wel_=true;else if(v==0x04)wel_=false;return 0xFF;}
   if(command_==0x05)return status();
-  if(command_==0x01){if(pos_++==0&&!writeProtect_)writeProtect_=(v&0x0Cu)!=0;return 0xFF;}
+  if(command_==0x01){if(pos_++==0&&!pinWriteProtected_)statusRegister_=uint8_t(v&0x0Cu);return 0xFF;}
   if(command_==0x03||command_==0x02){
    if(pos_<2){address_=(address_<<8)|v;++pos_;return 0xFF;}
    const size_t a=(address_+pos_-2)%data_.size();
@@ -154,7 +154,7 @@ public:
  }
  bool commitTransaction(){
   if(!active_)return false;
-  if(command_==0x02&&wel_&&!writeProtect_)for(auto p:pending_)data_[p.first]=p.second;
+  if(command_==0x02&&wel_&&!pinWriteProtected_&&(statusRegister_&0x0Cu)==0)for(auto p:pending_)data_[p.first]=p.second;
   if(command_==0x02||command_==0x01)wel_=false;
   active_=false;pending_.clear();return true;
  }
@@ -172,7 +172,7 @@ public:
   return bool(in.read(reinterpret_cast<char*>(data_.data()),std::streamsize(data_.size())));
  }
 private:
- BackupType type_;std::vector<uint8_t> data_;std::filesystem::path path_;bool valid_=false,wel_=false,writeProtect_=false,active_=false;
+ BackupType type_;std::vector<uint8_t> data_;std::filesystem::path path_;bool valid_=false,wel_=false,pinWriteProtected_=false,active_=false;uint8_t statusRegister_=0;
  uint8_t command_=0;size_t pos_=0,address_=0;std::vector<std::pair<size_t,uint8_t>> pending_;
 };
 
