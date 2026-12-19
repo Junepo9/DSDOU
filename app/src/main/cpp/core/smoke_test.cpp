@@ -353,5 +353,20 @@ bool runP9IntegrationSmoke(uint64_t* topHashOut,uint64_t* bottomHashOut){
  }catch(...){return false;}
 }
 
-bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke()&&runP8IntegrationSmoke()&&runP9IntegrationSmoke();}catch(...){return false;}}
+bool runP10LifecycleSmoke(){
+ try{
+  Emulator emulator;
+  if(!emulator.init())return false;
+  const auto image=testdata::makeSyntheticP5HomebrewImage();
+  if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1u)return false;
+  if(!emulator.pause()||emulator.isRunning()||emulator.runFrame()!=0u)return false;
+  if(!emulator.resume()||!emulator.isRunning()||emulator.runFrame()!=2u)return false;
+  emulator.stop();
+  if(emulator.isRunning()||emulator.resume())return false;
+  emulator.shutdown();
+  return true;
+ }catch(...){return false;}
+}
+
+bool nativeSmokeTestCore(){try{return runHomebrewBootSmokeTest().success&&runP4HardwareSmoke()&&runP5DisplaySmoke()&&runP6DisplayInputSmoke()&&runP7IntegrationSmoke()&&runP8IntegrationSmoke()&&runP9IntegrationSmoke()&&runP10LifecycleSmoke();}catch(...){return false;}}
 }

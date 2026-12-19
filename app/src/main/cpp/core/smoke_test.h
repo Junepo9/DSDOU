@@ -18,5 +18,6 @@ HomebrewSmokeResult runHomebrewBootSmokeTest();
 bool runP7IntegrationSmoke();
 bool runP8IntegrationSmoke();
 bool runP9IntegrationSmoke(uint64_t* topHash=nullptr,uint64_t* bottomHash=nullptr);
+bool runP10LifecycleSmoke();
 bool nativeSmokeTestCore();
 }
