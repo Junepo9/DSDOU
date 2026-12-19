@@ -19,9 +19,12 @@ void setNz(Cpsr&s,uint32_t v){s.setFlag(1u<<31,(v>>31)!=0);s.setFlag(1u<<30,v==0
 void setAddFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);uint64_t wide=uint64_t(a)+b;s.setFlag(1u<<29,(wide>>32)!=0);s.setFlag(1u<<28,((~(a^b)&(a^v))>>31)!=0);}
 void setSubFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);s.setFlag(1u<<29,a>=b);s.setFlag(1u<<28,(((a^b)&(a^v))>>31)!=0);}
 template<class S> StepResult result(S&c,StepStatus s,uint32_t cycles,uint32_t raw){return {s,cycles,c.currentPc(),raw};}
+template<class S> StepResult takeAbort(S&c,ExceptionKind kind,uint32_t raw){
+ c.enterException(kind);return result(c,StepStatus::Exception,3,raw);
+}
 template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();uint16_t op=0;
- if(!bus.fetch16(at,op,kind))return result(c,StepStatus::InvalidAccess,0,0);
+ if(!bus.fetch16(at,op,kind))return takeAbort(c,ExceptionKind::PrefetchAbort,0);
  if((op&0xFF00u)==0xDF00u)return result(c,StepStatus::Exception,3,op);
  const auto decoded=decodeThumb(op);if(!decoded.implemented)return result(c,StepStatus::Unimplemented,0,op);
  auto reg=[&](unsigned n)->uint32_t{return n==15?at+4:c.r[n];};
@@ -214,7 +217,7 @@ template<class S> StepResult executeDataProcessing(S&c,memory::MemoryBus&,memory
 template<class S> StepResult executeTransfer(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
  const bool load=raw&(1u<<20),byte=raw&(1u<<22),up=raw&(1u<<23),pre=raw&(1u<<24);const unsigned rn=(raw>>16)&15,rd=(raw>>12)&15;
  const uint32_t base=rn==15?at+8:c.r[rn],off=raw&0xfff,address=pre?(up?base+off:base-off):base;uint32_t value=0;bool ok=false;
- if(load){if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);if(rd==15)c.writePc(value);else c.r[rd]=value;}
+ if(load){if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);if(rd==15)c.writePc(value);else c.r[rd]=value;}
  else{value=rd==15?at+12:c.r[rd];ok=byte?bus.write8(address,uint8_t(value),kind):bus.write32(address,value,kind);if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);}
  if((!pre||(raw&(1u<<21)))&&rn!=15)c.r[rn]=up?base+off:base-off;
  if(load&&rd==15)return result(c,StepStatus::Branch,3,raw);c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
@@ -387,7 +390,7 @@ template<class S> StepResult executeCoprocessor(S&c,uint32_t at,uint32_t raw){
 }
 template<class S> StepResult executeOne(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();if(c.cpsr.t())return stepThumb(c,bus,kind);uint32_t raw=0;
- if(!bus.fetch32(at,raw,kind))return result(c,StepStatus::InvalidAccess,0,raw);const auto d=decodeArm(raw);
+ if(!bus.fetch32(at,raw,kind))return takeAbort(c,ExceptionKind::PrefetchAbort,raw);const auto d=decodeArm(raw);
  if(!condition(raw>>28,c.cpsr)){c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);}
  switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::MultipleTransfer:return executeMultiple(c,bus,kind,at,raw);case ArmKind::HalfwordTransfer:return executeHalfword(c,bus,kind,at,raw);case ArmKind::Multiply:return executeMultiply(c,at,raw);case ArmKind::Arm9Special:return executeArm9Special(c,at,raw);case ArmKind::PsrTransfer:return executePsr(c,at,raw);case ArmKind::Swap:return executeSwap(c,bus,kind,at,raw);case ArmKind::Coprocessor:return executeCoprocessor(c,at,raw);case ArmKind::BlxRegister:if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);else{c.r[14]=at+4;c.setThumbMode(true);c.writePc(c.r[raw&15]);return result(c,StepStatus::Branch,3,raw);}case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
 }
