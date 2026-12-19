@@ -283,3 +283,13 @@ TEST_CASE("P8 save-device detection chooses Flash SRAM and EEPROM profiles and p
  bool metadata=false;for(const auto&entry:std::filesystem::directory_iterator(root))if(entry.path().extension()==".meta")metadata=true;
  REQUIRE(metadata);std::filesystem::remove_all(root);
 }
+
+TEST_CASE("P8 ARM barrel shifter handles register shift 32 and immediate RRX carry","[p8][arm][shifter]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=1;c.r[2]=32;f.arm(0x02000000,0xE1B00211); // MOVS r0,r1,LSL r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0);REQUIRE(c.cpsr.z());REQUIRE(c.cpsr.c());
+ c.r[1]=2;c.cpsr.setFlag(1u<<29,true);f.arm(0x02000004,0xE1B00061); // MOVS r0,r1,RRX
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x80000001u);REQUIRE_FALSE(c.cpsr.c());
+}
