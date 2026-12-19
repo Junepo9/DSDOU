@@ -35,8 +35,8 @@ private:
  void assemblePrimitive();
  static Matrix multiply(const Matrix&,const Matrix&);
  static float fixed20_12(uint32_t value);
- Matrix projection_{},position_{},texture_{};
- std::vector<Matrix> projectionStack_,positionStack_,textureStack_;
+ Matrix projection_{},position_{},vector_{},texture_{};
+ std::vector<Matrix> projectionStack_,positionStack_,vectorStack_,textureStack_;
  uint8_t matrixMode_=0,primitiveMode_=0;
  uint32_t currentColor_=0xFFFFFFFFu,polygonAttributes_=(31u<<16)|(1u<<6)|(1u<<7);
  uint32_t textureParam_=0,paletteBase_=0,viewport_=0xBFFF0000u;
