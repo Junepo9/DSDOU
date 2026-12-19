@@ -6,10 +6,12 @@
 #include <mutex>
 #include <string>
 #include "emulator.h"
+#include "audio/audio_backend.h"
 #include "smoke_test.h"
 namespace {
 std::mutex g_emulatorMutex;
 std::unique_ptr<dsdou::Emulator> g_emulator;
+dsdou::audio::AudioBackend g_audio;
 ANativeWindow* g_window=nullptr;
 void presentFrame(){
  if(!g_window||!g_emulator)return;
@@ -34,7 +36,7 @@ void presentFrame(){
 jboolean nativeInit(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(!g_emulator)g_emulator=std::make_unique<dsdou::Emulator>();
- return g_emulator->init()?JNI_TRUE:JNI_FALSE;
+ if(!g_emulator->init())return JNI_FALSE;\n g_audio.start();\n return JNI_TRUE;
 }
 void nativeShutdown(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
@@ -47,7 +49,7 @@ jboolean nativeStart(JNIEnv*e,jobject,jstring p){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  return g_emulator&&g_emulator->start(path)?JNI_TRUE:JNI_FALSE;
 }
-void nativeStop(JNIEnv*,jobject){std::lock_guard<std::mutex>l(g_emulatorMutex);if(g_emulator)g_emulator->stop();}
+void nativeStop(JNIEnv*,jobject){std::lock_guard<std::mutex>l(g_emulatorMutex);g_audio.stop();if(g_emulator)g_emulator->stop();}
 void nativeSetInput(JNIEnv*,jobject,jint keys,jint extKeys,jboolean down,jint x,jint y){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(g_emulator)g_emulator->setInput(uint16_t(keys),uint16_t(extKeys),down==JNI_TRUE,uint16_t(x),uint16_t(y));
