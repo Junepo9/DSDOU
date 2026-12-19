@@ -117,6 +117,42 @@ TEST_CASE("NDS title accepts null padding, lowercase, and spaces") {
  REQUIRE(parsed.header.title[6]==' ');
  REQUIRE(parsed.header.title[11]==' ');
 }
+TEST_CASE("NDS game code accepts homebrew null, lowercase, spaces, and standard uppercase") {
+ auto image=makeSyntheticNdsImage();
+ const char zeroCode[4]={0,0,0,0};
+ std::memcpy(image.data()+0x00C,zeroCode,sizeof(zeroCode));
+ auto parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(std::all_of(parsed.header.gameCode.begin(),parsed.header.gameCode.end(),[](char c){return c==0;}));
+
+ image=makeSyntheticNdsImage();
+ const char lowercaseCode[4]={'a','n','g','u'};
+ std::memcpy(image.data()+0x00C,lowercaseCode,sizeof(lowercaseCode));
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.gameCode[0]=='a');
+ REQUIRE(parsed.header.gameCode[3]=='u');
+
+ image=makeSyntheticNdsImage();
+ const char spacedCode[4]={' ',' ',' ',' '};
+ std::memcpy(image.data()+0x00C,spacedCode,sizeof(spacedCode));
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(std::all_of(parsed.header.gameCode.begin(),parsed.header.gameCode.end(),[](char c){return c==' ';}));
+
+ image=makeSyntheticNdsImage();
+ const char uppercaseCode[4]={'A','N','G','U'};
+ std::memcpy(image.data()+0x00C,uppercaseCode,sizeof(uppercaseCode));
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(std::equal(parsed.header.gameCode.begin(),parsed.header.gameCode.end(),uppercaseCode));
+
+ image=makeSyntheticNdsImage();
+ image[0x00C]=0x01;
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.message.find("game code contains control bytes")!=std::string::npos);
+}
 TEST_CASE("NDS header parser rejects truncated header"){
  auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),0x1FF);REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::TruncatedHeader);
 }
