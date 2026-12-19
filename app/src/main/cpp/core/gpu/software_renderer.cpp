@@ -326,7 +326,8 @@ RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,
  }
  uint16_t backdropRaw=0;if(!read16(bus,paletteBase,backdropRaw))return RenderStatus::InvalidMemory;
  const uint32_t backdrop=color(backdropRaw);
- uint16_t windows[6]{},blend[3]{};
+ std::array<uint16_t,6> windows{};
+  std::array<uint16_t,3> blend{};
  for(unsigned i=0;i<6;++i)if(!read16(bus,regBase+0x40u+i*2u,windows[i]))return RenderStatus::InvalidMemory;
  for(unsigned i=0;i<3;++i)if(!read16(bus,regBase+0x50u+i*2u,blend[i]))return RenderStatus::InvalidMemory;
  const bool win0=(dispcnt&(1u<<13))!=0,win1=(dispcnt&(1u<<14))!=0,objWindow=(dispcnt&(1u<<15))!=0;
