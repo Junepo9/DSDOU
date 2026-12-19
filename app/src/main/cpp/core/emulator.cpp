@@ -70,16 +70,21 @@ bool Emulator::start(const std::string&path){
  if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))){
   std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("Could not read the complete ROM image.");
  }
- return startImage(bytes.data(),bytes.size());
+ if(!startImage(bytes.data(),bytes.size())){
+  std::lock_guard<std::mutex>lock(mutex_);
+  const std::string message=lastError_.empty()?"NDS header or required sections are invalid.":lastError_;
+  return failStartLocked(message);
+ }
+ return true;
 }
 bool Emulator::startImage(const uint8_t*image,std::size_t size){
  std::lock_guard<std::mutex>lock(mutex_);
- if(!initialized_)return failStartLocked("Emulator is not initialized.");
- if(!image||size==0)return failStartLocked("ROM image is empty.");
+ if(!initialized_){lastError_="Emulator is not initialized.";return false;}
+ if(!image||size==0){lastError_="ROM image is empty.";return false;}
  auto candidate=std::make_unique<loader::HomebrewMachine>();
  const auto loaded=loader::loadHomebrewImage(image,size,*candidate,saveDirectory_);
- if(!loaded)return failStartLocked(loaded.message.empty()?"NDS header or required sections are invalid.":loaded.message);
- if(!candidate->ready())return failStartLocked("DS memory map initialization failed.");
+ if(!loaded){lastError_=loaded.message.empty()?"NDS header or required sections are invalid.":loaded.message;return false;}
+ if(!candidate->ready()){lastError_="DS memory map initialization failed.";return false;}
  auto candidateScheduler=std::make_unique<scheduler::DeterministicScheduler>();
  auto*machine=candidate.get();
  candidateScheduler->addTickListener([machine](uint64_t ticks){
@@ -88,8 +93,9 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
   machine->memoryMap->spu().advanceSchedulerTicks(ticks);
  });
- if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
-  return failStartLocked("Could not flush the previous cartridge save before replacing it.");
+ if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup()){
+  lastError_="Could not flush the previous cartridge save before replacing it.";return false;
+ }
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;

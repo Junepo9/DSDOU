@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
+#include <fstream>
 #include "app/src/main/cpp/core/emulator.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 
@@ -26,12 +27,14 @@ TEST_CASE("P10 failed replacement leaves the emulator stopped and reports a usef
  REQUIRE(emulator.init());
  const auto image=dsdou::testdata::makeSyntheticP5HomebrewImage();
  REQUIRE(emulator.startImage(image.data(),image.size()));
- const uint8_t invalid[]={0x44,0x53,0x44,0x4F};
- REQUIRE_FALSE(emulator.startImage(invalid,sizeof(invalid)));
+ const auto invalidPath=std::filesystem::temp_directory_path()/"dsdou-p10-invalid.nds";
+ {std::ofstream out(invalidPath,std::ios::binary|std::ios::trunc);REQUIRE(out.good());out.write("DSDO",4);REQUIRE(out.good());}
+ REQUIRE_FALSE(emulator.start(invalidPath.string()));
  REQUIRE_FALSE(emulator.isRunning());
  REQUIRE_FALSE(emulator.lastError().empty());
  REQUIRE(emulator.lastError().find("header")!=std::string::npos);
  REQUIRE_FALSE(emulator.resume());
+ std::filesystem::remove(invalidPath);
 }
 
 TEST_CASE("P10 stop flushes and cannot be resumed","[p10][lifecycle]"){
