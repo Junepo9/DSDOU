@@ -41,7 +41,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
 }
 Emulator::~Emulator(){shutdown();}
 bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;return true;}
-void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
+void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
 bool Emulator::start(const std::string&path){
  if(path.empty())return false;
  std::ifstream input(path,std::ios::binary|std::ios::ate);if(!input)return false;
