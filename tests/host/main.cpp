@@ -101,7 +101,7 @@ TEST_CASE("NDS header parser rejects truncated header"){
  auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),0x1FF);REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::TruncatedHeader);
 }
 TEST_CASE("NDS compatibility parser accepts patched header CRC and zeroed logo"){
- auto image=makeSyntheticNdsImage();image[0x30]^=1;
+ auto image=makeSyntheticNdsImage();image[0x70]^=1;
  auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE(parsed);
  REQUIRE(parsed.message.find("Header CRC-16 mismatch ignored")!=std::string::npos);
  image=makeSyntheticNdsImage();std::fill(image.begin()+0xC0,image.begin()+0x15E,0);std::fill(image.begin()+0x15C,image.begin()+0x160,0);
@@ -134,7 +134,7 @@ TEST_CASE("P3 loader maps architectural RAM and copies ARM9 and ARM7 binaries"){
 }
 TEST_CASE("P2 loader rejects invalid image without replacing existing machine"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto first=loader::loadHomebrewImage(image.data(),image.size(),machine);REQUIRE(first);
- const uint32_t oldPc=machine.arm9.currentPc();image[0x15E]^=1;auto failed=loader::loadHomebrewImage(image.data(),image.size(),machine);
+ const uint32_t oldPc=machine.arm9.currentPc();put32(image,0x20,0xFFFFF000u);auto failed=loader::loadHomebrewImage(image.data(),image.size(),machine);
  REQUIRE_FALSE(failed);REQUIRE(failed.error==loader::LoaderError::InvalidHeader);REQUIRE(machine.arm9.currentPc()==oldPc);
 }
 TEST_CASE("P2 loader rejects overlapping CPU load destinations"){
