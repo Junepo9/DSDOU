@@ -329,6 +329,42 @@ template<class S> void writeSpsr(S&c,uint32_t v,uint32_t mask){
  default:break;
  }}
 template<class S> StepResult executeMultiply(S&c,uint32_t at,uint32_t raw){
+ if((raw&0x0F100090u)==0x01000080u){
+  if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);
+  const unsigned opcode=(raw>>21)&15u,rd=(raw>>16)&15u,rn=(raw>>12)&15u,rs=(raw>>8)&15u,rm=raw&15u;
+  const bool x=(raw&(1u<<5))!=0,y=(raw&(1u<<6))!=0;
+  const int32_t halfRm=int16_t(uint16_t(c.r[rm]>>(x?16:0)));
+  const int32_t halfRs=int16_t(uint16_t(c.r[rs]>>(y?16:0)));
+  if(opcode==8u){
+   if(rd==15||rn==15||rs==15||rm==15)return result(c,StepStatus::Unimplemented,0,raw);
+   const int64_t sum=int64_t(halfRm)*halfRs+int32_t(c.r[rn]);
+   if(sum>INT32_MAX||sum<INT32_MIN)c.cpsr.setFlag(1u<<27,true);
+   c.r[rd]=uint32_t(sum);
+  }else if(opcode==9u){
+   if(rd==15||rs==15||rm==15)return result(c,StepStatus::Unimplemented,0,raw);
+   const int64_t product=int64_t(int32_t(c.r[rm]))*halfRs;
+   const int64_t scaled=product>=0?product/65536:-((-product+65535)/65536);
+   if(!x){
+    if(rn==15)return result(c,StepStatus::Unimplemented,0,raw);
+    const int64_t sum=scaled+int32_t(c.r[rn]);
+    if(sum>INT32_MAX||sum<INT32_MIN)c.cpsr.setFlag(1u<<27,true);
+    c.r[rd]=uint32_t(sum);
+   }else{
+    if(rn!=0)return result(c,StepStatus::Unimplemented,0,raw);
+    c.r[rd]=uint32_t(scaled);
+   }
+  }else if(opcode==10u){
+   if(rd==15||rn==15||rs==15||rm==15||rd==rn)return result(c,StepStatus::Unimplemented,0,raw);
+   const int64_t product=int64_t(halfRm)*halfRs;
+   const uint64_t accumulator=(uint64_t(c.r[rd])<<32)|c.r[rn];
+   const uint64_t value=accumulator+uint64_t(product);
+   c.r[rn]=uint32_t(value);c.r[rd]=uint32_t(value>>32);
+  }else if(opcode==11u){
+   if(rd==15||rs==15||rm==15||rn!=0)return result(c,StepStatus::Unimplemented,0,raw);
+   c.r[rd]=uint32_t(int64_t(halfRm)*halfRs);
+  }else return result(c,StepStatus::Unimplemented,0,raw);
+  c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
+ }
  if((raw&0x0F8000F0u)==0x00800090u){
   const bool signedMul=(raw&(1u<<22))!=0,accumulate=(raw&(1u<<21))!=0,set=(raw&(1u<<20))!=0;
   const unsigned hi=(raw>>16)&15,lo=(raw>>12)&15,rs=(raw>>8)&15,rm=raw&15;
