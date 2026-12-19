@@ -41,10 +41,8 @@ if grep -q 'FAIL("P9' tests/host/p9_tests.cpp; then
   exit 1
 fi
 grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
-grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
-grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
-grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
-grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
+grep -q '&&runP9IntegrationSmoke()' app/src/main/cpp/core/smoke_test.cpp
+grep -q 'TEST_CASE("P9' tests/host/p9_tests.cpp
 
 # The same production graphics/memory/smoke units must compile in both targets.
 for source in \
