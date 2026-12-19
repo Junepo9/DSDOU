@@ -42,9 +42,9 @@ static_checks() {
   fi
 
   for source in \
-    'core/emulator.cpp' \
-    'core/smoke_test.cpp' \
-    'core/audio/audio_backend.cpp' \
+    'emulator.cpp' \
+    'smoke_test.cpp' \
+    'audio/audio_backend.cpp' \
     'core/memory/ds_memory_map.cpp' \
     'core/gpu/software_renderer.cpp' \
     'core/gpu/geometry_engine.cpp'; do
