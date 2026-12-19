@@ -45,6 +45,11 @@ void nativeShutdown(JNIEnv*,jobject){
  if(g_window){ANativeWindow_release(g_window);g_window=nullptr;}
  if(g_emulator){g_emulator->shutdown();g_emulator.reset();}
 }
+void nativeSetSaveDirectory(JNIEnv*e,jobject,jstring p){
+ if(!p)return;const char*c=e->GetStringUTFChars(p,nullptr);if(!c)return;
+ {std::lock_guard<std::mutex>l(g_emulatorMutex);if(g_emulator)g_emulator->setSaveDirectory(c);}
+ e->ReleaseStringUTFChars(p,c);
+}
 jboolean nativeStart(JNIEnv*e,jobject,jstring p){
  if(!p)return JNI_FALSE;const char*c=e->GetStringUTFChars(p,nullptr);if(!c)return JNI_FALSE;
  std::string path(c);e->ReleaseStringUTFChars(p,c);
@@ -77,6 +82,7 @@ jboolean nativeSmokeTest(JNIEnv*,jobject){return dsdou::nativeSmokeTestCore()?JN
 JNINativeMethod kMethods[]={
  {const_cast<char*>("nativeInit"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeInit)},
  {const_cast<char*>("nativeShutdown"),const_cast<char*>("()V"),reinterpret_cast<void*>(nativeShutdown)},
+ {const_cast<char*>("nativeSetSaveDirectory"),const_cast<char*>("(Ljava/lang/String;)V"),reinterpret_cast<void*>(nativeSetSaveDirectory)},
  {const_cast<char*>("nativeStart"),const_cast<char*>("(Ljava/lang/String;)Z"),reinterpret_cast<void*>(nativeStart)},
  {const_cast<char*>("nativeStop"),const_cast<char*>("()V"),reinterpret_cast<void*>(nativeStop)},
  {const_cast<char*>("nativeSetInput"),const_cast<char*>("(IIZII)V"),reinterpret_cast<void*>(nativeSetInput)},
