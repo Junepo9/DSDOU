@@ -177,7 +177,7 @@ bool runP7IntegrationSmoke(){
 
   auto& arm9=machine.arm9Bus();
   if(!arm9.write32(0x040001A4,0x81000000u,memory::CpuArm9)||
-     !arm9.write32(0x040001A8,0x800000B7u,memory::CpuArm9)||
+     !arm9.write32(0x040001A8,0x880000B7u,memory::CpuArm9)||
      !arm9.write32(0x040001AC,0,memory::CpuArm9))return false;
   uint32_t cardWord=0;
   if(!arm9.read32(0x04100010,cardWord,memory::CpuArm9)||cardWord!=0x44332211u)return false;
