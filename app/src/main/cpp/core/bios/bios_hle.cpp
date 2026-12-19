@@ -115,6 +115,42 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
     case 0x0D:
         r[0] = integerSqrt(r[0]);
         return {HleStatus::Handled, 0};
+    case 0x10: { // BitUnPack (NDS/GBA SWI 10h)
+        uint16_t sourceBytes=0;uint8_t sourceBits=0,destinationBits=0;uint32_t info=0;
+        if(!bus.read16(r[2],sourceBytes,access)||
+           !bus.read8(r[2]+2,sourceBits,access)||
+           !bus.read8(r[2]+3,destinationBits,access)||
+           !bus.read32(r[2]+4,info,access))
+            return {HleStatus::InvalidMemory,0};
+        const auto validWidth=[](unsigned w){return w==1||w==2||w==4||w==8||w==16||w==32;};
+        if(!(sourceBits==1||sourceBits==2||sourceBits==4||sourceBits==8)||
+           !validWidth(destinationBits)||sourceBits>destinationBits||
+           (r[1]&3u)!=0)
+            return {HleStatus::InvalidArgument,0};
+        const uint32_t units=uint32_t(sourceBytes)*8u/sourceBits;
+        const uint32_t perWord=32u/destinationBits;
+        if(units==0||units%perWord!=0)
+            return {HleStatus::InvalidArgument,0};
+        const uint32_t sourceMask=(1u<<sourceBits)-1u;
+        const uint32_t destinationMask=destinationBits==32?0xFFFFFFFFu:((1u<<destinationBits)-1u);
+        const uint32_t offset=info&0x7FFFFFFFu;
+        const bool offsetZero=(info&0x80000000u)!=0;
+        uint32_t outputWord=0;unsigned outputShift=0;uint32_t written=0;
+        for(uint32_t bit=0;bit<uint32_t(sourceBytes)*8u;bit+=sourceBits){
+            uint8_t packed=0;
+            if(!bus.read8(r[0]+bit/8u,packed,access))return {HleStatus::InvalidMemory,0};
+            const uint32_t unit=(packed>>(bit%8u))&sourceMask;
+            const uint64_t expanded=uint64_t(unit)+((unit!=0||offsetZero)?offset:0u);
+            if(expanded>destinationMask)return {HleStatus::InvalidArgument,0};
+            outputWord|=uint32_t(expanded)<<outputShift;
+            outputShift+=destinationBits;
+            if(outputShift==32){
+                if(!bus.write32(r[1]+written,outputWord,access))return {HleStatus::InvalidMemory,0};
+                written+=4;outputWord=0;outputShift=0;
+            }
+        }
+        return {HleStatus::Handled,uint64_t(units)};
+    }
     default: return {HleStatus::Unimplemented, 0};
     }
 }
