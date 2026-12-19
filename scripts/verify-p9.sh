@@ -50,6 +50,9 @@ grep -q '0xc677a3fb67d6c383ull' tests/host/p9_tests.cpp
 grep -q '0x3453941dfc50a3caull' tests/host/p9_tests.cpp
 grep -q '0x21b3461340d95458ull' tests/host/p9_tests.cpp
 grep -q '0xab2bfd62024d8383ull' tests/host/p9_tests.cpp
+grep -q 'P9 A5I3 texture uses the low three palette bits' tests/host/p9_tests.cpp
+grep -q 'P9 direct-color texture honors the texel alpha flag' tests/host/p9_tests.cpp
+grep -q 'P9 A5I3 reports an unallocated texture palette slot' tests/host/p9_tests.cpp
 grep -q 'bool runP9IntegrationSmoke(uint64_t\* topHash=nullptr,uint64_t\* bottomHash=nullptr);' app/src/main/cpp/core/smoke_test.h
 
 # The same production graphics/memory/smoke units must compile in both targets.

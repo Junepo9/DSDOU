@@ -493,12 +493,12 @@ P9 adds a bounded software graphics implementation. It is not a complete Nintend
 | Extended bitmap | Modes 3/4/5 eligible BG2/BG3 | Same eligible BG2/BG3 subset | Indexed 8bpp and direct-color 16bpp subset; affine transform, dimensions and overflow wrap |
 | Affine OBJ | Normal and double-size bounding boxes | Same OAM path | Inverse 8.8 transform using PA/PB/PC/PD in matrix carrier entries |
 | Windows | WIN0/WIN1/outside/normal OBJ window | Independent register bank | Priority is WIN0, WIN1, OBJ window, outside; WININ/WINOUT control BG/OBJ/effects |
-| Blending | BG-to-BG alpha and brightness; semi-transparent OBJ forced alpha | Independent register bank | BLDALPHA/BLDY; mixed BG/OBJ target ordering remains incomplete |
+| Blending | BG-to-BG alpha/brightness, normal OBJ first-target alpha/brightness, and semi-transparent OBJ forced alpha | Independent register bank | BLDALPHA/BLDY; mixed BG/OBJ target ordering remains incomplete |
 | Mosaic | BG and OBJ | BG and OBJ | MOSAIC BG/OBJ H/V sizes and BGxCNT/OBJ enable bits |
 
 Affine coordinates use signed fixed-point reference points and matrix coefficients. BG2/BG3 PA and PD power on to 0x0100 (identity) while PB/PC and reference points power on to zero for both engines, matching the Nitro Programming Manual. The source coordinate is derived from the screen-space point and the BG affine matrix; the reference registers are sign-extended before the transform. The overflow bit wraps source coordinates to the configured affine dimensions; without overflow, out-of-range pixels are transparent. Extended affine tile maps use 16-bit map entries and 8bpp tile data; palette-number selection is read from Engine A E/F/G or Engine B H extended-palette slots when the corresponding DISPCNT extended-palette enable is set.
 
-Normal affine OBJ supports inverse-matrix sampling, horizontal/vertical flips for non-affine sprites, double-size bounds, 1D tiled OBJ mapping, and mosaic. Semi-transparent OBJ is forced as the first target regardless of BLDCNT OBJ-first-target and effect-mode bits; it uses BLDALPHA when the underlying BG/backdrop is selected as a second target and the window effects bit is enabled. The current composition order still has a known gap: BG pixels cannot select an OBJ as their next-lower BLDCNT second target, and normal OBJ first-target BLDCNT brightness/alpha effects are not fully integrated. Normal OBJ-window sprites generate a mask; affine OBJ-window sprites remain unsupported. 2D OBJ tile mapping and bitmap OBJ remain unsupported.
+Normal affine OBJ supports inverse-matrix sampling, horizontal/vertical flips for non-affine sprites, double-size bounds, 1D tiled OBJ mapping, and mosaic. Semi-transparent OBJ is forced as the first target regardless of BLDCNT OBJ-first-target and effect-mode bits; it uses BLDALPHA when the underlying BG/backdrop is selected as a second target and the window effects bit is enabled. The current composition order still has a known gap: BG pixels cannot select an OBJ as their next-lower BLDCNT second target. Normal OBJ first-target alpha and brightness paths are implemented when the underlying BG/backdrop is the selected second target. Normal OBJ-window sprites generate a mask; affine OBJ-window sprites remain unsupported. 2D OBJ tile mapping and bitmap OBJ remain unsupported.
 
 The Engine A and Engine B display-control, BGxCNT, affine, window, blend and mosaic register banks remain isolated. Engine B supports the implemented BG0–BG3 mode subset and its own VRAM/palette bases; it does not alias Engine A state.
 
@@ -538,9 +538,11 @@ The 3D clear plane uses CLEAR_COLOR alpha. Opaque 3D pixels replace the 3D layer
 ### 3D texture and palette subset
 
 The renderer samples:
-- A3I5 (3-bit texel alpha plus 5-bit palette index).
-- A5I3 (5-bit texel alpha plus 3-bit palette index).
-- Direct-color 16-bit texels with the direct-color alpha bit.
+- A3I5 (3-bit texel alpha plus 5-bit palette index), with palette-slot lookup.
+- A5I3 (5-bit texel alpha plus 3-bit palette index), including palette index zero.
+- Direct-color 16-bit texels with the direct-color alpha bit; alpha-clear texels are transparent.
+
+Catch2 coverage verifies A3I5, A5I3, direct-color alpha behavior, and an unallocated texture-palette slot.
 
 TEXIMAGE_PARAM base/size/format, TEXCOORD, PLTT_BASE, clamp/repeat/flip and texture/palette VRAM slots are implemented for these formats. Texture data uses VRAM A–D texture slots; texture palettes use E–G texture-palette slots. BG extended palettes use Engine A E/F/G or Engine B H extended-palette slots. Unallocated slots produce an explicit unsupported-texture status.
 

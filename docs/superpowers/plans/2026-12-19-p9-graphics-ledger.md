@@ -101,3 +101,9 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 - Renderer now applies BLDCNT first-target alpha and brightness effects to normal OBJ pixels. Semi-transparent OBJ remains a forced alpha first target independent of BLDCNT effect mode, and tests now verify it renders normally when no second target is selected.
 - Added tests for normal OBJ alpha/brightness first-target paths and WIN0 precedence over an overlapping normal OBJ-window region. The known inverse case—BG first target blending against an OBJ as the next-lower second target—still requires unified BG/OBJ layer ordering and remains deferred pending a broader compositor change.
 - These changes are based on GBATEK LCD I/O Color Special Effects (OBJ first-target bit, second-target priority rule, and forced semi-transparent OBJ behavior): https://problemkaputt.de/gbatek-lcd-i-o-color-special-effects.htm.
+
+
+## Texture palette and alpha edge coverage (2026-12-19)
+
+- Added A5I3 palette-index-zero/5-bit-alpha coverage, direct-color texture alpha-bit clear/set coverage, and an unallocated texture-palette slot test that requires explicit unsupported-texture state and verifies the clear plane remains visible.
+- Updated architecture and `verify-p9.sh` to record and assert these texture edge cases. These are clean-room synthetic VRAM fixtures; no retail assets are used.
