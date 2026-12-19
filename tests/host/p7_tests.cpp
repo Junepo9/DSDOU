@@ -255,3 +255,16 @@ TEST_CASE("P7 AUXSPI MMIO writes backup bytes through WREN and WRITE", "[p7][bac
 TEST_CASE("P7 integrated synthetic cartridge, NitroROM, backup and SPU path", "[p7][integration]") {
     REQUIRE(dsdou::runP7IntegrationSmoke());
 }
+
+TEST_CASE("P7 SPU reports ADPCM as explicitly unimplemented", "[p7][spu][unsupported]") {
+    std::array<uint8_t,32> bytes{};
+    Spu spu([&](uint32_t address,uint8_t&value){if(address>=0x02000000u&&address-0x02000000u<bytes.size()){value=bytes[address-0x02000000u];return true;}return false;});
+    REQUIRE(spu.writeRegister(0x04000500,2,0x807F));
+    REQUIRE(spu.writeRegister(0x04000404,4,0x02000000u));
+    REQUIRE(spu.writeRegister(0x04000408,2,0xFF00u));
+    REQUIRE(spu.writeRegister(0x0400040C,4,4));
+    REQUIRE(spu.writeRegister(0x04000400,4,0xC000007Fu));
+    spu.advanceSchedulerTicks(4096);
+    REQUIRE(spu.unimplemented());
+    REQUIRE_FALSE(spu.channelActive(0));
+}
