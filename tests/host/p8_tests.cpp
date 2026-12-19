@@ -293,3 +293,16 @@ TEST_CASE("P8 ARM barrel shifter handles register shift 32 and immediate RRX car
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0x80000001u);REQUIRE_FALSE(c.cpsr.c());
 }
+
+TEST_CASE("P8 ARM single transfers support shifted register address offsets","[p8][arm][load-store]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0x02000100;c.r[2]=2;
+ REQUIRE(f.bus.write32(0x02000108,0xDEADBEEFu,memory::CpuArm9));
+ f.arm(0x02000000,0xE7910102); // LDR r0,[r1,r2,LSL #2]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0xDEADBEEFu);
+ c.r[3]=0x02000120;c.r[4]=3;c.r[5]=0xAABBCCDD;
+ f.arm(0x02000004,0xE7835104); // STR r5,[r3,r4,LSL #2]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ uint32_t stored=0;REQUIRE(f.bus.read32(0x0200012C,stored,memory::CpuArm9));REQUIRE(stored==0xAABBCCDD);
+}
