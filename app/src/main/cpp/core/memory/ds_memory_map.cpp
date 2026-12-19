@@ -1,5 +1,5 @@
 #include "ds_memory_map.h"
-#include <cstdio>
+#include <cstdio>\n#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -417,8 +417,26 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  for(uint8_t b:copy){hash^=b;hash*=1099511628211ull;}
  std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
  const auto path=saveDirectory_/name.str();
- backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,path);
- std::error_code ec;if(std::filesystem::exists(path,ec)&&!ec)backup_->load();
+ p7::BackupProfile profile=p7::detectBackupProfile(copy.data(),copy.size());
+ auto meta=path;meta+=".meta";
+ {
+  std::ifstream in(meta);
+  unsigned storedType=0;size_t storedSize=0;
+  if(in>>storedType>>storedSize&&storedType<=2u){
+   auto stored=static_cast<p7::BackupType>(storedType);
+   p7::BackupMemory probe(stored,storedSize,path);
+   if(probe.valid())profile={stored,storedSize,true};
+  }
+ }
+ backup_=std::make_unique<p7::BackupMemory>(profile.type,profile.size,path);
+ if(!backup_->valid())return false;
+ std::error_code ec;std::filesystem::create_directories(saveDirectory_,ec);
+ if(!ec){
+  auto tmp=meta;tmp+=".tmp";
+  {std::ofstream out(tmp,std::ios::trunc);if(out){out<<unsigned(profile.type)<<" "<<profile.size<<"\\n";out.flush();}}
+  if(std::filesystem::exists(tmp,ec)&&!ec){std::filesystem::rename(tmp,meta,ec);if(ec){std::filesystem::remove(meta,ec);ec.clear();std::filesystem::rename(tmp,meta,ec);}}
+ }
+ ec.clear();if(std::filesystem::exists(path,ec)&&!ec)backup_->load();
  return true;
 }
 }
