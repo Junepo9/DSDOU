@@ -61,7 +61,7 @@ TEST_CASE("P10 emulator pause flushes ROM-hash keyed SRAM save into configured p
  std::filesystem::remove_all(root);
  const auto saveDirectory=root/"files/dsdou/saves";
  auto image=dsdou::testdata::makeSyntheticP5HomebrewImage();
- std::copy_n("SRAM_V",6,image.begin()+0x100);
+ std::copy_n("SRAM_V",6,image.begin()+0x300);
  Emulator emulator;
  REQUIRE(emulator.init());
  emulator.setSaveDirectory(saveDirectory.string());
