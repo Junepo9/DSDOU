@@ -166,7 +166,7 @@ std::vector<uint8_t> makeSyntheticP7HomebrewImage(){
  put32(image,0x40,0x200);put32(image,0x44,0x12);
  put32(image,0x48,0x240);put32(image,0x4C,8);
  put32(image,0x50,0x260);put32(image,0x54,0x20);
- put32(image,0x58,0);put32(image,0x5C,0);
+ put32(image,0x58,0x280);put32(image,0x5C,0x20);
  put32(image,0x80,uint32_t(image.size()));
  // Root FNT directory has one file: /test.bin, file ID 0.
  put32(image,0x200,8);put16(image,0x204,0);put16(image,0x206,1);
@@ -178,6 +178,10 @@ std::vector<uint8_t> makeSyntheticP7HomebrewImage(){
  put32(image,0x260,7);put32(image,0x264,0x02001000);put32(image,0x268,8);
  put32(image,0x26C,4);put32(image,0x270,0);put32(image,0x274,0);
  put32(image,0x278,0);put32(image,0x27C,0);
+ // ARM7 overlay ID 8 uses the same synthetic payload in private WRAM.
+ put32(image,0x280,8);put32(image,0x284,0x03800020);put32(image,0x288,8);
+ put32(image,0x28C,4);put32(image,0x290,0);put32(image,0x294,0);
+ put32(image,0x298,0);put32(image,0x29C,0);
  put16(image,0x15E,crc16(image.data(),0x15E));
  return image;
 }
