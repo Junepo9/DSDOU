@@ -449,7 +449,7 @@ template<class S> StepResult executePsr(S&c,uint32_t at,uint32_t raw){
 }
 template<class S> StepResult executeCoprocessor(S&c,uint32_t at,uint32_t raw){
  if(((raw>>8)&15u)!=15u)return result(c,StepStatus::Unimplemented,0,raw);
- if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Exception,3,raw);
+ if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);
  const unsigned opc1=(raw>>21)&7,crn=(raw>>16)&15,rd=(raw>>12)&15,crm=raw&15,opc2=(raw>>5)&7;
  const uint32_t key=(opc1<<16)|(crn<<12)|(crm<<4)|opc2;
  if(raw&(1u<<20)){
