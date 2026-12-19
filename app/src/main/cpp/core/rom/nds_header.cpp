@@ -68,10 +68,16 @@ bool validEntry(uint32_t entry, uint32_t load, uint32_t size) {
     return (entry & 3u) == 0 && entry >= load && uint64_t(entry) < end;
 }
 
-bool validOptionalSection(const RomSection& section, std::size_t limit) {
-    if (section.size == 0) return true;
-    return section.offset >= kNdsHeaderBytes &&
-           rangeWithin(section.offset, section.size, limit);
+bool normalizeOptionalSection(RomSection& section, std::size_t limit,
+                             uint32_t minimumSize, uint32_t alignment) {
+    if (section.offset == 0 && section.size == 0) return true;
+    if (section.offset < kNdsHeaderBytes || section.size < minimumSize ||
+        !rangeWithin(section.offset, section.size, limit) ||
+        (alignment != 0 && section.size % alignment != 0)) {
+        section = {};
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -155,24 +161,37 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     if (!validEntry(h.arm7.entryAddress, h.arm7.loadAddress, h.arm7.size))
         return fail(HeaderError::Arm7EntryOutsideSection);
 
-    if (!validOptionalSection(h.fnt, limit))
-        return fail(HeaderError::FntSectionOutOfBounds);
-    if (!validOptionalSection(h.fat, limit))
-        return fail(HeaderError::FatSectionOutOfBounds);
-    if (!validOptionalSection(h.arm9Overlay, limit))
-        return fail(HeaderError::Arm9OverlayOutOfBounds);
-    if (!validOptionalSection(h.arm7Overlay, limit))
-        return fail(HeaderError::Arm7OverlayOutOfBounds);
+    bool optionalMetadataDisabled = false;
+    const bool fntValid = normalizeOptionalSection(h.fnt, limit, 8, 1);
+    const bool fatValid = normalizeOptionalSection(h.fat, limit, 8, 8);
+    if (!fntValid || !fatValid || ((h.fnt.size == 0) != (h.fat.size == 0))) {
+        h.fnt = {};
+        h.fat = {};
+        h.arm9Overlay = {};
+        h.arm7Overlay = {};
+        optionalMetadataDisabled = true;
+    } else {
+        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm9Overlay, limit, 32, 32);
+        optionalMetadataDisabled |= !normalizeOptionalSection(h.arm7Overlay, limit, 32, 32);
+    }
     if (h.bannerOffset != 0 &&
-        (h.bannerOffset < kNdsHeaderBytes || h.bannerOffset >= limit))
-        return fail(HeaderError::BannerOffsetOutOfBounds);
+        (h.bannerOffset < kNdsHeaderBytes || h.bannerOffset >= limit)) {
+        h.bannerOffset = 0;
+        optionalMetadataDisabled = true;
+    }
     if (h.debugSize != 0 &&
         (h.debugRomOffset < kNdsHeaderBytes ||
-         !rangeWithin(h.debugRomOffset, h.debugSize, limit)))
-        return fail(HeaderError::DebugSectionOutOfBounds);
+         !rangeWithin(h.debugRomOffset, h.debugSize, limit))) {
+        h.debugRomOffset = 0;
+        h.debugSize = 0;
+        h.debugRamAddress = 0;
+        optionalMetadataDisabled = true;
+    }
 
     HeaderParseResult result;
     result.header = h;
+    if (optionalMetadataDisabled)
+        result.message += "Malformed optional ROM metadata was disabled; ARM9/ARM7 executable sections retained. ";
     if (h.unitCode != 0) result.message += "DSi unit code detected; using legacy DS-mode ARM9/ARM7 header fields. ";
     if (h.logoChecksum != kNdsLogoChecksum || ndsCrc16(image + 0x0C0, 0x9C) != h.logoChecksum)
         result.message += "Logo checksum mismatch ignored in compatibility mode. ";
