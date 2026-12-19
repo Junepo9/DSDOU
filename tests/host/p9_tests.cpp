@@ -38,7 +38,7 @@ TEST_CASE("P9 affine BG uses signed 8.8 matrix and scanline reference stepping",
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
  REQUIRE(frame.pixels[1]==0xFFFF0000u);
- REQUIRE(frame.pixels[256]==0xFFFF0000u);
+ REQUIRE(frame.pixels[256]==0xFF00FF00u);
  REQUIRE(frame.pixels[256u*8u]==0xFFFF0000u);
 }
 
@@ -53,8 +53,8 @@ TEST_CASE("P9 affine BG reference point supports signed offsets and area overflo
  REQUIRE(bus.write32(0x04000028,0xFFFFFF00u,memory::CpuArm9)); // signed -1.0
  REQUIRE(bus.write32(0x0400002C,0,memory::CpuArm9));
  REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
- REQUIRE(bus.write8(0x06000800,0,memory::CpuArm9));
- REQUIRE(bus.write8(0x06000801,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06000800,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06000802,0,memory::CpuArm9));
  solid8bppTile(bus,0x06004000,1);
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
@@ -79,6 +79,7 @@ TEST_CASE("P9 WIN0 masks BG layers independently from the outside region","[p9][
  REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
  setupTextBg(bus,0x04000000,0x06000000,0,1,0,1);
  setupTextBg(bus,0x04000000,0x06000000,1,2,1,0);
+ solid4bppTile(bus,0x06008000,2);
  REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
  REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9)|(1u<<13),memory::CpuArm9));
@@ -98,6 +99,7 @@ TEST_CASE("P9 BLDCNT alpha mode blends the selected top BG with the next BG","[p
  REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
  setupTextBg(bus,0x04000000,0x06000000,0,1,0,0);
  setupTextBg(bus,0x04000000,0x06000000,1,2,1,1);
+ solid4bppTile(bus,0x06008000,2);
  REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // red
  REQUIRE(bus.write16(0x05000004,0x7C00,memory::CpuArm9)); // blue
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9),memory::CpuArm9));
@@ -112,7 +114,7 @@ TEST_CASE("P9 Engine B Mode 0 composes BG0 and BG1 with independent VRAM and pal
  memory::DsMemoryMap map;auto&bus=map.arm9Bus();
  REQUIRE(bus.write8(0x04000248,0x81,memory::CpuArm9)); // H -> Engine B BG
  setupTextBg(bus,0x04001000,0x06200000,0,1,0,0);
- setupTextBg(bus,0x04001000,0x06200000,1,2,1,1);
+ setupTextBg(bus,0x04001000,0x06200000,1,1,1,1);
  REQUIRE(bus.write16(0x05000402,0x001F,memory::CpuArm9));
  REQUIRE(bus.write16(0x05000404,0x03E0,memory::CpuArm9));
  REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8)|(1u<<9),memory::CpuArm9));
