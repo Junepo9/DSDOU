@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "cpu/arm9/arm9_state.h"
-#include "core/smoke_test.h"
+#include "smoke_test.h"
 #include "loader/homebrew_loader.h"
 #include "memory/ds_memory_map.h"
 #include "p7/p7_components.h"
