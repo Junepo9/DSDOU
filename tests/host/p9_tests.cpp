@@ -463,3 +463,16 @@ TEST_CASE("P9 primitive assembly triangulates a four-vertex quad","[p9][3d][prim
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
 }
+
+TEST_CASE("P9 packed FIFO command words interleave parameter streams in byte order","[p9][3d][fifo][packing]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000400,0x00152010u,memory::CpuArm9)); // MTX_MODE, COLOR, IDENTITY
+ REQUIRE(bus.write32(0x04000400,1u,memory::CpuArm9)); // MTX_MODE parameter
+ uint32_t status=0;
+ REQUIRE(bus.read32(0x04000600,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<27))!=0); // COLOR parameter still pending
+ REQUIRE(bus.write32(0x04000400,0x001Fu,memory::CpuArm9)); // COLOR parameter
+ REQUIRE(bus.read32(0x04000600,status,memory::CpuArm9));
+ REQUIRE((status&(1u<<27))==0);
+ REQUIRE_FALSE(map.geometryEngine().unsupportedCommandSeen());
+}
