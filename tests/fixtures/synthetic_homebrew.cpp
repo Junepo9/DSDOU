@@ -187,6 +187,7 @@ std::vector<uint8_t> makeSyntheticP7HomebrewImage(){
 }
 }
 
+namespace dsdou::testdata {
 std::vector<uint8_t> makeSyntheticP9HomebrewImage(){
  auto image=makeSyntheticP7HomebrewImage();
  const char title[]="DSDOU P9 TEST";
@@ -196,4 +197,6 @@ std::vector<uint8_t> makeSyntheticP9HomebrewImage(){
  std::copy(gameCode,gameCode+4,image.begin()+0x0C);
  put16(image,0x15E,crc16(image.data(),0x15E));
  return image;
+}
+
 }
