@@ -88,8 +88,8 @@ TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return
 TEST_CASE("P8 BIOS BitUnPack expands packed source units with offset and zero flag","[p8][bios]"){
  auto ram=std::make_shared<memory::RamRegion>(0x400);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
  REQUIRE(bus.map(0x02000000,ram));
- REQUIRE(bus.write8(0x02000000,0xE4,memory::CpuArm9)); // 2-bit units: 0,1,2,3
- REQUIRE(bus.write16(0x02000010,1,memory::CpuArm9)); // one source byte
+ REQUIRE(bus.write8(0x02000000,0xE4,memory::CpuArm9)); // 2-bit units: 0,1,2,3\n REQUIRE(bus.write8(0x02000001,0xE4,memory::CpuArm9));
+ REQUIRE(bus.write16(0x02000010,2,memory::CpuArm9)); // two source bytes
  REQUIRE(bus.write8(0x02000012,2,memory::CpuArm9)); // source width 2
  REQUIRE(bus.write8(0x02000013,4,memory::CpuArm9)); // dest width 4
  REQUIRE(bus.write32(0x02000014,0x80000005u,memory::CpuArm9)); // offset=5, also zero
@@ -97,7 +97,7 @@ TEST_CASE("P8 BIOS BitUnPack expands packed source units with offset and zero fl
  interrupts::IrqController irq;
  REQUIRE(bios::BiosHle::execute(0x10,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
  uint32_t out=0;REQUIRE(bus.read32(0x02000020,out,memory::CpuArm9));
- REQUIRE(out==0x08070605u);
+ REQUIRE(out==0x08070605u);\n REQUIRE(bus.read32(0x02000024,out,memory::CpuArm9)); REQUIRE(out==0x0C0B0A09u);
 }
 
 TEST_CASE("P8 unsupported ARMv5TE operations remain explicit on ARM7","[p8][arm7][feature-gate]"){
