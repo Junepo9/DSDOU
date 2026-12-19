@@ -106,7 +106,7 @@ TEST_CASE("NDS title accepts null padding, lowercase, and spaces") {
  REQUIRE(parsed);
  REQUIRE(parsed.header.title[0]=='A');
  REQUIRE(parsed.header.title[5]=='A');
- REQUIRE(parsed.header.title[6]=='\\0');
+ REQUIRE(parsed.header.title[6]==0);
 
  image=makeSyntheticNdsImage();
  const char mixedCase[12]={'A','n','g','u','n','a',' ','D','e','m','o',' '};
