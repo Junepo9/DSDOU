@@ -4,6 +4,7 @@ import android.view.Surface
 class EmulatorController {
  companion object { init { System.loadLibrary("dsdou") } }
  external fun nativeInit(): Boolean
+ external fun nativeSetSaveDirectory(path: String)
  external fun nativeShutdown()
  external fun nativeStart(romPath: String): Boolean
  external fun nativeStop()
