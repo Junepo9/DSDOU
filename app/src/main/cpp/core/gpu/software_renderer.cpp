@@ -280,15 +280,31 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
    }
   }
  }
+ auto blendObjPixel=[](uint32_t first,uint32_t second,unsigned eva,unsigned evb)->uint32_t{
+  auto channel=[&](unsigned shift){return std::min(31u,((((first>>shift)&255u)>>3)*eva+(((second>>shift)&255u)>>3)*evb)/16u);};
+  return color(uint16_t(channel(16)|(channel(8)<<5)|(channel(0)<<10)));
+ };
+ auto brightenObjPixel=[](uint32_t value,unsigned amount,bool increase)->uint32_t{
+  auto adjust=[&](unsigned shift){const unsigned v=((value>>shift)&255u)>>3;
+   return std::min(31u,increase?v+(31u-v)*amount/16u:v-v*amount/16u);};
+  return color(uint16_t(adjust(16)|(adjust(8)<<5)|(adjust(0)<<10)));
+ };
  for(std::size_t i=0;i<pixels.size();++i){
   if(ranks[i]==0xFFFFu)continue;
   const unsigned objPriority=ranks[i]>>7;
   if(objPriority<=bgPriorities[i]){
-   if(modes[i]==1u&&(windowMasks[i]&(1u<<5))&&(blend[0]&(1u<<(8u+bgLayers[i])))){
-    const unsigned eva=std::min(16u,unsigned(blend[1]&31u)),evb=std::min(16u,unsigned((blend[1]>>8)&31u));
-    const uint32_t first=colors[i],second=pixels[i];
-    auto channel=[&](unsigned shift){return std::min(31u,((((first>>shift)&255u)>>3)*eva+(((second>>shift)&255u)>>3)*evb)/16u);};
-    pixels[i]=color(uint16_t(channel(16)|(channel(8)<<5)|(channel(0)<<10)));
+   const bool effectsAllowed=(windowMasks[i]&(1u<<5))!=0;
+   const bool semiTransparent=modes[i]==1u;
+   const bool objFirstTarget=semiTransparent||(blend[0]&(1u<<4))!=0;
+   const bool secondTarget=(blend[0]&(1u<<(8u+bgLayers[i])))!=0;
+   const unsigned effect=(blend[0]>>6)&3u;
+   if(effectsAllowed&&objFirstTarget){
+    if((semiTransparent||effect==1u)&&secondTarget){
+     const unsigned eva=std::min(16u,unsigned(blend[1]&31u)),evb=std::min(16u,unsigned((blend[1]>>8)&31u));
+     pixels[i]=blendObjPixel(colors[i],pixels[i],eva,evb);
+    }else if(!semiTransparent&&(effect==2u||effect==3u)){
+     pixels[i]=brightenObjPixel(colors[i],std::min(16u,unsigned(blend[2]&31u)),effect==2u);
+    }else pixels[i]=colors[i];
    }else pixels[i]=colors[i];
   }
  }

@@ -305,6 +305,58 @@ TEST_CASE("P9 semi-transparent OBJ blends only when BLDCNT selects its second BG
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF7B007Bu);
+ REQUIRE(bus.write16(0x04000050,0,memory::CpuArm9)); // no selected second target
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u); // forced first target, but no alpha partner
+}
+
+TEST_CASE("P9 normal OBJ participates as BLDCNT first target for alpha and brightness","[p9][2d][blend][obj]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,1);
+ REQUIRE(bus.write16(0x05000002,0x7C00,memory::CpuArm9)); // BG0 blue
+ REQUIRE(bus.write16(0x05000202,0x001F,memory::CpuArm9)); // OBJ red
+ solid4bppTile(bus,0x06400000,1);
+ disableAllOam(bus);
+ REQUIRE(bus.write16(0x07000000,0,memory::CpuArm9)); // normal OBJ
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<12)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000050,(1u<<4)|(1u<<6)|(1u<<8),memory::CpuArm9)); // OBJ first, BG0 second
+ REQUIRE(bus.write16(0x04000052,8u|(8u<<8),memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF7B007Bu);
+ REQUIRE(bus.write16(0x04000050,(1u<<4)|(2u<<6),memory::CpuArm9)); // OBJ first, brightness increase
+ REQUIRE(bus.write16(0x04000054,16u,memory::CpuArm9));
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFFFFFFu);
+}
+
+TEST_CASE("P9 WIN0 takes priority over overlapping normal OBJ window","[p9][2d][window][obj-window]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ REQUIRE(bus.write8(0x04000241,0x82,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,0);
+ setupTextBg(bus,0x04000000,0x06000000,1,2,1,1);
+ solid4bppTile(bus,0x06008000,2);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+ solid4bppTile(bus,0x06400000,1);
+ disableAllOam(bus);
+ REQUIRE(bus.write16(0x07000000,2u<<10,memory::CpuArm9)); // OBJ-window sprite at x=0
+ REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9)|(1u<<12)|(1u<<13)|(1u<<15)|(1u<<4),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000040,0x0008,memory::CpuArm9)); // WIN0 x=[0,8)
+ REQUIRE(bus.write16(0x04000044,0x0008,memory::CpuArm9)); // WIN0 y=[0,8)
+ REQUIRE(bus.write16(0x04000048,1u<<0,memory::CpuArm9)); // WIN0 BG0 only
+ REQUIRE(bus.write16(0x0400004A,(1u<<1)|((1u<<1)<<8),memory::CpuArm9)); // outside and OBJ window BG1
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u); // WIN0 wins over OBJ window
+ REQUIRE(frame.pixels[8]==0xFF00FF00u); // outside region
 }
 
 TEST_CASE("P9 Engine A extended indexed bitmap applies the affine transform","[p9][2d][affine][bitmap]"){

@@ -94,3 +94,10 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 - Commit `172948740cdecf09a2a007b0a7b28a5f9897557a` passed host and Android jobs in run #529 (`50494532484`). Host raw Catch2: `RNG seed: 630755780`; `All tests passed (3216 assertions in 196 test cases)`.
 - Diagnostic FNV-1a framebuffer values captured from that run: affine BG `0x965073faa3688383`, WIN0 `0x7feeef8720240383`, BG alpha blend `0xc677a3fb67d6c383`, A3I5 quad `0x3453941dfc50a3ca`, integration top `0x21b3461340d95458`, integration bottom `0xab2bfd62024d8383`.
 - This commit replaces diagnostic printing with fixed `REQUIRE` assertions, updates `docs/architecture.md` with the exact coverage/limitations and hashes, and extends `scripts/verify-p9.sh` to check the fixtures and smoke signature. It still does not close P9: mixed BG/OBJ BLDCNT target ordering and more texture/window edge cases remain.
+
+
+## Mixed OBJ effect completion and priority edge tests (2026-12-19)
+
+- Renderer now applies BLDCNT first-target alpha and brightness effects to normal OBJ pixels. Semi-transparent OBJ remains a forced alpha first target independent of BLDCNT effect mode, and tests now verify it renders normally when no second target is selected.
+- Added tests for normal OBJ alpha/brightness first-target paths and WIN0 precedence over an overlapping normal OBJ-window region. The known inverse case—BG first target blending against an OBJ as the next-lower second target—still requires unified BG/OBJ layer ordering and remains deferred pending a broader compositor change.
+- These changes are based on GBATEK LCD I/O Color Special Effects (OBJ first-target bit, second-target priority rule, and forced semi-transparent OBJ behavior): https://problemkaputt.de/gbatek-lcd-i-o-color-special-effects.htm.
