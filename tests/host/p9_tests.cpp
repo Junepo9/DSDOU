@@ -502,3 +502,37 @@ TEST_CASE("P9 SWAP_BUFFERS latches geometry and isolates successive display list
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[96u*256u+128u]==0xFF00FF00u);
 }
+
+TEST_CASE("P9 Engine B affine BG2/BG3 compose independently from Engine A","[p9][2d][engine-b][affine]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // Engine A BG VRAM
+ REQUIRE(bus.write8(0x04000248,0x81,memory::CpuArm9)); // Engine B BG VRAM
+ // Engine A top: BG0 text, red.
+ REQUIRE(bus.write16(0x04000008,1u<<2,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06000000,0,memory::CpuArm9));
+ solid8bppTile(bus,0x06004000,1);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8),memory::CpuArm9));
+ // Engine B bottom: affine BG2 red and BG3 green; BG3 has higher priority.
+ REQUIRE(bus.write16(0x0400100C,1u|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x0400100E,(1u<<2)|(2u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x06200800,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06201000,0,memory::CpuArm9));
+ solid8bppTile(bus,0x06200000,1);
+ solid8bppTile(bus,0x06204000,2);
+ REQUIRE(bus.write16(0x05000402,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000404,0x03E0,memory::CpuArm9));
+ for(const uint32_t base:{0x04001020u,0x04001030u}){
+  REQUIRE(bus.write16(base,0x0100,memory::CpuArm9));
+  REQUIRE(bus.write16(base+2u,0,memory::CpuArm9));
+  REQUIRE(bus.write16(base+4u,0,memory::CpuArm9));
+  REQUIRE(bus.write16(base+6u,0x0100,memory::CpuArm9));
+  REQUIRE(bus.write32(base+8u,0,memory::CpuArm9));
+  REQUIRE(bus.write32(base+12u,0,memory::CpuArm9));
+ }
+ REQUIRE(bus.write32(0x04001000,2u|(1u<<16)|(1u<<10)|(1u<<11),memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+ REQUIRE(frame.bottomPixels[0]==0xFF00FF00u);
+}
