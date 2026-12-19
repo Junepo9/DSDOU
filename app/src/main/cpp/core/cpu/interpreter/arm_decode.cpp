@@ -19,7 +19,7 @@ ArmDecoded decodeArm(uint32_t x) {
         return {ArmKind::Coprocessor,x};
     if (((x >> 25) & 7u) == 5u) return {ArmKind::Branch, x};
     if ((x & 0x0E000000u) == 0x08000000u) return {ArmKind::MultipleTransfer,x};
-    if (((x >> 26) & 3u) == 1u && (x & (1u << 25)) == 0)
+    if (((x >> 26) & 3u) == 1u)
         return {ArmKind::SingleTransfer, x};
     if ((x & 0x0C000000u) == 0 && (x & 0x0FC000F0u) != 0x00000090u)
         return {ArmKind::DataProcessing, x};
