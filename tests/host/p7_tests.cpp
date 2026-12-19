@@ -329,3 +329,14 @@ TEST_CASE("ROM cartridge backing accepts images larger than the historical 16 Mi
     REQUIRE(map.cartridge().readData32(value));
     CHECK(value == 0x78563412u);
 }
+
+TEST_CASE("ROM cartridge reads pad truncated tail bytes with erased bus value", "[rom][compat][trimmed]") {
+    dsdou::p7::Cartridge cart;
+    std::vector<uint8_t> rom(0x9001, 0x5A);
+    REQUIRE(cart.load(rom));
+    REQUIRE(cart.writeRomCtrl(0x87000000u));
+    REQUIRE(cart.seekRom(static_cast<uint32_t>(rom.size() - 2)));
+    uint32_t value = 0;
+    REQUIRE(cart.readData32(value));
+    CHECK(value == 0xFFFF5A5Au);
+}
