@@ -270,7 +270,10 @@ bool runP8IntegrationSmoke(){
   memory::DsMemoryMap saveMap;saveMap.setSaveDirectory("files/dsdou/p8-integration-saves");
   if(!saveMap.loadCartridgeImage(saveImage.data(),saveImage.size())||
      saveMap.backup().type()!=p7::BackupType::Flash||saveMap.backup().size()!=131072)return false;
-  auto& a7=saveMap.arm7Bus();
+  memory::DsMemoryMap eepromMap;eepromMap.setSaveDirectory("files/dsdou/p8-integration-eeprom");
+  if(!eepromMap.loadCartridgeImage(image.data(),image.size())||
+     eepromMap.backup().type()!=p7::BackupType::Eeprom||eepromMap.backup().size()!=8192)return false;
+  auto& a7=eepromMap.arm7Bus();
   if(!a7.write16(0x040001A0u,0xA040u,memory::CpuArm7)||
      !a7.write8(0x040001A2u,0x06,memory::CpuArm7)||
      !a7.write16(0x040001A0u,0xA000u,memory::CpuArm7)||
@@ -280,7 +283,7 @@ bool runP8IntegrationSmoke(){
      !a7.write8(0x040001A2u,0x20,memory::CpuArm7)||
      !a7.write8(0x040001A2u,0xA5,memory::CpuArm7)||
      !a7.write16(0x040001A0u,0xA000u,memory::CpuArm7)||
-     saveMap.backup().read(0x20)!=0xA5u)return false;
+     eepromMap.backup().read(0x20)!=0xA5u)return false;
   return true;
  }catch(...){return false;}
 }
