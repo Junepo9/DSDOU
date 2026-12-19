@@ -4,72 +4,89 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P6 — CI-verified VRAM routing, dual-screen 2D rendering, normal OBJ subset, display interrupts, and keypad/touch input. Not a playable retail-game emulator.**
+**P7 — CI-verified homebrew cartridge, NitroROM, backup-memory, ARM7 PCM sound, and Android AAudio foundation. Not a playable retail-game emulator.**
 
-P6 builds on the P5 homebrew image loader, deterministic frame scheduler, display timing, and Android SurfaceView presentation. The project accepts user-supplied homebrew images only. It does not contain Nintendo BIOS or firmware, and it does not boot commercial retail games.
+P7 extends the P6 homebrew loader and dual-screen 2D/interrupt/input core. The supported path is a user-supplied, unencrypted homebrew image with a valid NDS header. Encrypted retail Key1/Secure Area access is explicitly rejected. Card DMA, retail boot, full BIOS behavior, and complete game compatibility are not implemented.
 
-## P6 implementation
+## P7 implementation
 
-### VRAM bank routing
+### Cartridge and NitroROM
 
-VRAM banks A–I have independent backing stores and are routed through their VRAMCNT registers. The implemented subset includes LCDC, Engine A BG/OBJ, Engine B BG/OBJ, and ARM7 VRAM windows. Supported MST/OFS combinations are validated; enabled mappings outside the implemented subset are rejected rather than aliased silently. See [docs/architecture.md](docs/architecture.md) for the bank-by-bank routing table and limits.
+- The loaded image backs the cartridge ROM window and is accessible through the ARM9/ARM7 memory maps.
+- The implemented card command subset supports header reads and B7 main-data reads through ROMCTRL, CARD_CMD, and CARD_DATA. Invalid commands and out-of-range reads fail.
+- AUXSPI control/data registers route the implemented backup-memory SPI subset.
+- NitroROM reads the header's FNT, FAT, and ARM9 overlay descriptors. It resolves case-sensitive root-relative file paths, validates FAT ranges, and loads ARM9 overlays to their declared RAM allocation, including zero-filled BSS.
+- KEY1/KEY2, encrypted retail Secure Area handling, card DMA, ARM7 overlays, and retail boot remain unsupported.
 
-### 2D graphics
+### Backup memory and persistence
 
-- **Engine A:** Mode 0 BG0–BG3 text layers, 4bpp and 8bpp tiles, palette banks, per-layer scroll, priority/tie-breaking, and BG mosaic.
-- **Extended bitmap BGs:** supported bitmap layer positions in Modes 3–5, with 8-bit indexed pixels (palette index zero transparent) or 16-bit direct-color pixels (bit 15 alpha/visibility), using the implemented bitmap size encodings.
-- **Engine B:** Mode 0 BG0 text rendering, independent BG/OBJ VRAM, palette and OAM windows, and force blank.
-- **Dual-screen output:** separate 256×192 ARGB8888 top and bottom framebuffers, presented as a vertically stacked 256×384 surface.
-- **Normal OBJ subset:** non-affine 1D tiled sprites, 4bpp/8bpp, palette-bank selection, transparency, priority, H/V flips, and mosaic. Engine A and Engine B use separate OBJ resources.
+- SPI command subset: WREN, WRDI, RDSR, WRSR, RD, and WR.
+- Write-enable state, status-register protection bits, and the write-protect pin are modeled separately.
+- Save images are keyed by a 64-bit FNV-1a hash of the ROM and stored as `<rom-hash>.sav` below `files/dsdou/saves/`.
+- Android passes its app-private directory through JNI, so the effective Android path is `${filesDir}/dsdou/saves/<rom-hash>.sav`. Host builds default to the relative `files/dsdou/saves/` directory.
+- Save replacement writes a temporary file and renames it into place. Saves flush on stop, shutdown, and successful image replacement.
+- The default machine profile uses 8 KiB EEPROM. Cartridge save-device autodetection and complete SRAM/Flash/EEPROM variants are deferred.
 
-Unsupported affine BG/OBJ, 2D OBJ mapping, semi-transparent OBJ, OBJ-window, and bitmap OBJ paths are reported or skipped explicitly; they are not represented as implemented.
+### ARM7 sound and Android audio
 
-### Display timing and interrupts
+- ARM7 MMIO exposes the 16 channel register blocks and SOUNDCNT.
+- PCM8 and PCM16 support source address, timer-derived sample stepping, loop/one-shot state, channel volume, panning, and master volume.
+- The deterministic mixer emits stereo signed 16-bit PCM at 32,768 frames per second.
+- ADPCM is explicitly reported as unimplemented; PSG/noise and capture units are deferred.
+- Android uses AAudio with a fixed-capacity single-producer/single-consumer ring buffer. The realtime data callback copies available PCM and fills underruns with silence; it does not allocate, lock, access files, or stop/close the stream. The error callback only sets an atomic shutdown request, which JNI services away from the callback thread.
 
-The deterministic display model generates HBlank and VCOUNT-match events alongside VBlank. Enabled HBlank, VCOUNT-match, and VBlank IRQs route independently to ARM9 and ARM7 through the existing IRQ controller. HBlank also triggers the P4 DMA event. The timing model is deterministic but not cycle-accurate.
+### Synthetic integration
 
-### Input
+The P7 fixture is hand-built synthetic data: an NDS header, one FNT file, one FAT payload, and one ARM9 overlay. It contains no Nintendo BIOS, firmware, commercial ROM, logo asset, encryption key, or copied proprietary code.
 
-- KEYINPUT at `0x04000130` is active-low; KEYCNT at `0x04000132` supports the implemented OR/AND keypad IRQ conditions.
-- ARM7 EXTKEYIN exposes X/Y and pen state.
-- ARM7 SPI touchscreen-controller subset returns X/Y ADC samples and raises the modeled SPI IRQ.
-- Android keyboard and touch events update native input state through JNI on input changes, not once per rendered frame. Touch is mapped approximately to the lower-screen ADC range.
+The integration smoke combines cartridge data reads, NitroROM path lookup, overlay loading, AUXSPI save round-trip, scheduler-driven deterministic PCM output, and the existing P6 rendering/IRQ/input smoke. It is exercised by Catch2 and `nativeSmokeTestCore()`, which is exposed through JNI.
 
-### Synthetic end-to-end verification
+## P6 foundation
 
-The P6 homebrew fixture is synthetic, hand-encoded test data. It configures both display engines, BG layers and palette/VRAM data, enables VBlank IRQ, and reads KEYINPUT back into main RAM. Catch2 checks deterministic top/bottom framebuffer hashes and input state. `nativeSmokeTestCore()` includes the same P6 path in the native smoke suite.
+P6 provides independent VRAM bank backing/routing, dual-screen 2D rendering, the implemented normal OBJ subset, VBlank/HBlank/VCOUNT interrupts, and keypad/touch input. The renderer outputs separate 256×192 top and bottom ARGB8888 framebuffers presented as a vertically stacked 256×384 Android surface.
 
-Expected fixture framebuffer hashes (FNV-1a over ARGB8888 pixels):
-
-- Top screen: `15735726055021216643`
-- Bottom screen: `12123984889228346243`
+Unsupported affine BG/OBJ, 2D OBJ mapping, semi-transparent OBJ, OBJ-window, bitmap OBJ, Engine B BG1–BG3, windows/blending, 3D graphics, and display capture are not represented as implemented. See [docs/architecture.md](docs/architecture.md) for the P6 and P7 boundaries.
 
 ## CI evidence
 
-**P6 verification:** [GitHub Actions run #227](https://github.com/Junepo9/DSDOU/actions/runs/50442773196) — conclusion: **success** on commit `1e58d274a5e722fde24f9d61c89dcb76680b9c1c`. Both the host core test job and Android arm64 APK build job passed.
+**P7 verification:** [GitHub Actions run #303](https://github.com/Junepo9/DSDOU/actions/runs/50450102282) — **success** on commit `2558fc94cb155496f1f82e94e754bb4d891a7df3`. Both the host core test job and Android arm64 APK build job passed.
 
 Raw Catch2 output:
 
 ~~~text
-RNG seed: 3850345952
-All tests passed (1254 assertions in 127 test cases)
+RNG seed: 2262479006
+All tests passed (1431 assertions in 138 test cases)
 ~~~
 
-The Android CI result verifies APK compilation for arm64; it is not a physical-device runtime or performance test.
+The P6 authoritative baseline was [Actions run 50443041708](https://github.com/Junepo9/DSDOU/actions/runs/50443041708): 1,254 assertions in 127 test cases, RNG seed `533459753`.
+
+Android CI verifies arm64 APK compilation. It is not a physical-device runtime, audio-latency, or performance test.
+
+## P7 implementation commit anchors
+
+These are the principal implementation/test commits for each slice; related fixes and tests were committed separately through the GitHub file-update path.
+
+- **P7-A — behavioral tests:** [`a6251984c976`](https://github.com/Junepo9/DSDOU/commit/a6251984c976922527c90163a7361a97867bd5de); later test expansion: [`a81a2d9c71a1`](https://github.com/Junepo9/DSDOU/commit/a81a2d9c71a191d38fcaee61923e247392bda411).
+- **P7-B — cartridge/NitroROM:** [`b7100f250083`](https://github.com/Junepo9/DSDOU/commit/b7100f250083e5e7fabac88ca4977f26277311b8), [`d5bed84a5146`](https://github.com/Junepo9/DSDOU/commit/d5bed84a51467cbb4bce2cff0c8e5910bab828fe), [`50c8215e4ca7`](https://github.com/Junepo9/DSDOU/commit/50c8215e4ca7a8080c8668ef15b215313bf3fada).
+- **P7-C — backup/persistence:** [`1df3a6a8d01b`](https://github.com/Junepo9/DSDOU/commit/1df3a6a8d01ba7c0877bfb87e56f1a8d2c169ba0), [`355f8edddf88`](https://github.com/Junepo9/DSDOU/commit/355f8edddf8871ac6b856d3c28290764c5896118), [`2558fc94cb15`](https://github.com/Junepo9/DSDOU/commit/2558fc94cb155496f1f82e94e754bb4d891a7df3).
+- **P7-D — ARM7 SPU:** [`3e135a41832f`](https://github.com/Junepo9/DSDOU/commit/3e135a41832f182a0f656e006a66dff6d751e5ac), [`174efef0552c`](https://github.com/Junepo9/DSDOU/commit/174efef0552c90b0847ecdd5a5371d49b0fef33c), [`dbda61d38763`](https://github.com/Junepo9/DSDOU/commit/dbda61d38763176171d9b74a7f89c09fd0ffaeb5).
+- **P7-E — AAudio/JNI:** [`90736e7248de`](https://github.com/Junepo9/DSDOU/commit/90736e7248de95961ce00da9f04ec4f3031a6618), [`099158399c24`](https://github.com/Junepo9/DSDOU/commit/099158399c24e6c4089caab0b30f5b761a7a5042).
+- **P7-F — integration/docs:** [`bbb0dcf5d975`](https://github.com/Junepo9/DSDOU/commit/bbb0dcf5d9755625487ee28c7b9bf03fe1d0c23a), [`7b70c8532194`](https://github.com/Junepo9/DSDOU/commit/7b70c853219438fd67e2518b38d263f4a88c13c3), [`cdb60d7b5004`](https://github.com/Junepo9/DSDOU/commit/cdb60d7b5004b1c76ea34c2827dee3674b8215e1).
+
+Latest verified implementation SHA: `2558fc94cb155496f1f82e94e754bb4d891a7df3`.
 
 ## Architecture and verification
 
-- [P6 architecture notes](docs/architecture.md)
+- [Architecture notes](docs/architecture.md)
+- [P7 verification script](scripts/verify-p7.sh)
 - [P6 verification script](scripts/verify-p6.sh)
 - [Repository](https://github.com/Junepo9/DSDOU)
 
-Run the combined local verification script with Android SDK, NDK 27.0.12077973, and Gradle 8.9 installed:
+Run the combined local verification script with Android SDK, NDK 27.0.12077973, CMake 3.22.1, and Gradle 8.9 installed:
 
 ~~~sh
-bash scripts/verify-p6.sh
+bash scripts/verify-p7.sh
 ~~~
-
-The script configures/builds/runs the host Catch2 suite, builds the Android debug APK, checks for the arm64 `libdsdou.so`, and verifies JNI/smoke-test symbols are present.
 
 Equivalent individual build commands:
 
@@ -90,15 +107,15 @@ gradle --no-daemon :app:assembleDebug
 - App-private storage: `files/dsdou/`
 - C++17, Android NDK 27.0.12077973, CMake 3.22.1, Gradle 8.9
 
-## Deferred beyond P6
+## Deferred beyond P7
 
-- Full VRAMCNT MST/OFS allocation combinations, extended palettes, texture/3D mappings, and every VRAM destination.
-- Engine B BG1–BG3, Engine B bitmap/affine layers, affine BG transforms, windows, blending, extended palettes, 3D graphics, display capture, and master brightness.
-- Full OBJ feature set: 2D mapping, affine transforms, semi-transparency, OBJ windows, bitmap OBJ, and complete priority/blending accuracy.
-- Cycle-accurate CPU/display timing, memory wait states, bus arbitration, cache effects, DMA stalls, and exact sub-dot interrupt latency.
-- Nintendo DS card protocol, card DMA, retail ROM loading/boot support, audio, wireless, and remaining peripherals.
-- Full CP15/cache/MPU/TCM behavior, complete ARM/Thumb instruction sets, AOT backend, save states, and performance optimization.
-- Physical Android device/runtime validation and performance testing.
+- KEY1/KEY2 encryption, encrypted Secure Area, retail boot, card DMA, and retail ROM compatibility.
+- ARM7 overlays and NitroROM archive variants beyond the implemented FNT/FAT path subset.
+- Cartridge save-device autodetection, complete EEPROM/Flash/SRAM command variants, address-length/page-wrap behavior, wear behavior, and complete status-register protection semantics.
+- ADPCM decoding, PSG/noise, capture units, full sound routing, and physical-device audio latency measurements.
+- 3D GPU, affine/BG windows/blending, extended palettes, display capture, and the remaining graphics pipeline.
+- Full BIOS HLE, complete ARM/Thumb ISA, full CP15/cache/MPU/TCM, AOT backend, save states, cycle-accurate bus wait states/arbitration, wireless, and remaining peripherals.
+- Physical Android device runtime/performance validation.
 
 ## Legal policy
 
