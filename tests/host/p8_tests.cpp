@@ -423,3 +423,16 @@ TEST_CASE("P8 ARM9 signed halfword DSP multiply family and sticky Q overflow","[
  REQUIRE(f.bus.write32(0x02000000,0xE1003281u,memory::CpuArm7));
  REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
 }
+
+TEST_CASE("P8 ARM9 LDR-to-PC performs interworking while ARM7 retains ARM state","[p8][arm][interworking]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0x02000100;REQUIRE(f.bus.write32(0x02000100,0x02000021,memory::CpuArm9));
+ f.arm(0x02000000,0xE591F000u); // LDR pc,[r1]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE(c.cpsr.t());REQUIRE(c.currentPc()==0x02000020);
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);arm7.r[1]=0x02000100;
+ REQUIRE(f.bus.write32(0x02000100,0x02000021,memory::CpuArm7));
+ REQUIRE(f.bus.write32(0x02000000,0xE591F000u,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Branch);
+ REQUIRE_FALSE(arm7.cpsr.t());REQUIRE(arm7.currentPc()==0x02000020);
+}
