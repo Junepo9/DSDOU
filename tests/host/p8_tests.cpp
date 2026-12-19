@@ -208,7 +208,8 @@ TEST_CASE("P8 ARM halfword signed transfers and ARM9 doubleword transfer subset"
 TEST_CASE("P8 ARM9 CP15 selects high exception vectors and exposes TCM regions","[p8][cp15][exceptions]"){
  cpu::Arm9State c;c.resetForHomebrew(0x02000000);uint32_t value=0;
  REQUIRE(c.readCp15(cp15Selector(0,1,0,0),value)==cpu::CpuControlStatus::Ok);
- REQUIRE(value==0x2078u);
+ REQUIRE(value==0x78u);
+ REQUIRE(c.writeCp15(cp15Selector(0,1,0,0),0x2078u)==cpu::CpuControlStatus::Ok);
  REQUIRE(c.enterException(cpu::ExceptionKind::Fiq)==cpu::ExceptionEntryStatus::Entered);
  REQUIRE(c.currentPc()==0xFFFF001Cu);
  REQUIRE(c.returnFromException(cpu::ExceptionKind::Fiq)==cpu::ExceptionReturnStatus::Returned);
@@ -219,6 +220,7 @@ TEST_CASE("P8 ARM9 CP15 selects high exception vectors and exposes TCM regions",
 
 TEST_CASE("P8 interpreter converts invalid instruction and data accesses to abort exceptions","[p8][exceptions][memory]"){
  CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ REQUIRE(c.writeCp15(cp15Selector(0,1,0,0),0x2078u)==cpu::CpuControlStatus::Ok);
  c.r[1]=0x03000000;f.arm(0x02000000,0xE5910000); // LDR r0,[r1] from unmapped region
  const auto data=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
  REQUIRE(data.status==cpu::interp::StepStatus::Exception);
