@@ -178,7 +178,7 @@ DsMemoryMap::DsMemoryMap(){
   registry.registerRegister(0x1A8,MmioWidth32,mask,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
    [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i]=uint8_t(v>>(i*8));return true;});
   registry.registerRegister(0x1AC,MmioWidth32,mask,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i+4]=uint8_t(v>>(i*8));return cartridge_->writeCommand(cardCommand_);});
+   [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i+4]=uint8_t(v>>(i*8));if(!cartridge_->writeCommand(cardCommand_))return false;arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);return true;});
   registry.registerRegister(0x1A0,MmioWidth16,mask,true,false,
    [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(auxSpiCnt_&~0x80u);return true;},
    [this](unsigned,uint32_t,AccessKind,uint32_t v){const uint16_t next=uint16_t(v&0xE0C3u);
