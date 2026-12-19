@@ -29,7 +29,7 @@ TEST_CASE("P8 ARM9 multiply and multiply-accumulate execute with correct results
  auto mul=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
  REQUIRE(mul.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==63);
  c.r[1]=7;c.r[2]=9;c.r[3]=5;
- f.arm(0x02000004,0xE0231292); // MLA r3,r2,r1,r3
+ f.arm(0x02000004,0xE0233192); // MLA r3,r2,r1,r3
  auto mla=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
  REQUIRE(mla.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[3]==68);
 }
