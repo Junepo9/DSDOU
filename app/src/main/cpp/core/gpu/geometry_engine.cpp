@@ -24,8 +24,8 @@ GeometryEngine::Matrix GeometryEngine::identity(){
 }
 GeometryEngine::GeometryEngine(){reset();}
 void GeometryEngine::reset(){
- projection_=position_=texture_=identity();
- projectionStack_.clear();positionStack_.clear();textureStack_.clear();
+ projection_=position_=vector_=texture_=identity();
+ projectionStack_.clear();positionStack_.clear();vectorStack_.clear();textureStack_.clear();
  matrixMode_=primitiveMode_=0;currentColor_=0xFFFFFFFFu;
  polygonAttributes_=(31u<<16)|(1u<<6)|(1u<<7);
  textureParam_=paletteBase_=0;viewport_=0xBFFF0000u;
@@ -103,50 +103,86 @@ bool GeometryEngine::writePort(uint8_t command,uint32_t parameter){
 }
 bool GeometryEngine::dispatch(uint8_t command,const std::vector<uint32_t>& p){
  auto value=[&](unsigned i){return i<p.size()?p[i]:0u;};
+ auto loadMatrix=[&](const Matrix&m){*currentMatrix()=m;if(matrixMode_==2)vector_=m;};
+ auto multiplyCurrent=[&](const Matrix&m,bool vectorToo=true){
+  *currentMatrix()=multiply(m,*currentMatrix());
+  if(vectorToo&&matrixMode_==2)vector_=multiply(m,vector_);
+ };
+ auto matrix4x3=[&](){
+  Matrix m{};
+  for(unsigned r=0;r<3;++r)for(unsigned col=0;col<3;++col)m[r*4+col]=fixed20_12(value(r*3+col));
+  m[3]=m[7]=m[11]=0.0f;
+  for(unsigned col=0;col<3;++col)m[12+col]=fixed20_12(value(9+col));
+  m[15]=1.0f;return m;
+ };
+ auto matrix3x3=[&](){
+  Matrix m=identity();
+  for(unsigned r=0;r<3;++r)for(unsigned col=0;col<3;++col)m[r*4+col]=fixed20_12(value(r*3+col));
+  return m;
+ };
  switch(command){
   case 0x10:matrixMode_=uint8_t(value(0)&3u);return true;
   case 0x11:{
-   auto*stack=matrixMode_==0?&projectionStack_:(matrixMode_==3?&textureStack_:&positionStack_);
-   const unsigned limit=matrixMode_==0||matrixMode_==3?1u:30u;
-   if(stack->size()>=limit){stackError_=true;return true;}
-   stack->push_back(*currentMatrix());return true;
-  }
-  case 0x12:{
-   auto*stack=matrixMode_==0?&projectionStack_:(matrixMode_==3?&textureStack_:&positionStack_);
-   int offset=int(value(0)&0x3Fu);if(offset&0x20)offset-=0x40;
-   if(offset<=0||unsigned(offset)>stack->size()){stackError_=true;return true;}
-   *currentMatrix()=stack->back();stack->pop_back();
-   for(int i=1;i<offset;++i){if(stack->empty()){stackError_=true;break;}*currentMatrix()=stack->back();stack->pop_back();}
+   if(matrixMode_==0){if(projectionStack_.size()>=1u){stackError_=true;return true;}projectionStack_.push_back(projection_);}
+   else if(matrixMode_==3){if(textureStack_.size()>=1u){stackError_=true;return true;}textureStack_.push_back(texture_);}
+   else{
+    if(positionStack_.size()>=30u||vectorStack_.size()>=30u){stackError_=true;return true;}
+    positionStack_.push_back(position_);vectorStack_.push_back(vector_);
+   }
    return true;
   }
-  case 0x15:*currentMatrix()=identity();return true;
+  case 0x12:{
+   int offset=int(value(0)&0x3Fu);if(offset&0x20)offset-=0x40;
+   if(offset<=0){stackError_=true;return true;}
+   if(matrixMode_==0){
+    if(unsigned(offset)>projectionStack_.size()){stackError_=true;return true;}
+    projection_=projectionStack_.back();projectionStack_.pop_back();
+    for(int i=1;i<offset;++i){if(projectionStack_.empty()){stackError_=true;break;}projection_=projectionStack_.back();projectionStack_.pop_back();}
+   }else if(matrixMode_==3){
+    if(unsigned(offset)>textureStack_.size()){stackError_=true;return true;}
+    texture_=textureStack_.back();textureStack_.pop_back();
+    for(int i=1;i<offset;++i){if(textureStack_.empty()){stackError_=true;break;}texture_=textureStack_.back();textureStack_.pop_back();}
+   }else{
+    if(unsigned(offset)>positionStack_.size()||unsigned(offset)>vectorStack_.size()){stackError_=true;return true;}
+    position_=positionStack_.back();positionStack_.pop_back();
+    vector_=vectorStack_.back();vectorStack_.pop_back();
+    for(int i=1;i<offset;++i){
+     if(positionStack_.empty()||vectorStack_.empty()){stackError_=true;break;}
+     position_=positionStack_.back();positionStack_.pop_back();
+     vector_=vectorStack_.back();vectorStack_.pop_back();
+    }
+   }
+   return true;
+  }
+  case 0x15:loadMatrix(identity());return true;
   case 0x16:{
    Matrix m{};for(unsigned i=0;i<16;++i)m[i]=fixed20_12(value(i));
-   *currentMatrix()=m;return true;
+   loadMatrix(m);return true;
   }
+  case 0x17:loadMatrix(matrix4x3());return true;
   case 0x18:{
    Matrix m{};for(unsigned i=0;i<16;++i)m[i]=fixed20_12(value(i));
-   *currentMatrix()=multiply(*currentMatrix(),m);return true;
+   multiplyCurrent(m);return true;
   }
+  case 0x19:multiplyCurrent(matrix4x3());return true;
+  case 0x1A:multiplyCurrent(matrix3x3());return true;
   case 0x1B:{
    Matrix m=identity();m[0]=fixed20_12(value(0));m[5]=fixed20_12(value(1));m[10]=fixed20_12(value(2));
-   *currentMatrix()=multiply(*currentMatrix(),m);return true;
+   multiplyCurrent(m,false);return true;
   }
   case 0x1C:{
    Matrix m=identity();m[3]=fixed20_12(value(0));m[7]=fixed20_12(value(1));m[11]=fixed20_12(value(2));
-   *currentMatrix()=multiply(*currentMatrix(),m);return true;
+   multiplyCurrent(m);return true;
   }
   case 0x20:currentColor_=packColor(uint16_t(value(0)),255);return true;
   case 0x22:texS_=float(static_cast<int16_t>(value(0)&0xFFFFu))/16.0f;texT_=float(static_cast<int16_t>(value(0)>>16))/16.0f;return true;
-  case 0x23:{
-   addVertex(signed16(value(0)),signed16(value(0)>>16),signed16(value(1)));return true;
-  }
+  case 0x23:addVertex(signed16(value(0)),signed16(value(0)>>16),signed16(value(1)));return true;
   case 0x29:polygonAttributes_=value(0);return true;
   case 0x2A:textureParam_=value(0);return true;
   case 0x2B:paletteBase_=value(0)&0x1FFFu;return true;
   case 0x40:primitiveMode_=uint8_t(value(0)&3u);insidePrimitive_=true;primitiveVertices_.clear();return true;
   case 0x41:insidePrimitive_=false;primitiveVertices_.clear();return true;
-  case 0x50:return true; // Swap is synchronized by the frame scheduler in this subset.
+  case 0x50:return true;
   case 0x60:viewport_=value(0);return true;
   default:unsupported_=true;return true;
  }
