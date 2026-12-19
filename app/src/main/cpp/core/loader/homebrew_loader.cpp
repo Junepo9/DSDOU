@@ -20,6 +20,8 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   return fail(LoaderError::OverlappingLoadRegions,"ARM9 and ARM7 load destinations overlap");
  HomebrewMachine candidate;
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
+ if(!candidate.memoryMap->loadCartridgeImage(image,size))
+  return fail(LoaderError::CartridgeLoadFailure,"Could not initialize cartridge ROM device");
  if(!copySection(image,h.arm9,candidate.arm9Bus(),memory::CpuArm9))
   return fail(LoaderError::SectionCopyFailure,"Could not copy ARM9 image section into guest memory");
  if(!copySection(image,h.arm7,candidate.arm7Bus(),memory::CpuArm7))
@@ -34,5 +36,6 @@ const char*loaderErrorMessage(LoaderError e){switch(e){
  case LoaderError::MemoryMapFailure:return "DS memory map initialization failed";
  case LoaderError::OverlappingLoadRegions:return "ARM9 and ARM7 load destinations overlap";
  case LoaderError::SectionCopyFailure:return "Could not copy a program section into guest memory";
+ case LoaderError::CartridgeLoadFailure:return "Could not initialize cartridge ROM device";
  }return "Unknown loader error";}
 }
