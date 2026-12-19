@@ -545,10 +545,18 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 
 namespace dsdou::memory {
 bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
- if(!image||size==0||size>cartRom_->size)return false;
+ // Retail images can exceed the historical 16 MiB backing window. Allocate an
+ // image-sized region, but keep a hard upper bound before any allocation/copy.
+ constexpr std::size_t kMaximumCartridgeBytes=512ull*1024ull*1024ull;
+ if(!image||size==0||size>kMaximumCartridgeBytes||size>UINT32_MAX)return false;
  std::vector<uint8_t> copy(image,image+size);
+ auto candidateRom=std::make_shared<RamRegion>(static_cast<uint32_t>(size));
+ for(std::size_t i=0;i<size;++i)
+  if(!candidateRom->write(static_cast<uint32_t>(i),1,CpuArm9,copy[i]))return false;
  if(!cartridge_->load(copy))return false;
- for(std::size_t i=0;i<size;++i)if(!cartRom_->write(uint32_t(i),1,CpuArm9,copy[i]))return false;
+ // WindowRegion callbacks dereference cartRom_ at access time, so replacing
+ // this shared region updates both CPU cartridge windows without remapping.
+ cartRom_=std::move(candidateRom);
  uint64_t hash=1469598103934665603ull;
  for(uint8_t b:copy){hash^=b;hash*=1099511628211ull;}
  std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
