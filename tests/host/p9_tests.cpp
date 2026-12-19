@@ -427,3 +427,39 @@ TEST_CASE("P9 translucent 3D BG0 pixels alpha-compose over the next 2D BG","[p9]
  REQUIRE(frame.pixels[96u*256u+128u]==0xFF7B007Bu);
  REQUIRE(frame.pixels[0]==0xFF0000FFu);
 }
+
+TEST_CASE("P9 matrix commands pre-multiply the current matrix in documented order","[p9][3d][matrix][multiply]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x1Bu);fifo(0x800u);fifo(0x1000u);fifo(0x1000u); // scale X by 0.5
+ fifo(0x1Cu);fifo(0x800u);fifo(0u);fifo(0u); // then translate X by 0.5: C=T*S
+ fifo(0x20u);fifo(0x001Fu);fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ fifo(0x40u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF8FFF8u);fifo(0u);
+ fifo(0x23u);fifo(0xFFF80008u);fifo(0u);
+ fifo(0x23u);fifo(0x00080000u);fifo(0u);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+192u]==0xFFFF0000u);
+ REQUIRE(frame.pixels[96u*256u+160u]==0xFF0000FFu);
+}
+
+TEST_CASE("P9 primitive assembly triangulates a four-vertex quad","[p9][3d][primitive][quad]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x20u);fifo(0x001Fu);fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ fifo(0x40u);fifo(1u); // quads
+ auto vertex=[&](uint32_t xy){fifo(0x23u);fifo(xy);fifo(0u);};
+ vertex(0xFFF8FFF8u);vertex(0xFFF80008u);vertex(0x00080008u);vertex(0x0008FFF8u);
+ fifo(0x41u);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+}
