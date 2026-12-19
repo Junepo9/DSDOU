@@ -127,6 +127,23 @@ DsMemoryMap::DsMemoryMap(){
     [vy,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*vy)[i];return true;},
     [vy,i](unsigned,uint32_t,AccessKind,uint32_t v){(*vy)[i]=uint16_t(v&0x1FFu);return true;});
   }
+  auto* affineParams=engineB?&bgAffineParamsB_:&bgAffineParamsA_;
+  auto* affineRefs=engineB?&bgAffineRefsB_:&bgAffineRefsA_;
+  for(unsigned bg=2;bg<4;++bg){
+   const unsigned p=(bg-2u)*4u,r=(bg-2u)*2u;
+   const uint32_t affineBase=base+0x20u+(bg-2u)*0x10u;
+   for(unsigned n=0;n<4;++n){
+    registry.registerRegister(affineBase+n*2u,MmioWidth16,mask,true,false,
+     [affineParams,p,n](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*affineParams)[p+n];return true;},
+     [affineParams,p,n](unsigned,uint32_t,AccessKind,uint32_t v){(*affineParams)[p+n]=uint16_t(v);return true;});
+   }
+   registry.registerRegister(affineBase+8u,MmioWidth32,mask,true,false,
+    [affineRefs,r](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*affineRefs)[r];return true;},
+    [affineRefs,r](unsigned,uint32_t,AccessKind,uint32_t v){(*affineRefs)[r]=v&0x0FFFFFFFu;return true;});
+   registry.registerRegister(affineBase+12u,MmioWidth32,mask,true,false,
+    [affineRefs,r](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*affineRefs)[r+1];return true;},
+    [affineRefs,r](unsigned,uint32_t,AccessKind,uint32_t v){(*affineRefs)[r+1]=v&0x0FFFFFFFu;return true;});
+  }
  };
  registerDisplay(arm9Mmio_,MmioArm9,0,false);
 
