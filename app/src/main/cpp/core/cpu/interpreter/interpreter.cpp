@@ -14,11 +14,13 @@ uint32_t operand2(uint32_t x,const std::array<uint32_t,16>&r,bool&carry,bool car
   const unsigned rotate=((x>>8)&15u)*2u;const uint32_t value=ror(x&255u,rotate);
   carry=rotate?((value>>31)!=0):carryIn;return value;
  }
- const unsigned rm=x&15u;uint32_t value=rm==15?r[15]+(byRegister?12u:8u):r[rm];
- const unsigned type=(x>>5)&3u;const bool byRegister=(x&(1u<<4))!=0;
+ const bool byRegister=(x&(1u<<4))!=0;
+ const unsigned rm=x&15u,type=(x>>5)&3u;
+ uint32_t value=rm==15?r[15]+(byRegister?12u:8u):r[rm];
  unsigned amount=byRegister?(r[(x>>8)&15u]&255u):((x>>7)&31u);
- if(byRegister&&(x&(1u<<7)))return value; // reserved encoding is rejected by decoder in the full ISA path
- if(!byRegister&&type==3&&amount==0){const bool oldCarry=carryIn;carry=(value&1u)!=0;return (uint32_t(oldCarry)<<31)|(value>>1);}
+ if(byRegister&&(x&(1u<<7)))return value;
+ if(!byRegister&&(type==1||type==2)&&amount==0)amount=32;
+ if(!byRegister&&type==3&&amount==0){carry=(value&1u)!=0;return (uint32_t(carryIn)<<31)|(value>>1);}
  if(amount==0)return value;
  switch(type){
  case 0:
