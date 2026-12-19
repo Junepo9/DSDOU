@@ -37,7 +37,7 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
  case cp15Key(0,1,0,0):
   cp15Control_=(value&kCp15ControlWritable);return CpuControlStatus::Ok;
  case cp15Key(0,9,1,0):
-  dtcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
+  dtcmRegion_=value&0xFFFFF03Fu;return CpuControlStatus::Ok;
  case cp15Key(0,9,1,1):
   itcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
  default:
