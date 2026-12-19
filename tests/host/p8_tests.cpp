@@ -390,9 +390,9 @@ TEST_CASE("P8 ARM9 CLZ and QADD family execute while ARM7 rejects v5TE-only enco
  REQUIRE(c.r[0]==0x7FFFFFFFu);REQUIRE(c.cpsr.value&(1u<<27));
  c.r[1]=1;c.r[2]=0x80000000u;c.r[15]=0x0200000C;f.arm(0x0200000C,0xE1220051u); // QSUB r0,r1,r2
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==0x7FFFFFFFu);
- c.r[1]=0;c.r[2]=0x40000000u;c.r[15]=0x02000010;f.arm(0x02000010,0xE1420051u); // QDADD r0,r0,r2
+ c.r[1]=0;c.r[2]=0x60000000u;c.r[15]=0x02000010;f.arm(0x02000010,0xE1420051u); // QDADD r0,r0,r2
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==0x7FFFFFFFu);
- c.r[1]=0;c.r[2]=0x7FFFFFFFu;c.r[15]=0x02000014;f.arm(0x02000014,0xE1620051u); // QDSUB r0,r0,r2
+ c.r[1]=0xFFFFFFFFu;c.r[2]=0x7FFFFFFFu;c.r[15]=0x02000014;f.arm(0x02000014,0xE1620051u); // QDSUB r0,r0,r2
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[0]==0x80000000u);
  cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);
  REQUIRE(f.bus.write32(0x02000000,0xE16F0F11u,memory::CpuArm7));
