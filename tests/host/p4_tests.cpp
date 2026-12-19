@@ -260,12 +260,21 @@ TEST_CASE("P4 SWI exception entry handles Thumb return address and enters ARM Su
     REQUIRE(state.getCpsr() == oldCpsr);
 }
 
-TEST_CASE("P4 abort and undefined exception entry remain explicit unimplemented boundaries") {
+TEST_CASE("P8 abort and undefined exception entry and return restore the saved state") {
     cpu::Arm9State state;
-    state.r[15] = 0x1000;
-    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort) == cpu::ExceptionEntryStatus::NotImplemented);
-    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction) == cpu::ExceptionEntryStatus::NotImplemented);
-    REQUIRE(state.r[15] == 0x1000);
+    state.resetForHomebrew(0x1000);
+    REQUIRE(state.enterException(cpu::ExceptionKind::DataAbort) == cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode() == cpu::ProcessorMode::Abort);
+    REQUIRE(state.currentPc() == 0x10);
+    REQUIRE(state.r[14] == 0x1008);
+    REQUIRE(state.returnFromException(cpu::ExceptionKind::DataAbort) == cpu::ExceptionReturnStatus::Returned);
+    REQUIRE(state.currentPc() == 0x1000);
+    REQUIRE(state.enterException(cpu::ExceptionKind::UndefinedInstruction) == cpu::ExceptionEntryStatus::Entered);
+    REQUIRE(state.cpsr.mode() == cpu::ProcessorMode::Undefined);
+    REQUIRE(state.currentPc() == 0x04);
+    REQUIRE(state.r[14] == 0x1004);
+    REQUIRE(state.returnFromException(cpu::ExceptionKind::UndefinedInstruction) == cpu::ExceptionReturnStatus::Returned);
+    REQUIRE(state.currentPc() == 0x1004);
 }
 
 TEST_CASE("P4 BIOS HLE Div returns signed quotient remainder and absolute quotient") {
