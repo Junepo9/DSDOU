@@ -143,7 +143,7 @@ public:
   if(!valid_)return 0xFF;
   if(!active_){command_=v;active_=true;pos_=0;address_=0;pending_.clear();if(v==0x06)wel_=true;else if(v==0x04)wel_=false;return 0xFF;}
   if(command_==0x05)return status();
-  if(command_==0x01){if(pos_++==0&&!pinWriteProtected_)statusRegister_=uint8_t(v&0x0Cu);return 0xFF;}
+  if(command_==0x01){if(pos_++==0&&wel_&&!pinWriteProtected_)statusRegister_=uint8_t(v&0x0Cu);return 0xFF;}
   if(command_==0x03||command_==0x02){
    if(pos_<2){address_=(address_<<8)|v;++pos_;return 0xFF;}
    const size_t a=(address_+pos_-2)%data_.size();
