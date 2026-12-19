@@ -290,3 +290,28 @@ gradle --no-daemon :app:assembleDebug
 ## Legal policy
 
 No Nintendo BIOS, firmware, commercial ROMs, Nintendo logo assets, encryption keys, or copied Nintendo/emulator code are bundled or distributed. BIOS behavior is clean-room HLE and contains no Nintendo BIOS code. Use only homebrew images and other material you are authorized to use. Do not share or distribute copyrighted dumps. DSDOU is not affiliated with Nintendo. Test fixtures are synthetic hand-encoded programs and data. The MIT license applies only to DSDOU's own original source and documentation, not Nintendo IP or third-party works.
+
+
+## ROM compatibility hotfix — partial, CI pending
+
+The 2026-12-20 compatibility work is in progress and does **not** yet establish universal ROM compatibility.
+
+Implemented:
+- Cartridge backing now scales to the supplied image size up to a 512 MiB safety cap; the old 16 MiB cap is removed.
+- Bad/zeroed logo checksums and bad header CRC-16 are warnings rather than immediate launch blockers.
+- DSi unit codes are accepted using the legacy DS-mode ARM9/ARM7 fields.
+- Android SAF import now detects ZIP and GZIP by magic bytes even when the document is named `.nds`. ZIP import selects the largest plausible `.nds` entry and GZIP is decompressed automatically before SHA-256 file naming.
+- XZ, BZIP2, 7z and RAR signatures are detected with explicit unsupported-decoder messages.
+- Cartridge initialization failures now retain specific sub-reasons and emit Android logcat diagnostics under `DSDOU/ROM`.
+
+Not yet implemented or verified:
+- Native `start(path)` ZIP/GZIP fallback.
+- XZ/BZIP2/7z/RAR extraction.
+- Full trimmed/overdumped payload normalization, missing FNT/FAT/overlay defaults, and malformed-section repair.
+- Retail KEY1 Secure Area / KEY2 Main Data decryption. No Nintendo BIOS, proprietary key tables, or commercial ROMs are bundled. Encrypted retail execution is not claimed.
+- Canonical normalized SHA-256 identity in native saves and future AOT caches. Existing P10 FNV-1a save identity remains unchanged pending a migration design.
+- Full synthetic ZIP/GZIP, encrypted, trimmed, transactional and runFrame regression coverage.
+
+**Verification:** P10 baseline remains [CI run #555](https://github.com/Junepo9/DSDOU/actions/runs/50504651378), reported as 3,780 assertions in 209 test cases with Android arm64 APK success. The compatibility commits have not yet completed a post-hotfix CI run. Do not use an APK from the baseline run as evidence of these changes; wait for a successful compatibility CI artifact.
+
+Implementation plan: [ROM compatibility hotfix plan](docs/superpowers/plans/2026-12-20-rom-compatibility-hotfix-plan.md). Architecture boundaries and deferred work: [docs/architecture.md](docs/architecture.md).
