@@ -317,3 +317,21 @@ TEST_CASE("P8 ARM single transfers support shifted register address offsets","[p
 TEST_CASE("P8 synthetic end-to-end CPU cartridge DMA overlay save and BIOS smoke","[p8][integration]"){
  REQUIRE(runP8IntegrationSmoke());
 }
+
+TEST_CASE("P8 ARMv5 BLX immediate and register forms exchange state and link","[p8][arm][interworking]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ f.arm(0x02000000,0xFA000000u); // BLX immediate to ARM PC+8
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE(c.cpsr.t());REQUIRE(c.r[14]==0x02000004u);REQUIRE(c.currentPc()==0x02000008u);
+ c.setThumbMode(false);c.r[15]=0x02000010;c.r[1]=0x02000021u;
+ f.arm(0x02000010,0xE12FFF31u); // BLX r1
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE(c.cpsr.t());REQUIRE(c.currentPc()==0x02000020u);REQUIRE(c.r[14]==0x02000014u);
+ c.setThumbMode(false);c.r[15]=0x02000030;c.r[1]=0x02000040u;
+ f.arm(0x02000030,0xE12FFF31u);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE_FALSE(c.cpsr.t());REQUIRE(c.currentPc()==0x02000040u);
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);
+ REQUIRE(f.bus.write32(0x02000000,0xE12FFF31u,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
+}
