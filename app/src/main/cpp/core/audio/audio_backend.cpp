@@ -33,17 +33,18 @@ bool AudioBackend::start(){
 }
 void AudioBackend::stop(){
  running_.store(false,std::memory_order_release);
+ read_.store(write_.load(std::memory_order_acquire),std::memory_order_release);
  if(stream_){AAudioStream_requestStop(stream_);AAudioStream_close(stream_);stream_=nullptr;}
  shutdownRequested_.store(false,std::memory_order_release);
 }
 void AudioBackend::service(){if(shutdownRequested_.exchange(false,std::memory_order_acq_rel))stop();}
-int32_t AudioBackend::dataCallback(AAudioStream*,void* userData,void* output,int32_t frames){
+aaudio_data_callback_result_t AudioBackend::dataCallback(AAudioStream*,void* userData,void* output,int32_t frames){
  return static_cast<AudioBackend*>(userData)->render(output,frames);
 }
 void AudioBackend::errorCallback(AAudioStream*,void* userData,aaudio_result_t){
  static_cast<AudioBackend*>(userData)->shutdownRequested_.store(true,std::memory_order_release);
 }
-int32_t AudioBackend::render(void* output,int32_t frames){
+aaudio_data_callback_result_t AudioBackend::render(void* output,int32_t frames){
  auto* out=static_cast<int16_t*>(output);
  const uint32_t wanted=uint32_t(std::max(0,frames))*2u;
  uint32_t read=read_.load(std::memory_order_relaxed);
