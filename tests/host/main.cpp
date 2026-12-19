@@ -98,6 +98,25 @@ TEST_CASE("NDS header parser reads documented fields and validates checksums"){
  REQUIRE(parsed.header.arm7.romOffset==0x8000);REQUIRE(parsed.header.arm7.entryAddress==0x03800000);REQUIRE(parsed.header.arm7.loadAddress==0x03800000);REQUIRE(parsed.header.arm7.size==8);
  REQUIRE(parsed.header.fnt.offset==0x200);REQUIRE(parsed.header.fat.offset==0x220);REQUIRE(parsed.header.arm9Overlay.offset==0x240);REQUIRE(parsed.header.arm7Overlay.offset==0x248);
 }
+TEST_CASE("NDS title accepts null padding, lowercase, and spaces") {
+ auto image=makeSyntheticNdsImage();
+ const char nullPadded[12]={'A','N','G','U','N','A',0,0,0,0,0,0};
+ std::memcpy(image.data(),nullPadded,sizeof(nullPadded));
+ auto parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.title[0]=='A');
+ REQUIRE(parsed.header.title[5]=='A');
+ REQUIRE(parsed.header.title[6]=='\\0');
+
+ image=makeSyntheticNdsImage();
+ const char mixedCase[12]={'A','n','g','u','n','a',' ','D','e','m','o',' '};
+ std::memcpy(image.data(),mixedCase,sizeof(mixedCase));
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.title[1]=='n');
+ REQUIRE(parsed.header.title[6]==' ');
+ REQUIRE(parsed.header.title[11]==' ');
+}
 TEST_CASE("NDS header parser rejects truncated header"){
  auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),0x1FF);REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::TruncatedHeader);
 }
