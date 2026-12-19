@@ -354,7 +354,8 @@ bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
  if(value&0x80u){
   VramWindow window{};
   const bool textureMapping=(bank<=6u&&mst==3u);
-  if(!bankWindow(bank,value,false,window)&&!bankWindow(bank,value,true,window)&&!textureMapping){
+  const bool bgPaletteMapping=((bank>=4u&&bank<=6u&&mst==4u)||(bank==7u&&mst==2u));
+  if(!bankWindow(bank,value,false,window)&&!bankWindow(bank,value,true,window)&&!textureMapping&&!bgPaletteMapping){
    std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (enabled mapping not implemented)\\n",char('A'+bank),value);
    return false;
   }
@@ -431,6 +432,30 @@ bool DsMemoryMap::readTexturePaletteHalfword(uint32_t offset,uint16_t& value)con
  }
  return false;
 }
+bool DsMemoryMap::readBgExtendedPalette(bool engineB,unsigned slot,uint32_t offset,uint16_t& value)const{
+ if(slot>=4u||(offset&1u)||offset+2u>0x2000u)return false;
+ if(engineB){
+  const uint8_t control=vramControl_[7];
+  if((control&0x80u)==0||(control&3u)!=2u)return false;
+  uint32_t raw=0;if(!vramBanks_[7]->read(slot*0x2000u+offset,2,CpuArm9,raw))return false;
+  value=uint16_t(raw);return true;
+ }
+ const uint8_t e=vramControl_[4];
+ if((e&0x80u)&&(e&7u)==4u){
+  uint32_t raw=0;if(!vramBanks_[4]->read(slot*0x2000u+offset,2,CpuArm9,raw))return false;
+  value=uint16_t(raw);return true;
+ }
+ for(unsigned bank=5;bank<=6;++bank){
+  const uint8_t control=vramControl_[bank];
+  if((control&0x80u)==0||(control&7u)!=4u)continue;
+  const unsigned mappedSlot=(bank-5u)+(((control>>3)&1u)*2u);
+  if(mappedSlot!=slot)continue;
+  uint32_t raw=0;if(!vramBanks_[bank]->read(offset,2,CpuArm9,raw))return false;
+  value=uint16_t(raw);return true;
+ }
+ return false;
+}
+
 void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
  const uint16_t previousKeys=pressedKeys_;
  pressedKeys_=uint16_t(keys&0x03FFu);
