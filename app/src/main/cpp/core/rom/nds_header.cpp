@@ -141,12 +141,10 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     if (h.romSize != 0 && h.romSize < kNdsHeaderBytes)
         return fail(HeaderError::InvalidRomSize);
     const std::size_t limit = imageSize;
-    if (h.arm9.romOffset < 0x4000u || (h.arm9.romOffset & 0xFFFu) != 0)
-        return fail(HeaderError::InvalidArm9RomOffset);
-    if (h.arm7.romOffset < 0x8000u || (h.arm7.romOffset & 3u) != 0)
-        return fail(HeaderError::InvalidArm7RomOffset);
     if (h.arm9.size == 0) return fail(HeaderError::EmptyArm9Binary);
     if (h.arm7.size == 0) return fail(HeaderError::EmptyArm7Binary);
+    // Homebrew may place executable sections outside retail Secure Area
+    // alignment conventions. Bounds and binary sizes remain authoritative.
     if (!rangeWithin(h.arm9.romOffset, h.arm9.size, limit))
         return fail(HeaderError::Arm9SectionOutOfBounds);
     if (!rangeWithin(h.arm7.romOffset, h.arm7.size, limit))
@@ -194,6 +192,10 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
         result.message += "NDS title contains non-standard bytes; preserving raw title field. ";
     if (gameCodeHasControlByte)
         result.message += "NDS game code contains control bytes; preserving raw game-code field. ";
+    if (h.arm9.romOffset < 0x4000u || (h.arm9.romOffset & 0xFFFu) != 0)
+        result.message += "ARM9 ROM offset is non-standard for retail Secure Area layout; accepting homebrew offset. ";
+    if (h.arm7.romOffset < 0x8000u || (h.arm7.romOffset & 3u) != 0)
+        result.message += "ARM7 ROM offset is non-standard for retail layout; accepting homebrew offset. ";
     if (optionalMetadataDisabled)
         result.message += "Malformed optional ROM metadata was disabled; ARM9/ARM7 executable sections retained. ";
     if (h.unitCode != 0) result.message += "DSi unit code detected; using legacy DS-mode ARM9/ARM7 header fields. ";
