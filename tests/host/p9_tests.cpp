@@ -179,7 +179,7 @@ TEST_CASE("P9 3D geometry FIFO parses commands and rasterizes a depth-tested tri
  fifo(0x00000040u);fifo(0u); // BEGIN_VTXS triangles
  fifo(0x00000023u);fifo(0xFFF8FFF8u);fifo(0u); // (-0.5,-0.5,0)
  fifo(0x00000023u);fifo(0xFFF80008u);fifo(0u); // (+0.5,-0.5,0)
- fifo(0x00000023u);fifo(0x0008FFF8u);fifo(0u); // (0,+0.5,0)
+ fifo(0x00000023u);fifo(0x00080000u);fifo(0u); // (0,+0.5,0)
  fifo(0x00000041u); // END_VTXS
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
