@@ -164,3 +164,35 @@ TEST_CASE("P8 Thumb PUSH POP SP adjustment and LDMIA STMIA execute","[p8][thumb]
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0xAABBCCDD);REQUIRE(c.r[1]==0x11223344);REQUIRE(c.r[2]==0x02000150);
 }
+
+TEST_CASE("P8 ARM9 CLZ and saturating Q arithmetic are ARMv5TE-only","[p8][arm9][armv5te]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=1;f.arm(0x02000000,0xE16F0F11); // CLZ r0,r1
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==31);
+ c.r[1]=0x7FFFFFFF;c.r[2]=1;f.arm(0x02000004,0xE1020051); // QADD r0,r1,r2
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x7FFFFFFF);REQUIRE((c.getCpsr()&(1u<<27))!=0);
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);arm7.r[1]=1;
+ REQUIRE(f.bus.write32(0x02000000,0xE16F0F11,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
+}
+
+TEST_CASE("P8 ARM halfword signed transfers and ARM9 doubleword transfer subset","[p8][arm][halfword]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.r[1]=0x02000100;
+ REQUIRE(f.bus.write16(0x02000102,0x80FE,memory::CpuArm9));
+ f.arm(0x02000000,0xE1D100B2); // LDRH r0,[r1,#2]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x80FE);
+ f.arm(0x02000004,0xE1D100D1); // LDRSB r0,[r1,#1]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0xFFFFFFFEu);
+ c.r[1]=0x02000108;REQUIRE(f.bus.write32(0x02000108,0x11223344,memory::CpuArm9));REQUIRE(f.bus.write32(0x0200010C,0x55667788,memory::CpuArm9));
+ f.arm(0x02000008,0xE1C100D0); // LDRD r0,r1,[r1] (Rn alias invalid)
+ c.r[1]=0x02000108;
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Unimplemented);
+ c.r[2]=0x02000108;f.arm(0x0200000C,0xE1C200D0); // LDRD r0,r1,[r2]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x11223344);REQUIRE(c.r[1]==0x55667788);
+}
