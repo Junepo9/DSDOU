@@ -209,3 +209,23 @@ TEST_CASE("P7 failed image replacement leaves the running emulator machine intac
     REQUIRE(emulator.isRunning());
     REQUIRE(emulator.debugArm9Pc()==pc);
 }
+
+TEST_CASE("P7 AUXSPI MMIO writes backup bytes through WREN and WRITE", "[p7][backup][mmio]") {
+    dsdou::memory::DsMemoryMap map;
+    std::vector<uint8_t> rom(0x9000,0x42);
+    REQUIRE(map.loadCartridgeImage(rom.data(),rom.size()));
+    auto& bus=map.arm7Bus();
+    constexpr uint16_t selectedHold=0xA040;
+    constexpr uint16_t selectedRelease=0xA000;
+    REQUIRE(bus.write16(0x040001A0,selectedHold,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x06,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x040001A0,selectedRelease,dsdou::memory::CpuArm7));
+    REQUIRE((map.backup().status()&2u)!=0);
+    REQUIRE(bus.write16(0x040001A0,selectedHold,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x02,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x00,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0x20,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write8(0x040001A2,0xA5,dsdou::memory::CpuArm7));
+    REQUIRE(bus.write16(0x040001A0,selectedRelease,dsdou::memory::CpuArm7));
+    REQUIRE(map.backup().read(0x20)==0xA5);
+}
