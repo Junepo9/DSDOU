@@ -64,7 +64,7 @@ TEST_CASE("P8 CP15 ARM9 control and ID registers have deterministic readback","[
 }
 
 TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return","[p8][exceptions]"){
- struct Case{cpu::ExceptionKind kind;cpu::ProcessorMode mode;uint32_t vector;uint32_t lrOffset;bool fiqMask;};
+ struct Case{cpu::ExceptionKind kind;cpu::ProcessorMode mode;uint32_t vector;uint32_t entryPc;uint32_t lrOffset;uint32_t resumeOffset;bool fiqMask;};
  const Case cases[]={
   {cpu::ExceptionKind::UndefinedInstruction,cpu::ProcessorMode::Undefined,0x04,4,false},
   {cpu::ExceptionKind::SoftwareInterrupt,cpu::ProcessorMode::Supervisor,0x08,4,false},
@@ -81,7 +81,7 @@ TEST_CASE("P8 all architectural exceptions bank state, vector, masks, and return
   switch(item.mode){case cpu::ProcessorMode::Undefined:saved=c.banked.spsr_und;break;case cpu::ProcessorMode::Supervisor:saved=c.banked.spsr_svc;break;case cpu::ProcessorMode::Abort:saved=c.banked.spsr_abt;break;case cpu::ProcessorMode::Irq:saved=c.banked.spsr_irq;break;case cpu::ProcessorMode::Fiq:saved=c.banked.spsr_fiq;break;default:break;}
   REQUIRE(saved==old);
   REQUIRE(c.returnFromException(item.kind)==cpu::ExceptionReturnStatus::Returned);
-  REQUIRE(c.getCpsr()==old);REQUIRE(c.currentPc()==0x02000100);
+  REQUIRE(c.getCpsr()==old);REQUIRE(c.currentPc()==item.entryPc+item.resumeOffset);
  }
 }
 
