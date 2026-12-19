@@ -39,16 +39,22 @@ public:
   if(cmd[0]==0xB7){
    const uint32_t address=(uint32_t(cmd[1])<<24)|(uint32_t(cmd[2])<<16)|(uint32_t(cmd[3])<<8)|cmd[4];
    if(address<0x8000)return fail("encrypted retail Secure Area/Key1 access is unsupported");
-   if(address>=rom_.size())return fail("cartridge ROM read is out of range");
    cursor_=address;if(remaining_==0)remaining_=0x200;return true;
   }
   return fail("unsupported cartridge command (KEY1/KEY2 and retail encryption are not implemented)");
  }
  bool readData32(uint32_t& value){
-  if(remaining_<4||!detail::range(cursor_,4,rom_.size()))return fail("cartridge data read exceeds transfer or ROM bounds");
-  value=detail::u32(rom_,cursor_);cursor_+=4;remaining_-=4;return true;
+  if(remaining_<4)return fail("cartridge data read exceeds the active transfer length");
+  value=0xFFFFFFFFu;
+  for(unsigned byte=0;byte<4;++byte){
+   if(cursor_+byte<rom_.size()){
+    const uint32_t mask=0xFFu<<(byte*8);
+    value=(value&~mask)|(uint32_t(rom_[cursor_+byte])<<(byte*8));
+   }
+  }
+  cursor_+=4;remaining_-=4;return true;
  }
- bool seekRom(uint32_t address){if(address>=rom_.size())return fail("cartridge address is out of range");cursor_=address;return true;}
+ bool seekRom(uint32_t address){if(uint64_t(address)>rom_.size())return fail("cartridge address is out of range");cursor_=address;return true;}
  uint32_t romCtrl()const{return romctrl_;}
  const std::string& error()const{return error_;}
 private:
