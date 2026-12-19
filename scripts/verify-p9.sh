@@ -43,6 +43,8 @@ fi
 grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
 grep -q '&&runP9IntegrationSmoke()' app/src/main/cpp/core/smoke_test.cpp
 grep -q 'TEST_CASE("P9' tests/host/p9_tests.cpp
+grep -q 'TEST_CASE("P9 synthetic 2D/3D integration smoke' tests/host/p9_tests.cpp
+grep -q 'bool runP9IntegrationSmoke();' app/src/main/cpp/core/smoke_test.h
 
 # The same production graphics/memory/smoke units must compile in both targets.
 for source in \

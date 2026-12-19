@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "gpu/software_renderer.h"
 #include "gpu/geometry_engine.h"
+#include "smoke_test.h"
 #include "memory/ds_memory_map.h"
 #include <cstdint>
 
@@ -583,4 +584,8 @@ TEST_CASE("P9 geometry FIFO distinguishes invalid padding from known unsupported
  REQUIRE(geometry.writeFifo(0x00000021u)); // NORMAL is recognized but not implemented.
  REQUIRE(geometry.writeFifo(0u));
  REQUIRE(geometry.unsupportedCommandSeen());
+}
+
+TEST_CASE("P9 synthetic 2D/3D integration smoke runs in the host suite","[p9][integration]"){
+ REQUIRE(runP9IntegrationSmoke());
 }

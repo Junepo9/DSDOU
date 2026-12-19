@@ -58,3 +58,10 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 - GBATEK's coordinate/directional matrix stack has 31 valid stored entries (0–30). The implementation guard previously capped pushes at 30; updated to allow 31, with a regression test that asserts no GXSTAT stack error for pushes 1–31 and an error on push 32. A separate FIFO test asserts invalid packed command IDs are NOP padding while the recognized-but-unimplemented NORMAL command sets the explicit unsupported flag.
 - These tests were committed, but Actions could not execute them due the no-step runner failure. The expected red/green behavior has therefore not been observed in CI; this remains an unverified source change.
 - Architecture document current milestone label reconciled to P9 while retaining P6 as historical context (commit `67cee7a0f48547c3bbf97ef37de812d488c4f854`).
+
+
+## CI recovery and compile blockers (2026-12-19)
+
+- Repository metadata now reports `private=false`. Run #521 (`50493119028`) allocated both standard GitHub-hosted runners, executed checkout/toolchain/SDK steps, and exposed compile failures rather than failing before job steps. This confirms the earlier runner-startup problem is resolved; the exact billing cause remains an inference, not a proven API diagnosis.
+- Run #521 found a pre-existing P7 smoke scope error (`arm7` used without a local binding), plus P9 renderer compilation errors: texture/palette VRAM accessors were private despite being called by the graphics implementation, and the blend-register array argument had the wrong C++ type. Corrections were committed as `51eff9bcefdd6e5a0d2693d6aed1875482d08f34`, `8fb66f1e2e7f0170358134f0baa3404562128184`, and `7433947f666b707681193a21252b8162c0090764`.
+- Run #524 (`50493294344`) confirmed host and Android jobs execute, but host compilation still rejected the texture VRAM accessors because only the extended BG palette accessor had been made public. The follow-up makes all four GPU read accessors public, removes an unused P9 ARM7 binding, and wires `runP9IntegrationSmoke()` into Catch2 as a dedicated host test. Verification remains pending on the next run.

@@ -17,5 +17,6 @@ struct HomebrewSmokeResult {
 HomebrewSmokeResult runHomebrewBootSmokeTest();
 bool runP7IntegrationSmoke();
 bool runP8IntegrationSmoke();
+bool runP9IntegrationSmoke();
 bool nativeSmokeTestCore();
 }

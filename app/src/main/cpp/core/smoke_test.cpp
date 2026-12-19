@@ -178,6 +178,7 @@ bool runP7IntegrationSmoke(){
 
   auto& arm9=machine.arm9Bus();
   auto& arm7=machine.arm7Bus();
+  auto& arm7=machine.arm7Bus();
   if(!arm9.write32(0x040001A4,0x81000000u,memory::CpuArm9)||
      !arm9.write32(0x040001A8,0x880000B7u,memory::CpuArm9)||
      !arm9.write32(0x040001AC,0,memory::CpuArm9))return false;
@@ -293,7 +294,6 @@ bool runP9IntegrationSmoke(){
   loader::HomebrewMachine machine;
   if(!loader::loadHomebrewImage(image.data(),image.size(),machine)||!machine.ready())return false;
   auto& bus=machine.arm9Bus();
-  auto& arm7=machine.arm7Bus();
   // Engine A: affine BG2/BG3, BG2 mosaic, WIN0 selection and a transparent 3D clear plane.
   if(!bus.write8(0x04000240u,0x81u,memory::CpuArm9)||
      !bus.write8(0x04000248u,0x81u,memory::CpuArm9))return false; // A -> Engine A BG, H -> Engine B BG
