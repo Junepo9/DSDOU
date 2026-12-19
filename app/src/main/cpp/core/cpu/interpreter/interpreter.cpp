@@ -528,11 +528,11 @@ template<class S> StepResult executeCoprocessor(S&c,uint32_t at,uint32_t raw){
  const unsigned opc1=(raw>>21)&7,crn=(raw>>16)&15,rd=(raw>>12)&15,crm=raw&15,opc2=(raw>>5)&7;
  const uint32_t key=(opc1<<16)|(crn<<12)|(crm<<4)|opc2;
  if(raw&(1u<<20)){
-  uint32_t value=0;if(c.readCp15(key,value)!=CpuControlStatus::Ok)return result(c,StepStatus::Exception,3,raw);
+  uint32_t value=0;if(c.readCp15(key,value)!=CpuControlStatus::Ok)return result(c,StepStatus::Unimplemented,3,raw);
   if(rd==15){c.cpsr.setFlag(1u<<31,(value>>31)!=0);c.cpsr.setFlag(1u<<30,(value>>30)&1);c.cpsr.setFlag(1u<<29,(value>>29)&1);c.cpsr.setFlag(1u<<28,(value>>28)&1);}
   else c.r[rd]=value;
  }else{
-  if(rd==15||c.writeCp15(key,c.r[rd])!=CpuControlStatus::Ok)return result(c,StepStatus::Exception,3,raw);
+  if(rd==15||c.writeCp15(key,c.r[rd])!=CpuControlStatus::Ok)return result(c,StepStatus::Unimplemented,3,raw);
  }
  c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
 }
