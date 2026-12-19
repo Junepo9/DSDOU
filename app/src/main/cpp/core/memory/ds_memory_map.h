@@ -5,6 +5,7 @@
 #include "../peripherals/timer_bank.h"
 #include "../peripherals/dma_controller.h"
 #include "../display/display_timing.h"
+#include "../p7/p7_components.h"
 #include <array>
 namespace dsdou::memory {
 class WindowRegion final:public Region{
@@ -32,6 +33,7 @@ public:
  peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
  peripherals::DmaController& arm7Dma(){return *arm7Dma_;}
  display::DisplayTiming& displayTiming(){return displayTiming_;}
+ p7::Spu& spu(){return *spu_;}
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
@@ -56,6 +58,7 @@ private:
  interrupts::IrqController irq_;
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
+ std::unique_ptr<p7::Spu> spu_;
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
