@@ -68,6 +68,7 @@ Run `bash scripts/verify-p6.sh` to execute host tests and build the Android arm6
 
 - GBATEK, [DS Video and display timing](https://problemkaputt.de/gbatek-ds-video-stuff.htm)
 - GBATEK, [DS BG modes and control](https://problemkaputt.de/gbatek-ds-video-bg-modes-control.htm)
+- GBATEK, [LCD VRAM bitmap BG modes](https://problemkaputt.de/gbatek-lcd-vram-bitmap-bg-modes.htm)
 - GBATEK, [DS VRAM memory control](https://problemkaputt.de/gbatek-ds-memory-control-vram.htm)
 - GBATEK, [DS OBJ/OAM attributes](https://problemkaputt.de/gbatek-ds-video-objs.htm)
 - GBATEK, [DS I/O register map](https://problemkaputt.de/gbatek-ds-i-o-maps.htm)
