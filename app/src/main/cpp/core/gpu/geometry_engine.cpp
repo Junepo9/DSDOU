@@ -322,10 +322,11 @@ void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>
    }else{
     const unsigned inv=31u-effectiveAlpha;
     auto mix=[&](unsigned shift){
-     return ((((sourceColor>>shift)&255u)*(effectiveAlpha+1u)+((dest>>shift)&255u)*inv)/32u);
+     return ((((sourceColor>>shift)&255u)>>3)*(effectiveAlpha+1u)+(((dest>>shift)&255u)>>3)*inv)/32u;
     };
+    const uint32_t mixed=packColor(uint16_t(mix(16)|(mix(8)<<5)|(mix(0)<<10)),255);
     const unsigned outAlpha=std::max(unsigned(alpha),destAlpha);
-    pixels[index]=(outAlpha<<24)|(mix(16)<<16)|(mix(8)<<8)|mix(0);
+    pixels[index]=(outAlpha<<24)|(mixed&0x00FFFFFFu);
    }
    if(effectiveAlpha==31u||(t.attributes&(1u<<11)))depth[index]=z;
   }
