@@ -27,7 +27,7 @@ std::vector<uint8_t> makeNitroFixture() {
     put32(0x50,0x260); put32(0x54,0x20);
     // Directory F000: "data" -> F001. Directory F001: "test.bin" -> file ID 0.
     put32(fntOffset+0,0x10); put16(fntOffset+4,0); put16(fntOffset+6,2);
-    put32(fntOffset+8,0x18); put16(fntOffset+12,1); put16(fntOffset+14,0xF000);
+    put32(fntOffset+8,0x18); put16(fntOffset+12,0); put16(fntOffset+14,0xF000);
     image[fntOffset+0x10]=0x84;
     std::copy_n("data",4,image.begin()+fntOffset+0x11);
     put16(fntOffset+0x15,0xF001); image[fntOffset+0x17]=0;
