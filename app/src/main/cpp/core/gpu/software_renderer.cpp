@@ -108,8 +108,8 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
  const std::vector<uint8_t>& bgPriorities,const std::vector<uint8_t>& windowMasks,
  std::vector<uint32_t>& pixels,bool& unsupported){
  if((dispcnt&(1u<<12))==0)return true;
- // The current OBJ renderer implements normal 1D tiled sprites. 2D tile mapping,
- // affine transforms, semi-transparency, OBJ windows, and bitmap OBJs are explicit gaps.
+ // This renderer supports 1D tiled normal and affine OBJ transforms. 2D tile mapping,
+ // semi-transparency, OBJ windows, and bitmap OBJs remain explicit gaps.
  if((dispcnt&(1u<<4))==0){unsupported=true;return true;}
  const uint32_t objBase=engineB?0x06600000u:0x06400000u;
  const uint32_t paletteBase=engineB?0x05000600u:0x05000200u;
@@ -127,7 +127,6 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
   const bool affine=(attr0&(1u<<8))!=0;
   const bool disabled=!affine&&(attr0&(1u<<9))!=0;
   const unsigned mode=(attr0>>10)&3u;
-  if(affine){unsupported=true;continue;}
   if(disabled)continue;
   if(mode!=0u){unsupported=true;continue;}
   const unsigned shape=(attr0>>14)&3u,size=(attr1>>14)&3u;
@@ -135,6 +134,16 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
   const uint32_t width=widths[shape][size],height=heights[shape][size];
   int originX=int(attr1&0x1FFu);if(originX>=256)originX-=512;
   int originY=int(attr0&0xFFu);if(originY>=192)originY-=256;
+  const bool doubleSize=affine&&(attr0&(1u<<9))!=0;
+  const uint32_t boundsWidth=width*(doubleSize?2u:1u),boundsHeight=height*(doubleSize?2u:1u);
+  int16_t pa=0x100,pb=0,pc=0,pd=0x100;
+  if(affine){
+   const unsigned matrix=(attr1>>9)&31u;
+   uint16_t raw[4]{};
+   for(unsigned n=0;n<4;++n)
+    if(!read16(bus,oamBase+(matrix*4u+n)*8u+6u,*reinterpret_cast<uint16_t*>(&raw[n])))return false;
+   pa=int16_t(raw[0]);pb=int16_t(raw[1]);pc=int16_t(raw[2]);pd=int16_t(raw[3]);
+  }
   const bool color256=(attr0&(1u<<13))!=0;
   const bool mosaicEnabled=(attr0&(1u<<12))!=0;
   uint32_t tileNumber=attr2&0x03FFu;
@@ -148,16 +157,26 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
   const unsigned paletteBank=(attr2>>12)&15u;
   const bool hflip=(attr1&(1u<<12))!=0,vflip=(attr1&(1u<<13))!=0;
   const uint32_t mosaicW=((mosaic>>8)&15u)+1u,mosaicH=((mosaic>>12)&15u)+1u;
-  for(uint32_t localY=0;localY<height;++localY){
+  auto floor8=[](int32_t v)->int32_t{return v>=0?v/256:-(((-v)+255)/256);};
+  for(uint32_t localY=0;localY<boundsHeight;++localY){
    const int screenY=originY+int(localY);
    if(screenY<0||screenY>=int(Framebuffer::kHeight))continue;
-   for(uint32_t localX=0;localX<width;++localX){
+   for(uint32_t localX=0;localX<boundsWidth;++localX){
     const int screenX=originX+int(localX);
     if(screenX<0||screenX>=int(Framebuffer::kWidth))continue;
-    uint32_t sx=hflip?(width-1u-localX):localX;
-    uint32_t sy=vflip?(height-1u-localY):localY;
-    if(mosaicEnabled){sx=(sx/mosaicW)*mosaicW;sy=(sy/mosaicH)*mosaicH;}
-    const uint32_t tileX=sx>>3,tileY=sy>>3,px=sx&7u,py=sy&7u;
+    int32_t sx=0,sy=0;
+    if(affine){
+     const int32_t dx=int32_t(localX)-int32_t(boundsWidth/2u);
+     const int32_t dy=int32_t(localY)-int32_t(boundsHeight/2u);
+     sx=floor8(int32_t(pa)*dx+int32_t(pb)*dy)+int32_t(width/2u);
+     sy=floor8(int32_t(pc)*dx+int32_t(pd)*dy)+int32_t(height/2u);
+     if(sx<0||sy<0||sx>=int32_t(width)||sy>=int32_t(height))continue;
+    }else{
+     sx=int32_t(hflip?(width-1u-localX):localX);
+     sy=int32_t(vflip?(height-1u-localY):localY);
+    }
+    if(mosaicEnabled){sx=(sx/int32_t(mosaicW))*int32_t(mosaicW);sy=(sy/int32_t(mosaicH))*int32_t(mosaicH);}
+    const uint32_t tileX=uint32_t(sx)>>3,tileY=uint32_t(sy)>>3,px=uint32_t(sx)&7u,py=uint32_t(sy)&7u;
     const uint32_t tileAddress=objBase+tileBase+tileY*rowStride+tileX*tileBytes;
     uint32_t pixelIndex=0;
     if(color256){
