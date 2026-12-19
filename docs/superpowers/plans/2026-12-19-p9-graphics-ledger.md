@@ -87,3 +87,10 @@ Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs termina
 - Commit `bd5787a2fb14444e132603d543d9678a2d057b2b` passed both CI jobs in run #528 (`50494214275`): host core tests and Android arm64 APK build. Raw Catch2 output: `RNG seed: 3376771594`; `All tests passed (3216 assertions in 196 test cases)`.
 - This is a green checkpoint, not P9 closeout. Remaining tasks include fixed golden framebuffer hashes (current checks only compare repeat renders), full 2D BG/OBJ target ordering for BLDCNT, additional OBJ/window and malformed texture/palette edge cases, final docs audit and README P9 closeout.
 - Current commit adds diagnostic hash output for representative affine BG, WIN0, BG alpha blend, A3I5 quad, and the full P9 integration top/bottom framebuffers. The next green run will supply values to convert into fixed `REQUIRE(hash == literal)` fixtures.
+
+
+## Run #529 — diagnostic hashes captured
+
+- Commit `172948740cdecf09a2a007b0a7b28a5f9897557a` passed host and Android jobs in run #529 (`50494532484`). Host raw Catch2: `RNG seed: 630755780`; `All tests passed (3216 assertions in 196 test cases)`.
+- Diagnostic FNV-1a framebuffer values captured from that run: affine BG `0x965073faa3688383`, WIN0 `0x7feeef8720240383`, BG alpha blend `0xc677a3fb67d6c383`, A3I5 quad `0x3453941dfc50a3ca`, integration top `0x21b3461340d95458`, integration bottom `0xab2bfd62024d8383`.
+- This commit replaces diagnostic printing with fixed `REQUIRE` assertions, updates `docs/architecture.md` with the exact coverage/limitations and hashes, and extends `scripts/verify-p9.sh` to check the fixtures and smoke signature. It still does not close P9: mixed BG/OBJ BLDCNT target ordering and more texture/window edge cases remain.

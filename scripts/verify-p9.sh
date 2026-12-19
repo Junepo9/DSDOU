@@ -44,7 +44,13 @@ grep -q 'runP9IntegrationSmoke' app/src/main/cpp/core/smoke_test.cpp
 grep -q '&&runP9IntegrationSmoke()' app/src/main/cpp/core/smoke_test.cpp
 grep -q 'TEST_CASE("P9' tests/host/p9_tests.cpp
 grep -q 'TEST_CASE("P9 synthetic 2D/3D integration smoke' tests/host/p9_tests.cpp
-grep -q 'bool runP9IntegrationSmoke();' app/src/main/cpp/core/smoke_test.h
+grep -q '0x965073faa3688383ull' tests/host/p9_tests.cpp
+grep -q '0x7feeef8720240383ull' tests/host/p9_tests.cpp
+grep -q '0xc677a3fb67d6c383ull' tests/host/p9_tests.cpp
+grep -q '0x3453941dfc50a3caull' tests/host/p9_tests.cpp
+grep -q '0x21b3461340d95458ull' tests/host/p9_tests.cpp
+grep -q '0xab2bfd62024d8383ull' tests/host/p9_tests.cpp
+grep -q 'bool runP9IntegrationSmoke(uint64_t\* topHash=nullptr,uint64_t\* bottomHash=nullptr);' app/src/main/cpp/core/smoke_test.h
 
 # The same production graphics/memory/smoke units must compile in both targets.
 for source in \

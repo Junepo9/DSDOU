@@ -481,7 +481,7 @@ The synthetic integration smoke combines ARM9 STM/LDM, MUL, MRS, CP15 MRC/contro
 
 ## P9 — 2D composition parity and 3D geometry/rendering foundation
 
-P9 adds a bounded software graphics implementation. It is not a complete Nintendo DS GPU implementation. The current code has implementation and synthetic tests in the repository; final P9 verification remains pending a GitHub Actions runner that actually executes the host and Android jobs.
+P9 adds a bounded software graphics implementation. It is not a complete Nintendo DS GPU implementation. The implementation and synthetic tests are in the repository. Standard GitHub-hosted runners are executing both jobs again; the last fully green checkpoint is run #529 (host suite and Android arm64 APK). P9 remains research-stage and is not a complete Nintendo DS GPU.
 
 ### 2D BG and OBJ coverage
 
@@ -493,12 +493,12 @@ P9 adds a bounded software graphics implementation. It is not a complete Nintend
 | Extended bitmap | Modes 3/4/5 eligible BG2/BG3 | Same eligible BG2/BG3 subset | Indexed 8bpp and direct-color 16bpp subset; affine transform, dimensions and overflow wrap |
 | Affine OBJ | Normal and double-size bounding boxes | Same OAM path | Inverse 8.8 transform using PA/PB/PC/PD in matrix carrier entries |
 | Windows | WIN0/WIN1/outside/normal OBJ window | Independent register bank | Priority is WIN0, WIN1, OBJ window, outside; WININ/WINOUT control BG/OBJ/effects |
-| Blending | Alpha, brightness increase/decrease | Independent register bank | BLDCNT first/second target selection, BLDALPHA and BLDY |
+| Blending | BG-to-BG alpha and brightness; semi-transparent OBJ forced alpha | Independent register bank | BLDALPHA/BLDY; mixed BG/OBJ target ordering remains incomplete |
 | Mosaic | BG and OBJ | BG and OBJ | MOSAIC BG/OBJ H/V sizes and BGxCNT/OBJ enable bits |
 
-Affine coordinates use signed fixed-point reference points and matrix coefficients. The source coordinate is derived from the screen-space point and the BG affine matrix; the reference registers are sign-extended before the transform. The overflow bit wraps source coordinates to the configured affine dimensions; without overflow, out-of-range pixels are transparent. Extended affine tile maps use 16-bit map entries and 8bpp tile data; palette-number selection is read from Engine A E/F/G or Engine B H extended-palette slots when the corresponding DISPCNT extended-palette enable is set.
+Affine coordinates use signed fixed-point reference points and matrix coefficients. BG2/BG3 PA and PD power on to 0x0100 (identity) while PB/PC and reference points power on to zero for both engines, matching the Nitro Programming Manual. The source coordinate is derived from the screen-space point and the BG affine matrix; the reference registers are sign-extended before the transform. The overflow bit wraps source coordinates to the configured affine dimensions; without overflow, out-of-range pixels are transparent. Extended affine tile maps use 16-bit map entries and 8bpp tile data; palette-number selection is read from Engine A E/F/G or Engine B H extended-palette slots when the corresponding DISPCNT extended-palette enable is set.
 
-Normal affine OBJ supports inverse-matrix sampling, horizontal/vertical flips for non-affine sprites, double-size bounds, 1D tiled OBJ mapping, and mosaic. Semi-transparent OBJ is forced as the first target regardless of BLDCNT OBJ-first-target and effect-mode bits; it uses BLDALPHA when the underlying BG/backdrop is selected as a second target and the window effects bit is enabled. Normal OBJ-window sprites generate a mask; affine OBJ-window sprites remain unsupported. 2D OBJ tile mapping and bitmap OBJ remain unsupported.
+Normal affine OBJ supports inverse-matrix sampling, horizontal/vertical flips for non-affine sprites, double-size bounds, 1D tiled OBJ mapping, and mosaic. Semi-transparent OBJ is forced as the first target regardless of BLDCNT OBJ-first-target and effect-mode bits; it uses BLDALPHA when the underlying BG/backdrop is selected as a second target and the window effects bit is enabled. The current composition order still has a known gap: BG pixels cannot select an OBJ as their next-lower BLDCNT second target, and normal OBJ first-target BLDCNT brightness/alpha effects are not fully integrated. Normal OBJ-window sprites generate a mask; affine OBJ-window sprites remain unsupported. 2D OBJ tile mapping and bitmap OBJ remain unsupported.
 
 The Engine A and Engine B display-control, BGxCNT, affine, window, blend and mosaic register banks remain isolated. Engine B supports the implemented BG0–BG3 mode subset and its own VRAM/palette bases; it does not alias Engine A state.
 
@@ -548,12 +548,13 @@ Compressed 4x4, 2/4/16/256-color indexed textures, full palette compression beha
 
 ### P9 synthetic integration
 
-`runP9IntegrationSmoke()` loads a clean-room synthetic homebrew fixture, configures Engine A affine BG2/BG3 with mosaic and WIN0 layer masks, configures Engine B BG0 independently, submits a 3D triangle through the ARM9 FIFO, composites the transparent 3D clear plane over the 2D layers, and compares deterministic hashes across repeated renders. `nativeSmokeTestCore()` now includes this P9 graphics path after the P6/P7/P8 smoke paths.
+`runP9IntegrationSmoke()` loads a clean-room synthetic homebrew fixture, configures Engine A affine BG2/BG3 with mosaic and WIN0 layer masks, configures Engine B BG0 independently, submits a 3D triangle through the ARM9 FIFO, composites the transparent 3D clear plane over the 2D layers, and checks repeat-render determinism. The same function is called by `nativeSmokeTestCore()` and a dedicated Catch2 integration case. Fixed FNV-1a framebuffer fixtures cover affine BG (`0x965073faa3688383`), WIN0 (`0x7feeef8720240383`), BG alpha blend (`0xc677a3fb67d6c383`), A3I5 textured quad (`0x3453941dfc50a3ca`), and integration top/bottom (`0x21b3461340d95458`, `0xab2bfd62024d8383`).
 
 ### P9 graphics references
 
 - GBATEK [DS Video BG Modes / Control](https://problemkaputt.de/gbatek-ds-video-bg-modes-control.htm) — Engine A/B mode matrix, affine/extended BG selection and display control.
 - GBATEK [DS Video OBJs](https://problemkaputt.de/gbatek-ds-video-objs.htm) — OAM attributes, affine matrices, OBJ mapping, windows and priorities.
+- GBATEK [LCD I/O Color Special Effects](https://problemkaputt.de/gbatek-lcd-i-o-color-special-effects.htm) — BLDCNT first/second target priority rules and forced semi-transparent OBJ behavior.
 - GBATEK [DS 3D Geometry Commands](https://problemkaputt.de/gbatek-ds-3d-geometry-commands.htm) — GXFIFO command IDs, packed command words and parameter counts.
 - GBATEK [DS 3D Matrix Stack](https://problemkaputt.de/gbatek-ds-3d-matrix-stack.htm) — projection/position/vector/texture matrices, stack limits and multiply order.
 - GBATEK [DS 3D I/O Map](https://problemkaputt.de/gbatek-ds-3d-i-o-map.htm) — DISP3DCNT, clear plane, FIFO and GXSTAT.

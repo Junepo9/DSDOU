@@ -4,7 +4,6 @@
 #include "smoke_test.h"
 #include "memory/ds_memory_map.h"
 #include <cstdint>
-#include <iostream>
 #include <vector>
 
 using namespace dsdou;
@@ -48,8 +47,8 @@ TEST_CASE("P9 affine BG uses signed 8.8 matrix and scanline reference stepping",
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
  REQUIRE(frame.pixels[1]==0xFFFF0000u);
  REQUIRE(frame.pixels[256]==0xFF00FF00u);
- std::cout<<"P9_AFFINE_BG_HASH=0x"<<std::hex<<hashFramebuffer(frame.pixels)<<std::dec<<'\n';
  REQUIRE(frame.pixels[256u*8u]==0xFFFF0000u);
+ REQUIRE(hashFramebuffer(frame.pixels)==0x965073faa3688383ull);
 }
 
 TEST_CASE("P9 affine BG reference point supports signed offsets and area overflow wrap","[p9][2d][affine]"){
@@ -101,8 +100,8 @@ TEST_CASE("P9 WIN0 masks BG layers independently from the outside region","[p9][
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFF00FF00u);
  REQUIRE(frame.pixels[127]==0xFF00FF00u);
- std::cout<<"P9_WIN0_HASH=0x"<<std::hex<<hashFramebuffer(frame.pixels)<<std::dec<<'\n';
  REQUIRE(frame.pixels[128]==0xFFFF0000u);
+ REQUIRE(hashFramebuffer(frame.pixels)==0x7feeef8720240383ull);
 }
 
 TEST_CASE("P9 BLDCNT alpha mode blends the selected top BG with the next BG","[p9][2d][blend]"){
@@ -118,8 +117,8 @@ TEST_CASE("P9 BLDCNT alpha mode blends the selected top BG with the next BG","[p
  REQUIRE(bus.write16(0x04000052,8u|(8u<<8),memory::CpuArm9));
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
- std::cout<<"P9_BG_BLEND_HASH=0x"<<std::hex<<hashFramebuffer(frame.pixels)<<std::dec<<'\n';
  REQUIRE(frame.pixels[0]==0xFF7B007Bu);
+ REQUIRE(hashFramebuffer(frame.pixels)==0xc677a3fb67d6c383ull);
 }
 
 TEST_CASE("P9 Engine B Mode 0 composes BG0 and BG1 with independent VRAM and palette","[p9][2d][engine-b]"){
@@ -580,8 +579,7 @@ TEST_CASE("P9 A3I5 textured quad rasterizes deterministically","[p9][3d][texture
  uint64_t hashA=1469598103934665603ull,hashB=1469598103934665603ull;
  for(uint32_t pixel:first.pixels){hashA^=pixel;hashA*=1099511628211ull;}
  for(uint32_t pixel:second.pixels){hashB^=pixel;hashB*=1099511628211ull;}
- std::cout<<"P9_A3I5_QUAD_HASH=0x"<<std::hex<<hashA<<std::dec<<'\n';
- REQUIRE(hashA!=0u);REQUIRE(hashA==hashB);
+ REQUIRE(hashA==0x3453941dfc50a3caull);REQUIRE(hashA==hashB);
 }
 
 
@@ -606,6 +604,6 @@ TEST_CASE("P9 geometry FIFO distinguishes invalid padding from known unsupported
 TEST_CASE("P9 synthetic 2D/3D integration smoke runs in the host suite","[p9][integration]"){
  uint64_t topHash=0,bottomHash=0;
  REQUIRE(runP9IntegrationSmoke(&topHash,&bottomHash));
- std::cout<<"P9_INTEGRATION_TOP_HASH=0x"<<std::hex<<topHash<<std::dec<<'\n';
- std::cout<<"P9_INTEGRATION_BOTTOM_HASH=0x"<<std::hex<<bottomHash<<std::dec<<'\n';
+ REQUIRE(topHash==0x21b3461340d95458ull);
+ REQUIRE(bottomHash==0xab2bfd62024d8383ull);
 }
