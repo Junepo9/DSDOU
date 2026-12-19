@@ -294,16 +294,16 @@ void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>
     const uint32_t textureBase=(t.textureParam&0xFFFFu)*8u;
     uint16_t raw=0;
     if(textureFormat==7u){
-     if(!map.readTextureImageHalfword(textureBase+(vv*width+u)*2u,raw))continue;
+     if(!map.readTextureImageHalfword(textureBase+(vv*width+u)*2u,raw)){unsupportedTextureSeen_=true;continue;}
      if((raw&0x8000u)==0)continue;
      sourceColor=packColor(uint16_t(raw&0x7FFFu),255)&0x00FFFFFFu;
     }else{
-     uint8_t texel=0;if(!map.readTextureImageByte(textureBase+vv*width+u,texel))continue;
+     uint8_t texel=0;if(!map.readTextureImageByte(textureBase+vv*width+u,texel)){unsupportedTextureSeen_=true;continue;}
      const unsigned paletteIndex=textureFormat==1u?(texel&31u):(texel&7u);
      textureAlpha=textureFormat==1u?(((texel>>5)&7u)*4u+((texel>>5)&7u)/2u):((texel>>3)&31u);
      if(textureAlpha==0u)continue;
      const uint32_t paletteOffset=(t.paletteBase&0x1FFFu)*16u+paletteIndex*2u;
-     if(!map.readTexturePaletteHalfword(paletteOffset,raw))continue;
+     if(!map.readTexturePaletteHalfword(paletteOffset,raw)){unsupportedTextureSeen_=true;continue;}
      sourceColor=packColor(raw,255)&0x00FFFFFFu;
     }
     for(unsigned shift:{0u,8u,16u}){
