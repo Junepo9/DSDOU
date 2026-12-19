@@ -201,7 +201,7 @@ private:
   int32_t left=0,right=0;
   if(master_&(1u<<15))for(auto&c:channels_)if(c.active){
    const unsigned format=(c.control>>29)&3u,repeat=(c.control>>27)&3u;
-   const size_t maxSamples=size_t(c.length)*(format==0?4u:format==1?2u:0u);
+   const size_t maxSamples=size_t(c.loop+c.length)*(format==0?4u:format==1?2u:0u);
    if(maxSamples==0||format>1){c.active=false;continue;}
    uint8_t lo=0,hi=0;int32_t sample=0;
    const uint32_t address=c.source+uint32_t(c.position*(format==0?1u:2u));
@@ -209,7 +209,7 @@ private:
    if(format==0)sample=int32_t(static_cast<int8_t>(lo))*256;
    else{if(!reader_(address+1,hi)){c.active=false;continue;}sample=int16_t(uint16_t(lo)|(uint16_t(hi)<<8));}
    const int volume=int(c.control&0x7Fu),pan=int((c.control>>16)&0x7Fu),div=int((c.control>>8)&3u);
-   sample=sample*volume/127/(1<<std::min(div,2));
+   sample=sample*volume/127/(div==3?16:(1<<div));
    left+=sample*(127-pan)/127;right+=sample*pan/127;
    ++c.position;
    if(c.position>=maxSamples){if(repeat==1){const size_t loop=size_t(c.loop)*(format==0?4u:2u);c.position=std::min(loop,maxSamples-1);}else c.active=false;}
