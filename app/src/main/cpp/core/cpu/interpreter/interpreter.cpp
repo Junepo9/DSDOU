@@ -157,11 +157,127 @@ template<class S> StepResult executeTransfer(S&c,memory::MemoryBus&bus,memory::A
 }
 template<class S> StepResult executeBranch(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){const int32_t d=int32_t(raw<<8)>>6;const uint32_t target=at+8+uint32_t(d);if(raw&(1u<<24))c.r[14]=at+4;c.writePc(target);return result(c,StepStatus::Branch,3,raw);}
 template<class S> StepResult executeBx(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t,uint32_t raw){const uint32_t t=c.r[raw&15];c.setThumbMode((t&1)!=0);c.writePc(t);return result(c,StepStatus::Branch,3,raw);}
+template<class S> uint32_t readSpsr(const S&c,bool&valid){
+ switch(c.cpsr.mode()){
+ case ProcessorMode::Fiq:valid=true;return c.banked.spsr_fiq;
+ case ProcessorMode::Irq:valid=true;return c.banked.spsr_irq;
+ case ProcessorMode::Supervisor:valid=true;return c.banked.spsr_svc;
+ case ProcessorMode::Abort:valid=true;return c.banked.spsr_abt;
+ case ProcessorMode::Undefined:valid=true;return c.banked.spsr_und;
+ default:valid=false;return 0;
+ }}
+template<class S> void writeSpsr(S&c,uint32_t v,uint32_t mask){
+ switch(c.cpsr.mode()){
+ case ProcessorMode::Fiq:c.banked.spsr_fiq=(c.banked.spsr_fiq&~mask)|(v&mask);break;
+ case ProcessorMode::Irq:c.banked.spsr_irq=(c.banked.spsr_irq&~mask)|(v&mask);break;
+ case ProcessorMode::Supervisor:c.banked.spsr_svc=(c.banked.spsr_svc&~mask)|(v&mask);break;
+ case ProcessorMode::Abort:c.banked.spsr_abt=(c.banked.spsr_abt&~mask)|(v&mask);break;
+ case ProcessorMode::Undefined:c.banked.spsr_und=(c.banked.spsr_und&~mask)|(v&mask);break;
+ default:break;
+ }}
+template<class S> StepResult executeMultiply(S&c,uint32_t at,uint32_t raw){
+ if((raw&0x0F8000F0u)==0x00800090u){
+  const bool signedMul=(raw&(1u<<22))!=0,accumulate=(raw&(1u<<21))!=0,set=(raw&(1u<<20))!=0;
+  const unsigned hi=(raw>>16)&15,lo=(raw>>12)&15,rs=(raw>>8)&15,rm=raw&15;
+  if(hi==15||lo==15||hi==lo||rs==15||rm==15)return result(c,StepStatus::Unimplemented,0,raw);
+  uint64_t value=signedMul?uint64_t(int64_t(int32_t(c.r[rm]))*int64_t(int32_t(c.r[rs]))):uint64_t(c.r[rm])*c.r[rs];
+  if(accumulate)value+=uint64_t(c.r[hi])<<32|c.r[lo];
+  c.r[lo]=uint32_t(value);c.r[hi]=uint32_t(value>>32);
+  if(set){setNz(c.cpsr,uint32_t(value>>32));c.cpsr.setFlag(1u<<30,value==0);}
+  c.r[15]=at+4;return result(c,StepStatus::Ok,3,raw);
+ }
+ const bool accumulate=(raw&(1u<<21))!=0,set=(raw&(1u<<20))!=0;
+ const unsigned rd=(raw>>16)&15,rn=(raw>>12)&15,rs=(raw>>8)&15,rm=raw&15;
+ if(rd==15||rs==15||rm==15||(accumulate&&rn==15))return result(c,StepStatus::Unimplemented,0,raw);
+ const uint32_t value=c.r[rm]*c.r[rs]+(accumulate?c.r[rn]:0u);
+ c.r[rd]=value;if(set)setNz(c.cpsr,value);c.r[15]=at+4;
+ return result(c,StepStatus::Ok,2,raw);
+}
+template<class S> StepResult executeMultiple(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
+ const bool pre=raw&(1u<<24),up=raw&(1u<<23),user=raw&(1u<<22),writeback=raw&(1u<<21),load=raw&(1u<<20);
+ const unsigned rn=(raw>>16)&15;const uint32_t list=raw&0xFFFFu;
+ if(rn==15||list==0||user)return result(c,StepStatus::Unimplemented,0,raw);
+ unsigned count=0;for(uint32_t x=list;x;x&=x-1)++count;
+ const uint32_t base=c.r[rn],bytes=count*4u;
+ uint32_t address=up?(pre?base+4u:base):(pre?base-bytes:base-bytes+4u);
+ bool loadedPc=false;uint32_t pcValue=0;
+ for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
+  if(load){uint32_t v=0;if(!bus.read32(address,v,kind))return result(c,StepStatus::InvalidAccess,0,raw);
+   if(reg==15){pcValue=v;loadedPc=true;}else c.r[reg]=v;
+  }else{const uint32_t v=reg==15?at+12u:c.r[reg];if(!bus.write32(address,v,kind))return result(c,StepStatus::InvalidAccess,0,raw);}
+  address+=4;
+ }
+ if(writeback)c.r[rn]=up?base+bytes:base-bytes;
+ if(loadedPc){c.writePc(pcValue);return result(c,StepStatus::Branch,3,raw);}
+ c.r[15]=at+4;return result(c,StepStatus::Ok,count+1,raw);
+}
+template<class S> StepResult executeHalfword(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
+ const bool pre=raw&(1u<<24),up=raw&(1u<<23),immediate=raw&(1u<<22),writeback=raw&(1u<<21),load=raw&(1u<<20);
+ const unsigned rn=(raw>>16)&15,rd=(raw>>12)&15,op=(raw>>5)&3;
+ if(rn==15||rd==15||op==0)return result(c,StepStatus::Unimplemented,0,raw);
+ const uint32_t offset=immediate?(((raw>>4)&0xF0u)|(raw&15u)):c.r[raw&15u];
+ const uint32_t base=c.r[rn],address=pre?(up?base+offset:base-offset):base;
+ uint32_t value=0;bool ok=false;
+ if(load){
+  if(op==1){uint16_t v=0;ok=bus.read16(address,v,kind);value=v;}
+  else if(op==2){int8_t v=0;ok=bus.readS8(address,v,kind);value=uint32_t(int32_t(v));}
+  else{int16_t v=0;ok=bus.readS16(address,v,kind);value=uint32_t(int32_t(v));}
+  if(ok)c.r[rd]=value;
+ }else if(op==1)ok=bus.write16(address,uint16_t(c.r[rd]),kind);
+ if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);
+ if(!pre||writeback)c.r[rn]=up?base+offset:base-offset;
+ c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
+}
+template<class S> StepResult executeSwap(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
+ const bool byte=raw&(1u<<22);const unsigned rn=(raw>>16)&15,rd=(raw>>12)&15,rm=raw&15;
+ if(rn==15||rd==15||rm==15)return result(c,StepStatus::Unimplemented,0,raw);
+ uint32_t old=0;bool ok=false;
+ if(byte){uint8_t v=0;ok=bus.read8(c.r[rn],v,kind);old=v;}
+ else ok=bus.read32(c.r[rn],old,kind);
+ if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);
+ ok=byte?bus.write8(c.r[rn],uint8_t(c.r[rm]),kind):bus.write32(c.r[rn],c.r[rm],kind);
+ if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);
+ c.r[rd]=old;c.r[15]=at+4;return result(c,StepStatus::Ok,4,raw);
+}
+template<class S> StepResult executePsr(S&c,uint32_t at,uint32_t raw){
+ const bool mrs=(raw&0x0FBF0FFFu)==0x010F0000u;
+ if(mrs){
+  const unsigned rd=(raw>>12)&15;if(rd==15)return result(c,StepStatus::Unimplemented,0,raw);
+  bool valid=false;const uint32_t saved=readSpsr(c,valid);
+  c.r[rd]=(raw&(1u<<22))?(valid?saved:0):c.cpsr.value;
+  c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);
+ }
+ const bool saved=(raw&(1u<<22))!=0,immediate=(raw&(1u<<25))!=0;
+ const uint32_t fields=(raw>>16)&15u;
+ uint32_t operand=immediate?ror(raw&255u,((raw>>8)&15u)*2u):c.r[raw&15u];
+ uint32_t mask=0;if(fields&1)mask|=0x000000FFu;if(fields&2)mask|=0x0000FF00u;
+ if(fields&4)mask|=0x00FF0000u;if(fields&8)mask|=0xFF000000u;
+ if(saved){bool valid=false;(void)readSpsr(c,valid);if(!valid)return result(c,StepStatus::Unimplemented,0,raw);writeSpsr(c,operand,mask);}
+ else{
+  if(c.cpsr.mode()==ProcessorMode::User)mask&=0xF0000000u;
+  c.setCpsr((c.cpsr.value&~mask)|(operand&mask));
+ }
+ c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);
+}
+template<class S> StepResult executeCoprocessor(S&c,uint32_t at,uint32_t raw){
+ if(((raw>>8)&15u)!=15u)return result(c,StepStatus::Unimplemented,0,raw);
+ if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Exception,3,raw);
+ const unsigned opc1=(raw>>21)&7,crn=(raw>>16)&15,rd=(raw>>12)&15,crm=raw&15,opc2=(raw>>5)&7;
+ const uint32_t key=(opc1<<16)|(crn<<12)|(crm<<4)|opc2;
+ if(raw&(1u<<20)){
+  uint32_t value=0;if(c.readCp15(key,value)!=CpuControlStatus::Ok)return result(c,StepStatus::Exception,3,raw);
+  if(rd==15){c.cpsr.setFlag(1u<<31,(value>>31)!=0);c.cpsr.setFlag(1u<<30,(value>>30)&1);c.cpsr.setFlag(1u<<29,(value>>29)&1);c.cpsr.setFlag(1u<<28,(value>>28)&1);}
+  else c.r[rd]=value;
+ }else{
+  if(rd==15||c.writeCp15(key,c.r[rd])!=CpuControlStatus::Ok)return result(c,StepStatus::Exception,3,raw);
+ }
+ c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
+}
 template<class S> StepResult executeOne(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();if(c.cpsr.t())return stepThumb(c,bus,kind);uint32_t raw=0;
  if(!bus.fetch32(at,raw,kind))return result(c,StepStatus::InvalidAccess,0,raw);const auto d=decodeArm(raw);
  if(!condition(raw>>28,c.cpsr)){c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);}
- switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
+ switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::MultipleTransfer:return executeMultiple(c,bus,kind,at,raw);case ArmKind::HalfwordTransfer:return executeHalfword(c,bus,kind,at,raw);case ArmKind::Multiply:return executeMultiply(c,at,raw);case ArmKind::PsrTransfer:return executePsr(c,at,raw);case ArmKind::Swap:return executeSwap(c,bus,kind,at,raw);case ArmKind::Coprocessor:return executeCoprocessor(c,at,raw);case ArmKind::BlxRegister:if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Exception,3,raw);else{c.r[14]=at+4;c.setThumbMode(true);c.writePc(c.r[raw&15]);return result(c,StepStatus::Branch,3,raw);}case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
 }
 }
 StepResult stepArm(Arm9State&c,memory::MemoryBus&b,memory::AccessKind k){return executeOne(c,b,k);}
