@@ -401,7 +401,7 @@ TEST_CASE("P8 ARM9 signed halfword DSP multiply family and sticky Q overflow","[
  c.r[1]=0x00020000u;c.r[2]=3;c.r[3]=5;c.r[15]=0x02000004;
  f.arm(0x02000004,0xE1243281u); // SMLAWy r4,r1,r2,r3
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[4]==11);
- c.r[15]=0x02000008;f.arm(0x02000008,0xE12432A1u); // SMULWy r4,r1,r2
+ c.r[15]=0x02000008;f.arm(0x02000008,0xE12402A1u); // SMULWy r4,r1,r2
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[4]==6);
  c.r[1]=2;c.r[2]=3;c.r[4]=1;c.r[6]=5;c.r[15]=0x0200000C;
  f.arm(0x0200000C,0xE1446281u); // SMLALxy r6,r4,r1,r2
