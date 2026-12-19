@@ -1,0 +1,25 @@
+#pragma once
+#include "../cpu/arm7/arm7_state.h"
+#include "../cpu/arm9/arm9_state.h"
+#include "../memory/ds_memory_map.h"
+#include "../rom/nds_header.h"
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+namespace dsdou::loader {
+enum class LoaderError:uint8_t{None,InvalidHeader,MemoryMapFailure,OverlappingLoadRegions,SectionCopyFailure};
+struct HomebrewMachine{
+ std::shared_ptr<memory::DsMemoryMap> memoryMap;
+ std::shared_ptr<memory::RamRegion> arm9MainRam;
+ std::shared_ptr<memory::RamRegion> arm7PrivateWram;
+ cpu::Arm9State arm9;cpu::Arm7State arm7;rom::NdsHeader header{};
+ HomebrewMachine();
+ bool ready()const{return memoryMap&&memoryMap->ready();}
+ memory::MemoryBus& arm9Bus(){return memoryMap->arm9Bus();}
+ memory::MemoryBus& arm7Bus(){return memoryMap->arm7Bus();}
+};
+struct LoadResult{LoaderError error=LoaderError::None;rom::HeaderError headerError=rom::HeaderError::None;std::string message;explicit operator bool()const{return error==LoaderError::None;}};
+LoadResult loadHomebrewImage(const uint8_t*,std::size_t,HomebrewMachine&);
+const char* loaderErrorMessage(LoaderError);
+}

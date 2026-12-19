@@ -1,0 +1,353 @@
+#include "ds_memory_map.h"
+#include <cstdio>
+#include <utility>
+namespace dsdou::memory {
+namespace {
+constexpr uint8_t kBoth=3;
+constexpr uint64_t kMain=0x4D41494E,kItcm=0x4954434D,kDtcm=0x4454434D,kA7=0x41524D375752414D,kW0=0x5752414D30,kW1=0x5752414D31;
+constexpr std::array<uint32_t,9> kVramSizes{{0x20000,0x20000,0x20000,0x20000,0x10000,0x4000,0x4000,0x8000,0x4000}};
+struct VramWindow { uint32_t base=0,offset=0; };
+bool bankWindow(unsigned bank,uint8_t control,bool arm7,VramWindow&out){
+ if(bank>=9||(control&0x80u)==0)return false;
+ const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(control&3u):(control&7u);
+ const uint32_t ofs=(control>>3)&3u;
+ if(arm7){
+  if((bank==2||bank==3)&&mst==2u){out={0x06000000u,(ofs&1u)*0x20000u};return true;}
+  return false;
+ }
+ if(mst==0u){
+  uint32_t offset=0;for(unsigned i=0;i<bank;++i)offset+=kVramSizes[i];
+  out={0x06800000u,offset};return true;
+ }
+ if(mst==1u){
+  if(bank<=3){out={0x06000000u,ofs*0x20000u};return true;}
+  if(bank==4){out={0x06000000u,0};return true;}
+  if(bank==5||bank==6){out={0x06000000u,(ofs&1u)*0x4000u+((ofs>>1)&1u)*0x10000u};return true;}
+  if(bank==7){out={0x06200000u,0};return true;}
+  if(bank==8){out={0x06200000u,0x8000u};return true;}
+ }
+ if(mst==2u){
+  if(bank<=1){out={0x06400000u,(ofs&1u)*0x20000u};return true;}
+  if(bank==4){out={0x06400000u,0};return true;}
+  if(bank==5||bank==6){out={0x06400000u,(ofs&1u)*0x4000u+((ofs>>1)&1u)*0x10000u};return true;}
+  if(bank==8){out={0x06600000u,0};return true;}
+ }
+ if(mst==4u){
+  if(bank==2){out={0x06200000u,0};return true;}
+  if(bank==3){out={0x06600000u,0};return true;}
+ }
+ return false; // extended palettes and texture destinations are not CPU mapped in this subset
+}
+}
+WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),translate_(std::move(t)){}
+bool WindowRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){uint32_t p=0;if(!translate_(o,w,k,false,p))return false;v=p;return true;}
+bool WindowRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){uint32_t p=v;if(!translate_(o,w,k,true,p))return false;return true;}
+DsMemoryMap::DsMemoryMap(){
+ mainRam_=std::make_shared<RamRegion>(0x400000,kMain);
+ itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
+ dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
+ arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
+ for(unsigned i=0;i<9;++i)vramBanks_[i]=std::make_shared<RamRegion>(kVramSizes[i]);
+ wram_[0]=std::make_shared<RamRegion>(0x4000,kW0);
+ wram_[1]=std::make_shared<RamRegion>(0x4000,kW1);
+ palette_=std::make_shared<RamRegion>(0x800);
+ vramBgA_=std::make_shared<RamRegion>(0x80000);
+ vramBgB_=std::make_shared<RamRegion>(0x20000);
+ vramObjA_=std::make_shared<RamRegion>(0x40000);
+ vramObjB_=std::make_shared<RamRegion>(0x20000);
+ vramLcdc_=std::make_shared<RamRegion>(0xA4000);
+ oam_=std::make_shared<RamRegion>(0x800);
+ arm7Vram_=std::make_shared<RamRegion>(0x40000);
+ cartRom_=std::make_shared<RamRegion>(0x1000000);
+ cartSram_=std::make_shared<RamRegion>(0x10000);
+ arm9Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm9,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(3+i));});
+ arm7Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm7,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(3+i));});
+ arm9Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm9,arm9_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(8+i));});
+ arm7Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm7,arm7_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(8+i));});
+ displayTiming_.setVBlankCallback([this]{
+  if(dispstatA_&(1u<<3))irq_.raise(interrupts::CpuId::Arm9,1u);
+  if(dispstat7_&(1u<<3))irq_.raise(interrupts::CpuId::Arm7,1u);
+  arm9Dma_->trigger(peripherals::DmaStartEvent::VBlank);
+  arm7Dma_->trigger(peripherals::DmaStartEvent::VBlank);
+ });
+ displayTiming_.setHBlankCallback([this]{
+  if(dispstatA_&(1u<<4))irq_.raise(interrupts::CpuId::Arm9,1u<<1);
+  if(dispstat7_&(1u<<4))irq_.raise(interrupts::CpuId::Arm7,1u<<1);
+  arm9Dma_->trigger(peripherals::DmaStartEvent::HBlank);
+  arm7Dma_->trigger(peripherals::DmaStartEvent::HBlank);
+ });
+ displayTiming_.setScanlineCallback([this](uint32_t line){
+  const uint32_t compareA=((dispstatA_>>8)&0xFFu)|((dispstatA_&0x80u)?0x100u:0u);
+  const uint32_t compare7=((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u);
+  if((dispstatA_&(1u<<5))&&line==compareA)irq_.raise(interrupts::CpuId::Arm9,1u<<2);
+  if((dispstat7_&(1u<<5))&&line==compare7)irq_.raise(interrupts::CpuId::Arm7,1u<<2);
+ });
+ auto registerDisplay=[this](MmioRegistry& registry,uint8_t mask,uint32_t base,bool engineB){
+  auto*dc=engineB?&dispcntB_:&dispcntA_;
+  auto*ds=engineB?&dispstatB_:&dispstatA_;
+  auto*bc=engineB?&bgcntB_:&bgcntA_;
+  auto*hx=engineB?&bghofsB_:&bghofsA_;
+  auto*vy=engineB?&bgvofsB_:&bgvofsA_;
+  auto*mosaic=engineB?&mosaicB_:&mosaicA_;
+  registry.registerRegister(base,MmioWidth32,mask,true,false,
+   [dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=*dc;return true;},
+   [dc](unsigned,uint32_t,AccessKind,uint32_t v){*dc=v;return true;});
+  registry.registerRegister(base+0x4C,MmioWidth16,mask,true,false,
+   [mosaic](unsigned,uint32_t,AccessKind,uint32_t&v){v=*mosaic;return true;},
+   [mosaic](unsigned,uint32_t,AccessKind,uint32_t v){*mosaic=uint16_t(v);return true;});
+  if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
+   [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
+    const auto&timing=displayTiming_;
+    v=uint16_t((*ds&0xFFB8u)|(timing.inVBlank()?1u:0u)|((timing.dot()>=256)?2u:0u)|
+      ((timing.scanline()==(((*ds>>8)&0xFFu)|((*ds&0x80u)?0x100u:0u)))?4u:0u));return true;},
+   [ds](unsigned,uint32_t,AccessKind,uint32_t v){*ds=uint16_t(v&0xFFB8u);return true;});
+  if(!engineB) registry.registerRegister(base+6,MmioWidth16,mask,true,false,
+   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
+  for(unsigned i=0;i<4;++i){
+   registry.registerRegister(base+8+i*2,MmioWidth16,mask,true,false,
+    [bc,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*bc)[i];return true;},
+    [bc,i](unsigned,uint32_t,AccessKind,uint32_t v){(*bc)[i]=uint16_t(v);return true;});
+   registry.registerRegister(base+0x10+i*4,MmioWidth16,mask,true,false,
+    [hx,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*hx)[i];return true;},
+    [hx,i](unsigned,uint32_t,AccessKind,uint32_t v){(*hx)[i]=uint16_t(v&0x1FFu);return true;});
+   registry.registerRegister(base+0x12+i*4,MmioWidth16,mask,true,false,
+    [vy,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*vy)[i];return true;},
+    [vy,i](unsigned,uint32_t,AccessKind,uint32_t v){(*vy)[i]=uint16_t(v&0x1FFu);return true;});
+  }
+ };
+ registerDisplay(arm9Mmio_,MmioArm9,0,false);
+
+ registerDisplay(arm9Mmio_,MmioArm9,0x1000,true);
+ arm7Mmio_.registerRegister(0x004,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   v=uint16_t((dispstat7_&0xFFB8u)|(displayTiming_.inVBlank()?1u:0u)|
+    ((displayTiming_.dot()>=256)?2u:0u)|
+    ((displayTiming_.scanline()==(((dispstat7_>>8)&0xFFu)|((dispstat7_&0x80u)?0x100u:0u)))?4u:0u));return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){dispstat7_=uint16_t(v&0xFFB8u);return true;});
+ arm7Mmio_.registerRegister(0x006,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
+
+ auto registerVram=[this](MmioRegistry&registry,uint8_t mask){
+  for(unsigned i=0;i<9;++i){const uint32_t offset=0x240+i+(i>=7?1:0);
+   registry.registerRegister(offset,MmioWidth8,mask,true,false,
+    [this,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=vramControl_[i];return true;},
+    [this,i](unsigned,uint32_t,AccessKind,uint32_t v){return writeVramControl(i,uint8_t(v));});
+  }
+ };
+ registerVram(arm9Mmio_,MmioArm9);
+ auto registerIrq=[this](MmioRegistry& registry,interrupts::CpuId cpu,uint8_t mask){
+  registry.registerRegister(0x208,MmioWidth32,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIme(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIme(cpu,v);return true;});
+  registry.registerRegister(0x210,MmioWidth32,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIe(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIe(cpu,v);return true;});
+  registry.registerRegister(0x214,MmioWidth32,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIf(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIf(cpu,v);return true;});
+ };
+ registerIrq(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
+ registerIrq(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
+ auto registerKeypad=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
+  const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
+  registry.registerRegister(0x130,uint8_t(MmioWidth8|MmioWidth16),mask,true,false,
+   [this](unsigned width,uint32_t,AccessKind,uint32_t&v){
+    const uint16_t value=uint16_t(0xFC00u|((~pressedKeys_)&0x03FFu));
+    v=width==1?uint32_t(value&0xFFu):uint32_t(value);return true;
+   },{});
+  registry.registerRegister(0x132,MmioWidth16,mask,true,false,
+   [this,index](unsigned,uint32_t,AccessKind,uint32_t&v){v=keyCnt_[index];return true;},
+   [this,cpu,index](unsigned,uint32_t,AccessKind,uint32_t v){keyCnt_[index]=uint16_t(v&0xC3FFu);updateKeypadIrq(cpu);return true;});
+ };
+ registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
+ registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
+ arm7Mmio_.registerRegister(0x136,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   uint16_t value=0xFFFFu;
+   if(pressedExtKeys_&1u)value=uint16_t(value&~1u);
+   if(pressedExtKeys_&2u)value=uint16_t(value&~2u);
+   if(touchDown_)value=uint16_t(value&~(1u<<7));
+   v=value;return true;
+  },{});
+ arm7Mmio_.registerRegister(0x1C0,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(spiCnt_&~(1u<<7));return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){
+   const uint16_t next=uint16_t(v&0xCF03u);
+   if((next&(1u<<15))==0||((spiCnt_^next)&(3u<<8))!=0){tscPosition_=0;tscSelected_=false;}
+   spiCnt_=next;return true;
+  });
+ arm7Mmio_.registerRegister(0x1C2,MmioWidth8,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=spiData_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){
+   if((spiCnt_&(1u<<15))==0)spiData_=0;
+   else if(((spiCnt_>>8)&3u)==2u)spiData_=transferTouch(uint8_t(v));
+   else spiData_=0xFFu;
+   if((spiCnt_&(1u<<11))==0){tscPosition_=0;tscSelected_=false;}
+   if(spiCnt_&(1u<<14))irq_.raise(interrupts::CpuId::Arm7,1u<<23);
+   return true;
+  });
+ auto registerTimers=[](MmioRegistry& registry,uint8_t mask,peripherals::TimerBank* bank){
+  for(unsigned i=0;i<4;++i){
+   const uint32_t base=0x100+i*4;
+   registry.registerRegister(base,MmioWidth16,mask,true,false,
+    [bank,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=bank->readCounter(i);return true;},
+    [bank,i](unsigned,uint32_t,AccessKind,uint32_t v){bank->writeReload(i,uint16_t(v));return true;});
+   registry.registerRegister(base+2,MmioWidth16,mask,true,false,
+    [bank,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=bank->readControl(i);return true;},
+    [bank,i](unsigned,uint32_t,AccessKind,uint32_t v){bank->writeControl(i,uint16_t(v));return true;});
+  }
+ };
+ registerTimers(arm9Mmio_,MmioArm9,arm9Timers_.get());
+ registerTimers(arm7Mmio_,MmioArm7,arm7Timers_.get());
+ auto registerDma=[](MmioRegistry& registry,uint8_t mask,peripherals::DmaController* dma){
+  for(unsigned i=0;i<4;++i){
+   const uint32_t base=0x0B0+i*12;
+   registry.registerRegister(base,MmioWidth32,mask,true,false,
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=dma->readSource(i);return true;},
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t v){dma->writeSource(i,v);return true;});
+   registry.registerRegister(base+4,MmioWidth32,mask,true,false,
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=dma->readDestination(i);return true;},
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t v){dma->writeDestination(i,v);return true;});
+   registry.registerRegister(base+8,MmioWidth32,mask,true,false,
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=dma->readControl(i);return true;},
+    [dma,i](unsigned,uint32_t,AccessKind,uint32_t v){dma->writeControl(i,v);return true;});
+  }
+ };
+ registerDma(arm9Mmio_,MmioArm9,arm9Dma_.get());
+ registerDma(arm7Mmio_,MmioArm7,arm7Dma_.get());
+ arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
+ [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
+ [this](unsigned,uint32_t,AccessKind,uint32_t v){configureWram(uint8_t(v&3));return true;});
+ arm7Mmio_.registerRegister(0x240,MmioWidth8,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){
+   const uint32_t c=vramControl_[2],d=vramControl_[3];
+   v=((c&0x80u)&&(c&7u)==2u?1u:0u)|((d&0x80u)&&(d&7u)==2u?2u:0u);return true;
+  },{});
+ arm7Mmio_.registerRegister(0x241,MmioWidth8,2,true,false,
+ [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_==0?0:wramCnt_==3?3:wramCnt_;return true;},
+ {});
+ arm9Io_=std::make_shared<MmioRegion>(arm9Mmio_);arm7Io_=std::make_shared<MmioRegion>(arm7Mmio_);
+ auto unmodeled=[](uint32_t o,unsigned w,AccessKind k,bool wr){std::fprintf(stderr,"DSDOU unmodeled MMIO %s: offset=0x%03X width=%u kind=%u\n",wr?"write":"read",o,w,unsigned(k));};
+ arm9Mmio_.setUnmodeledAccessHandler(unmodeled);arm7Mmio_.setUnmodeledAccessHandler(unmodeled);
+ ready_=mapCommon(arm9_,true)&&mapCommon(arm7_,false);
+ auto invalid=[](uint32_t a,unsigned w,AccessKind k,BusError e){std::fprintf(stderr,"DSDOU invalid bus access: addr=0x%08X width=%u kind=%u error=%u\n",a,w,unsigned(k),unsigned(e));};
+ arm9_.setInvalidAccessHandler(invalid);arm7_.setInvalidAccessHandler(invalid);
+ configureWram(0);
+}
+bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
+ if(bank>=9)return false;
+ const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(value&3u):(value&7u);
+ const uint32_t ofs=(value>>3)&3u;
+ const uint32_t maxMst=bank<=1?3u:(bank<=3?4u:(bank==4?4u:(bank<=6?5u:(bank==7?2u:3u))));
+ if(mst>maxMst||((bank<=1)&&mst==2u&&ofs>1u)||((bank==2||bank==3)&&mst==2u&&ofs>1u)||((bank==5||bank==6)&&mst==4u&&ofs>1u)){
+  std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (invalid MST/OFS)\\n",char('A'+bank),value);
+  return false;
+ }
+ if(value&0x80u){
+  VramWindow window{};
+  if(!bankWindow(bank,value,false,window)&&!bankWindow(bank,value,true,window)){
+   std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (enabled mapping not implemented)\\n",char('A'+bank),value);
+   return false;
+  }
+ }
+ vramControl_[bank]=uint8_t(value&0x9Fu); // bits 5-6 are unused
+ return true;
+}
+bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool write,uint32_t&value,bool arm7){
+ if(write&&width==1&&!arm7)return false; // ARM9 VRAM byte writes are ignored
+ bool matched=false;uint32_t combined=0;bool success=true;
+ for(unsigned i=0;i<9;++i){
+  VramWindow window{};
+  if(!bankWindow(i,vramControl_[i],arm7,window))continue;
+  const uint64_t first=uint64_t(window.base)+window.offset;
+  const uint64_t last=first+kVramSizes[i];
+  if(uint64_t(address)<first||uint64_t(address)+width>last)continue;
+  const uint32_t offset=uint32_t(uint64_t(address)-first);
+  matched=true;
+  if(write){
+   if(!vramBanks_[i]->write(offset,width,kind,value))success=false;
+  }else{
+   uint32_t part=0;
+   if(!vramBanks_[i]->read(offset,width,kind,part))success=false;
+   combined|=part;
+  }
+ }
+ if(!matched||!success)return false;
+ if(!write)value=combined;
+ return true;
+}
+void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
+ const uint16_t previousKeys=pressedKeys_;
+ pressedKeys_=uint16_t(keys&0x03FFu);
+ pressedExtKeys_=uint16_t(extKeys&3u);
+ touchDown_=touchDown;
+ touchX_=uint16_t(touchX&0x0FFFu);
+ touchY_=uint16_t(touchY&0x0FFFu);
+ if(previousKeys!=pressedKeys_){
+  updateKeypadIrq(interrupts::CpuId::Arm9);
+  updateKeypadIrq(interrupts::CpuId::Arm7);
+ }
+}
+void DsMemoryMap::updateKeypadIrq(interrupts::CpuId cpu){
+ const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
+ const uint16_t control=keyCnt_[index],mask=uint16_t(control&0x03FFu);
+ if((control&(1u<<15))==0||mask==0)return;
+ const uint16_t pressed=uint16_t(pressedKeys_&mask);
+ const bool condition=(control&(1u<<14))?pressed==mask:pressed!=0;
+ if(condition)irq_.raise(cpu,1u<<12);
+}
+uint8_t DsMemoryMap::transferTouch(uint8_t value){
+ if(value&0x80u){
+  const unsigned channel=(value>>4)&7u;
+  if(channel==1u)tscResult_=touchDown_?touchY_:0x0FFFu;
+  else if(channel==5u)tscResult_=touchDown_?touchX_:0u;
+  else if(channel==2u)tscResult_=0;
+  else if(channel==3u)tscResult_=touchDown_?0x0100u:0u;
+  else if(channel==4u)tscResult_=touchDown_?0x0F00u:0x0FFFu;
+  else tscResult_=0x0800u;
+  tscPosition_=0;tscSelected_=true;return 0;
+ }
+ if(!tscSelected_)return 0;
+ if(tscPosition_==0){tscPosition_=1;return uint8_t((tscResult_>>5)&0xFFu);}
+ if(tscPosition_==1){tscPosition_=2;return uint8_t((tscResult_<<3)&0xFFu);}
+ if(tscPosition_!=0xFFu)++tscPosition_;
+ return 0;
+}
+void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
+bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
+ auto map=[&](uint32_t base,std::shared_ptr<Region>r){return bus.map(base,std::move(r));};
+ if(a9){
+  if(!map(0x00000000,itcm_))return false;
+  if(!map(0x00800000,dtcm_))return false;
+  if(!map(0x01000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x7fff;if(wr)return itcm_->write(o,w,CpuArm9,v);return itcm_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
+  if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);})))return false;
+  if(!map(0x04000000,arm9Io_))return false;
+  if(!map(0x05000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=palette_->size;if(wr&&w==1)return false;return wr?palette_->write(o,w,CpuArm9,v):palette_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x06000000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x80000u),w,k,wr,v);})))return false;
+  if(!map(0x06200000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06200000u+(o%0x20000u),w,k,wr,v);})))return false;
+  if(!map(0x06400000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06400000u+(o%0x40000u),w,k,wr,v);})))return false;
+  if(!map(0x06600000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06600000u+(o%0x20000u),w,k,wr,v);})))return false;
+  if(!map(0x06800000,std::make_shared<WindowRegion>(0x800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06800000u+o,w,k,wr,v);})))return false;
+  if(!map(0x07000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=oam_->size;if(wr&&w==1)return false;return wr?oam_->write(o,w,CpuArm9,v):oam_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm9,v):cartSram_->read(o,w,CpuArm9,v);})))return false;
+ }else{
+  if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
+  if(!map(0x03000000,std::make_shared<WindowRegion>(0x00800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){
+   const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;
+   if(m==0){off=o&0xffff;return wr?arm7Wram_->write(off,w,k,v):arm7Wram_->read(off,w,k,v);}
+   if(m==1)bank=0,off&=0x3fff;
+   else if(m==2)bank=1,off&=0x3fff;
+   else bank=off<0x4000?0:1,off&=0x3fff;
+   return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);
+  })))return false;
+  if(!map(0x03800000,arm7Wram_))return false;
+  if(!map(0x04000000,arm7Io_))return false;
+  if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x40000u),w,k,wr,v,true);})))return false;
+  if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm7,v);})))return false;
+  if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm7,v):cartSram_->read(o,w,CpuArm7,v);})))return false;
+ }
+ return true;
+}
+}
