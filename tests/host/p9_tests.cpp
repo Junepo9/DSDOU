@@ -284,7 +284,7 @@ TEST_CASE("P9 semi-transparent OBJ blends only when BLDCNT selects its second BG
  REQUIRE(bus.write16(0x07000002,0,memory::CpuArm9));
  REQUIRE(bus.write16(0x07000004,0,memory::CpuArm9));
  REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<12)|(1u<<4),memory::CpuArm9));
- REQUIRE(bus.write16(0x04000050,(1u<<4)|(1u<<6)|(1u<<8),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000050,(1u<<8),memory::CpuArm9)); // semi-transparent OBJ is forced first target
  REQUIRE(bus.write16(0x04000052,8u|(8u<<8),memory::CpuArm9));
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
