@@ -233,6 +233,11 @@ bool runP8IntegrationSmoke(){
   for(unsigned i=0;i<6;++i)if(cpu::interp::stepArm(cpu,bus,memory::CpuArm9).status!=cpu::interp::StepStatus::Ok)return false;
   if(cpu.r[0]!=0x02002108u||cpu.r[4]!=7||cpu.r[5]!=9||cpu.r[6]!=63||
      cpu.r[7]!=0xD3u||cpu.r[8]!=0x41059461u||cpu.r[9]!=0xA55Au)return false;
+  uint32_t cp15Value=0;
+  if(cpu.writeCp15((1u<<12),0x00053078u)!=cpu::CpuControlStatus::Ok||
+     cpu.readCp15((1u<<12),cp15Value)!=cpu::CpuControlStatus::Ok||cp15Value!=0x00053078u||
+     cpu.writeCp15((9u<<12)|(1u<<4),0x027C001Au)!=cpu::CpuControlStatus::Ok||
+     cpu.readCp15((9u<<12)|(1u<<4),cp15Value)!=cpu::CpuControlStatus::Ok||cp15Value!=0x027C001Au)return false;
   const uint32_t savedCpsr=cpu.getCpsr();cpu.r[15]=pc+24;
   if(cpu.enterException(cpu::ExceptionKind::DataAbort)!=cpu::ExceptionEntryStatus::Entered||
      cpu.currentPc()!=0xFFFF0010u||
