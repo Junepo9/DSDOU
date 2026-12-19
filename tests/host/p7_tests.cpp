@@ -178,3 +178,34 @@ TEST_CASE("P7 ARM7 sound registers are mapped and driven by scheduler ticks", "[
     REQUIRE(samples.size()>=2);
     REQUIRE(std::any_of(samples.begin(),samples.end(),[](int16_t v){return v!=0;}));
 }
+
+TEST_CASE("P7 cartridge ROMCTRL and CARD_DATA are reachable through ARM9 MMIO", "[p7][cartridge][mmio]") {
+    dsdou::memory::DsMemoryMap map;
+    std::vector<uint8_t> rom(0x9000,0xA5);
+    for(size_t i=0;i<0x200;++i)rom[i]=uint8_t(i);
+    REQUIRE(map.loadCartridgeImage(rom.data(),rom.size()));
+    auto& bus=map.arm9Bus();
+    uint32_t mapped=0;
+    REQUIRE(bus.read32(0x08000000,mapped,dsdou::memory::CpuArm9));
+    REQUIRE(mapped==0x03020100u);
+    REQUIRE(bus.write32(0x040001A4,0x81000000u,dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001A8,0,dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001AC,0,dsdou::memory::CpuArm9));
+    uint32_t data=0;
+    REQUIRE(bus.read32(0x04100010,data,dsdou::memory::CpuArm9));
+    REQUIRE(data==0x03020100u);
+}
+
+TEST_CASE("P7 failed image replacement leaves the running emulator machine intact", "[p7][loader][transaction]") {
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    const auto image=dsdou::testdata::makeSyntheticHomebrewImage();
+    REQUIRE(emulator.startImage(image.data(),image.size()));
+    REQUIRE(emulator.isRunning());
+    const auto pc=emulator.debugArm9Pc();
+    auto invalid=image;
+    invalid[0x15E]^=0x80;
+    REQUIRE_FALSE(emulator.startImage(invalid.data(),invalid.size()));
+    REQUIRE(emulator.isRunning());
+    REQUIRE(emulator.debugArm9Pc()==pc);
+}
