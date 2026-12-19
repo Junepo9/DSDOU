@@ -108,6 +108,20 @@ DsMemoryMap::DsMemoryMap(){
   registry.registerRegister(base+0x4C,MmioWidth16,mask,true,false,
    [mosaic](unsigned,uint32_t,AccessKind,uint32_t&v){v=*mosaic;return true;},
    [mosaic](unsigned,uint32_t,AccessKind,uint32_t v){*mosaic=uint16_t(v);return true;});
+  auto* windows=engineB?&windowRegsB_:&windowRegsA_;
+  for(unsigned i=0;i<6;++i){
+   registry.registerRegister(base+0x40u+i*2u,MmioWidth16,mask,true,false,
+    [windows,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*windows)[i];return true;},
+    [windows,i](unsigned,uint32_t,AccessKind,uint32_t v){(*windows)[i]=uint16_t(v);return true;});
+  }
+  auto* blend=engineB?&blendRegsB_:&blendRegsA_;
+  for(unsigned i=0;i<3;++i){
+   registry.registerRegister(base+0x50u+i*2u,MmioWidth16,mask,true,false,
+    [blend,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*blend)[i];return true;},
+    [blend,i](unsigned,uint32_t,AccessKind,uint32_t v){
+     const uint16_t masks[3]={0x3FFFu,0x1F1Fu,0x001Fu};
+     (*blend)[i]=uint16_t(v&masks[i]);return true;});
+  }
   if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
    [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
     const auto&timing=displayTiming_;
