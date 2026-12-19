@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "gpu/software_renderer.h"
+#include "gpu/geometry_engine.h"
 #include "memory/ds_memory_map.h"
 #include <cstdint>
 
