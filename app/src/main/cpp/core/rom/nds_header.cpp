@@ -29,13 +29,21 @@ bool hasNonStandardTitleByte(const char* text, std::size_t size) {
     return false;
 }
 
-bool validCode(const char* text, std::size_t size) {
+bool validMakerCode(const char* text, std::size_t size) {
     for (std::size_t i = 0; i < size; ++i) {
         const unsigned char c = static_cast<unsigned char>(text[i]);
-        if (c == 0) continue; // Homebrew may leave the code zero-filled.
+        if (c == 0) continue;
         if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
     }
     return true;
+}
+
+bool hasGameCodeControlByte(const char* text, std::size_t size) {
+    for (std::size_t i = 0; i < size; ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if ((c < 0x20 && c != 0x00) || c == 0x7F) return true;
+    }
+    return false;
 }
 
 HeaderParseResult fail(HeaderError error) {
@@ -122,9 +130,8 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     h.debugRamAddress = read32(image + 0x168);
 
     const bool nonStandardTitleBytes = hasNonStandardTitleByte(h.title.data(), h.title.size());
-    if (!validCode(h.gameCode.data(), h.gameCode.size()))
-        return fail(HeaderError::InvalidGameCode);
-    if (!validCode(h.makerCode.data(), h.makerCode.size()))
+    const bool gameCodeHasControlByte = hasGameCodeControlByte(h.gameCode.data(), h.gameCode.size());
+    if (!validMakerCode(h.makerCode.data(), h.makerCode.size()))
         return fail(HeaderError::InvalidMakerCode);
 
     // Compatibility mode: DSi headers retain the DS-mode ARM binary fields in
@@ -185,6 +192,8 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     result.header = h;
     if (nonStandardTitleBytes)
         result.message += "NDS title contains non-standard bytes; preserving raw title field. ";
+    if (gameCodeHasControlByte)
+        result.message += "NDS game code contains control bytes; preserving raw game-code field. ";
     if (optionalMetadataDisabled)
         result.message += "Malformed optional ROM metadata was disabled; ARM9/ARM7 executable sections retained. ";
     if (h.unitCode != 0) result.message += "DSi unit code detected; using legacy DS-mode ARM9/ARM7 header fields. ";
