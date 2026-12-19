@@ -265,12 +265,35 @@ template<class S> StepResult executeDataProcessing(S&c,memory::MemoryBus&,memory
  c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);
 }
 template<class S> StepResult executeTransfer(S&c,memory::MemoryBus&bus,memory::AccessKind kind,uint32_t at,uint32_t raw){
- const bool load=raw&(1u<<20),byte=raw&(1u<<22),up=raw&(1u<<23),pre=raw&(1u<<24);const unsigned rn=(raw>>16)&15,rd=(raw>>12)&15;
- const uint32_t base=rn==15?at+8:c.r[rn],off=raw&0xfff,address=pre?(up?base+off:base-off):base;uint32_t value=0;bool ok=false;
- if(load){if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);if(rd==15)c.writePc(value);else c.r[rd]=value;}
- else{value=rd==15?at+12:c.r[rd];ok=byte?bus.write8(address,uint8_t(value),kind):bus.write32(address,value,kind);if(!ok)return result(c,StepStatus::InvalidAccess,0,raw);}
- if((!pre||(raw&(1u<<21)))&&rn!=15)c.r[rn]=up?base+off:base-off;
- if(load&&rd==15)return result(c,StepStatus::Branch,3,raw);c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
+ const bool load=raw&(1u<<20),byte=raw&(1u<<22),up=raw&(1u<<23),pre=raw&(1u<<24),regOffset=raw&(1u<<25),writeback=raw&(1u<<21);
+ const unsigned rn=(raw>>16)&15,rd=(raw>>12)&15;
+ if(regOffset&&(raw&(1u<<4)))return result(c,StepStatus::Unimplemented,0,raw);
+ if(!pre&&writeback)return result(c,StepStatus::Unimplemented,0,raw);
+ const uint32_t base=rn==15?at+8:c.r[rn];uint32_t off=raw&0xFFFu;
+ if(regOffset){
+  const unsigned rm=raw&15u,type=(raw>>5)&3u;const uint32_t value=rm==15?at+8:c.r[rm];unsigned amount=(raw>>7)&31u;
+  if(amount==0&&type==1)amount=32;
+  else if(amount==0&&type==2)amount=32;
+  else if(amount==0&&type==3){off=(c.cpsr.c()?0x80000000u:0u)|(value>>1);goto offset_ready;}
+  switch(type){
+   case 0:off=amount==0?value:amount<32?value<<amount:amount==32?0u:0u;break;
+   case 1:off=amount<32?value>>amount:0u;break;
+   case 2:off=amount<32?uint32_t(int32_t(value)>>amount):((value&0x80000000u)?0xFFFFFFFFu:0u);break;
+   default:off=ror(value,amount);break;
+  }
+ }
+offset_ready:
+ const uint32_t address=pre?(up?base+off:base-off):base;uint32_t value=0;bool ok=false;
+ if(load){
+  if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);
+  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+  if(rd==15){c.writePc(value);return result(c,StepStatus::Branch,3,raw);}c.r[rd]=value;
+ }else{
+  value=rd==15?at+12:c.r[rd];ok=byte?bus.write8(address,uint8_t(value),kind):bus.write32(address,value,kind);
+  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+ }
+ if((!pre||writeback)&&rn!=15)c.r[rn]=up?base+off:base-off;
+ c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
 }
 template<class S> StepResult executeBranch(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){
  if((raw>>28)==15u){
