@@ -416,7 +416,7 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  uint64_t hash=1469598103934665603ull;
  for(uint8_t b:copy){hash^=b;hash*=1099511628211ull;}
  std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
- const auto path=std::filesystem::path("files/dsdou/saves")/name.str();
+ const auto path=saveDirectory_/name.str();
  backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,path);
  std::error_code ec;if(std::filesystem::exists(path,ec)&&!ec)backup_->load();
  return true;
