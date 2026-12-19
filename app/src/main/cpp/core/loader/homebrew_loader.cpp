@@ -1,9 +1,17 @@
 #include "homebrew_loader.h"
 #include <cstdint>
 #include <utility>
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 namespace dsdou::loader{
 namespace{
-LoadResult fail(LoaderError e,const char*m,rom::HeaderError h=rom::HeaderError::None){LoadResult r;r.error=e;r.headerError=h;r.message=m;return r;}
+LoadResult fail(LoaderError e,const char*m,rom::HeaderError h=rom::HeaderError::None){
+#if defined(__ANDROID__)
+ __android_log_print(ANDROID_LOG_ERROR,"DSDOU/ROM","load rejected (%u): %s",unsigned(e),m?m:"unspecified failure");
+#endif
+ LoadResult r;r.error=e;r.headerError=h;r.message=m?m:"unspecified ROM load failure";return r;
+}
 bool rangesOverlap(uint32_t a,uint32_t as,uint32_t b,uint32_t bs){return uint64_t(a)<uint64_t(b)+bs&&uint64_t(b)<uint64_t(a)+as;}
 bool copySection(const uint8_t*image,const rom::ArmBinarySection&s,memory::MemoryBus&bus,memory::AccessKind k){
  for(uint32_t i=0;i<s.size;++i)if(!bus.write8(s.loadAddress+i,image[s.romOffset+i],k))return false;return true;
@@ -16,13 +24,20 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  const auto parsed=rom::parseNdsHeader(image,size);
  if(!parsed)return fail(LoaderError::InvalidHeader,parsed.message.c_str(),parsed.error);
  const auto&h=parsed.header;
+ if(!parsed.message.empty()){
+#if defined(__ANDROID__)
+  __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","ROM compatibility: %s",parsed.message.c_str());
+#endif
+ }
  if(rangesOverlap(h.arm9.loadAddress,h.arm9.size,h.arm7.loadAddress,h.arm7.size))
   return fail(LoaderError::OverlappingLoadRegions,"ARM9 and ARM7 load destinations overlap");
  HomebrewMachine candidate;
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
  candidate.memoryMap->setSaveDirectory(saveDirectory);
- if(!candidate.memoryMap->loadCartridgeImage(image,size))
-  return fail(LoaderError::CartridgeLoadFailure,"Could not initialize cartridge ROM device");
+ if(!candidate.memoryMap->loadCartridgeImage(image,size)){
+  const auto&reason=candidate.memoryMap->cartridgeLoadError();
+  return fail(LoaderError::CartridgeLoadFailure,reason.empty()?"cartridge initialization failed without a device sub-reason":reason.c_str());
+ }
  if(!copySection(image,h.arm9,candidate.arm9Bus(),memory::CpuArm9))
   return fail(LoaderError::SectionCopyFailure,"Could not copy ARM9 image section into guest memory");
  if(!copySection(image,h.arm7,candidate.arm7Bus(),memory::CpuArm7))
