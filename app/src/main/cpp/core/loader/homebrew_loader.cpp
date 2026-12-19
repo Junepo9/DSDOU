@@ -58,3 +58,19 @@ bool HomebrewMachine::loadOverlay(uint32_t overlayId){
  return true;
 }
 }
+
+namespace dsdou::loader {
+bool HomebrewMachine::loadArm7Overlay(uint32_t overlayId){
+ const auto overlay=nitroRom.loadArm7Overlay(overlayId);
+ if(!overlay||!memoryMap)return false;
+ const uint64_t end=uint64_t(overlay->ramAddress)+overlay->ramSize;
+ const bool mainRam=overlay->ramAddress>=0x02000000u&&end<=0x02400000ull;
+ const bool privateWram=overlay->ramAddress>=0x03800000u&&end<=0x03810000ull;
+ if((!mainRam&&!privateWram)||end<=overlay->ramAddress)return false;
+ for(size_t i=0;i<overlay->bytes.size();++i)
+  if(!arm7Bus().write8(overlay->ramAddress+uint32_t(i),overlay->bytes[i],memory::CpuArm7))return false;
+ for(uint32_t i=uint32_t(overlay->bytes.size());i<overlay->ramSize;++i)
+  if(!arm7Bus().write8(overlay->ramAddress+i,0,memory::CpuArm7))return false;
+ return true;
+}
+}
