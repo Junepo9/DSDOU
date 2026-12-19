@@ -45,7 +45,7 @@ void setAddFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);uint64_t wi
 void setSubFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);s.setFlag(1u<<29,a>=b);s.setFlag(1u<<28,(((a^b)&(a^v))>>31)!=0);}
 template<class S> StepResult result(S&c,StepStatus s,uint32_t cycles,uint32_t raw){return {s,cycles,c.currentPc(),raw};}
 template<class S> StepResult takeAbort(S&c,ExceptionKind kind,uint32_t raw){
- c.enterException(kind);return result(c,StepStatus::Exception,3,raw);
+ c.enterException(kind);return result(c,StepStatus::Abort,3,raw);
 }
 template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();uint16_t op=0;
