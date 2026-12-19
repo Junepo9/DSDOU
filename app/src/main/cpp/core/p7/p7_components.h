@@ -60,13 +60,13 @@ struct OverlayImage {uint32_t id=0,ramAddress=0,ramSize=0,bssSize=0;std::vector<
 class NitroRom {
 public:
  bool open(std::vector<uint8_t> image){
-  files_.clear();overlays_.clear();directoryChildren_.clear();directoryFiles_.clear();image_=std::move(image);
+  files_.clear();overlays_.clear();arm7Overlays_.clear();directoryChildren_.clear();directoryFiles_.clear();image_=std::move(image);
   if(image_.size()<0x200)return false;
   const uint32_t fo=detail::u32(image_,0x40),fs=detail::u32(image_,0x44);
   const uint32_t ao=detail::u32(image_,0x48),as=detail::u32(image_,0x4C);
-  const uint32_t oo=detail::u32(image_,0x50),os=detail::u32(image_,0x54);
+  const uint32_t oo=detail::u32(image_,0x50),os=detail::u32(image_,0x54);\n  const uint32_t a7o=detail::u32(image_,0x58),a7s=detail::u32(image_,0x5C);
   if(!detail::range(fo,fs,image_.size())||!detail::range(ao,as,image_.size())||as%8||fs<8)return false;
-  if(os&&(!detail::range(oo,os,image_.size())||os%32))return false;
+  if((os&&(!detail::range(oo,os,image_.size())||os%32))||(a7s&&(!detail::range(a7o,a7s,image_.size())||a7s%32)))return false;
   const uint32_t dirs=detail::u16(image_,fo+6);
   if(dirs==0||dirs>4096||!detail::range(fo,uint64_t(dirs)*8,fo+fs))return false;
   const size_t fatCount=as/8;
@@ -95,13 +95,18 @@ public:
   std::map<uint16_t,std::string> paths;
   if(!walk(0xF000,"",paths,0))return false;
   for(const auto&entry:paths)files_[entry.second]=entry.first;
-  for(uint32_t p=oo;p<oo+os;p+=32){
-   const uint32_t id=detail::u32(image_,p),ram=detail::u32(image_,p+4),size=detail::u32(image_,p+8),bss=detail::u32(image_,p+12),fid=detail::u32(image_,p+24);
-   if(fid>=fatCount)return false;
-   const size_t fp=ao+size_t(fid)*8;const uint32_t start=detail::u32(image_,fp),end=detail::u32(image_,fp+4);
-   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size||bss>size||uint64_t(end-start)+bss!=size)return false;
-   overlays_[id]={id,ram,size,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
-  }
+  auto parseOverlays=[&](uint32_t table,uint32_t tableSize,std::map<uint32_t,OverlayImage>& destination){
+   for(uint32_t p=table;p<table+tableSize;p+=32){
+    const uint32_t id=detail::u32(image_,p),ram=detail::u32(image_,p+4),size=detail::u32(image_,p+8),bss=detail::u32(image_,p+12),fid=detail::u32(image_,p+24);
+    if(fid>=fatCount||size==0||uint64_t(ram)+size>0x100000000ull)return false;
+    const size_t fp=ao+size_t(fid)*8;const uint32_t start=detail::u32(image_,fp),end=detail::u32(image_,fp+4);
+    if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size||bss>size||uint64_t(end-start)+bss!=size)return false;
+    if(destination.count(id))return false;
+    destination[id]={id,ram,size,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
+   }
+   return true;
+  };
+  if(!parseOverlays(oo,os,overlays_)||!parseOverlays(a7o,a7s,arm7Overlays_))return false;
   return true;
  }
  std::optional<std::vector<uint8_t>> readFile(const std::string& path)const{
@@ -112,12 +117,12 @@ public:
   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size()))return std::nullopt;
   return std::vector<uint8_t>(image_.begin()+start,image_.begin()+end);
  }
- std::optional<OverlayImage> loadOverlay(uint32_t id)const{auto it=overlays_.find(id);return it==overlays_.end()?std::nullopt:std::optional<OverlayImage>(it->second);}
+ std::optional<OverlayImage> loadOverlay(uint32_t id)const{auto it=overlays_.find(id);return it==overlays_.end()?std::nullopt:std::optional<OverlayImage>(it->second);}\n std::optional<OverlayImage> loadArm7Overlay(uint32_t id)const{auto it=arm7Overlays_.find(id);return it==arm7Overlays_.end()?std::nullopt:std::optional<OverlayImage>(it->second);}
 private:
  std::vector<uint8_t> image_;
  std::map<uint16_t,std::vector<std::pair<std::string,uint16_t>>> directoryChildren_;
  std::map<uint16_t,std::vector<std::pair<std::string,uint32_t>>> directoryFiles_;
- std::map<std::string,uint32_t> files_;std::map<uint32_t,OverlayImage> overlays_;
+ std::map<std::string,uint32_t> files_;std::map<uint32_t,OverlayImage> overlays_,arm7Overlays_;
  static std::string normalize(std::string p){if(p.empty()||p[0]!='/')p="/"+p;while(p.size()>1&&p.back()=='/')p.pop_back();return p;}
  bool walk(uint16_t id,const std::string& prefix,std::map<uint16_t,std::string>& out,unsigned depth){
   if(depth>32)return false;
@@ -127,7 +132,7 @@ private:
  }
 };
 
-enum class BackupType:uint8_t{Eeprom,Sram,Flash};
+enum class BackupType:uint8_t{Eeprom,Sram,Flash};\nstruct BackupProfile{BackupType type=BackupType::Eeprom;size_t size=8192;bool markerMatched=false;};\ninline BackupProfile detectBackupProfile(const uint8_t*image,size_t size){\n auto has=[&](const char*marker){const size_t n=std::char_traits<char>::length(marker);return image&&size>=n&&std::search(image,image+size,marker,marker+n)!=image+size;};\n if(has("FLASH1M_V"))return {BackupType::Flash,131072,true};\n if(has("FLASH2M_V"))return {BackupType::Flash,262144,true};\n if(has("FLASH512_V")||has("FLASH_V"))return {BackupType::Flash,65536,true};\n if(has("SRAM_V"))return {BackupType::Sram,32768,true};\n if(has("EEPROM_512_V"))return {BackupType::Eeprom,512,true};\n if(has("EEPROM_8K_V")||has("EEPROM_V"))return {BackupType::Eeprom,8192,true};\n return {};\n}
 class BackupMemory {
 public:
  BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){switch(type_){
@@ -135,7 +140,7 @@ public:
    case BackupType::Sram: valid_=size==32768||size==65536;break;
    case BackupType::Flash: valid_=size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;break;
   }}
- bool valid()const{return valid_;}
+ bool valid()const{return valid_;}\n BackupType type()const{return type_;}\n size_t size()const{return data_.size();}
  uint8_t status()const{return uint8_t((wel_?2u:0u)|statusRegister_|(pinWriteProtected_?0x0Cu:0u));}
  void setWriteProtected(bool v){pinWriteProtected_=v;}
  uint8_t read(size_t a)const{return valid_&&a<data_.size()?data_[a]:0xFF;}
