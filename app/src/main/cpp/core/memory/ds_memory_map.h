@@ -37,6 +37,7 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size);
+ void setSaveDirectory(std::filesystem::path path){saveDirectory_=std::move(path);}
  p7::BackupMemory& backup(){return *backup_;}
  bool flushBackup(){return backup_&&backup_->flush();}
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
@@ -69,6 +70,7 @@ private:
  std::array<uint8_t,8> cardCommand_{};
  uint16_t auxSpiCnt_=0;
  uint8_t auxSpiData_=0;
+ std::filesystem::path saveDirectory_{"files/dsdou/saves"};
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
