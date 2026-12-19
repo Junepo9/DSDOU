@@ -60,3 +60,63 @@ TEST_CASE("P9 affine BG reference point supports signed offsets and area overflo
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u); // wraps to source pixel 127 of the 128px BG
 }
+
+namespace {
+void solid4bppTile(memory::MemoryBus& bus,uint32_t address,uint8_t index){
+ const uint32_t packed=uint32_t(index)*0x11111111u;
+ for(unsigned i=0;i<8;++i)REQUIRE(bus.write32(address+i*4u,packed,memory::CpuArm9));
+}
+void setupTextBg(memory::MemoryBus& bus,uint32_t regBase,uint32_t bgBase,
+ unsigned bg,unsigned charBase,unsigned mapBase,unsigned priority){
+ REQUIRE(bus.write16(regBase+8u+bg*2u,uint16_t((charBase<<2)|(mapBase<<8)|priority),memory::CpuArm9));
+ REQUIRE(bus.write16(bgBase+mapBase*0x800u,0,memory::CpuArm9));
+ solid4bppTile(bus,bgBase+charBase*0x4000u,1);
+}
+}
+
+TEST_CASE("P9 WIN0 masks BG layers independently from the outside region","[p9][2d][window]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,1);
+ setupTextBg(bus,0x04000000,0x06000000,1,2,1,0);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9)|(1u<<13),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000040,0x0080,memory::CpuArm9)); // x=[0,128)
+ REQUIRE(bus.write16(0x04000044,0x00C0,memory::CpuArm9)); // y=[0,192)
+ REQUIRE(bus.write16(0x04000048,1u<<1,memory::CpuArm9)); // WIN0: BG1 only
+ REQUIRE(bus.write16(0x0400004A,1u<<0,memory::CpuArm9)); // outside: BG0 only
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF00FF00u);
+ REQUIRE(frame.pixels[127]==0xFF00FF00u);
+ REQUIRE(frame.pixels[128]==0xFFFF0000u);
+}
+
+TEST_CASE("P9 BLDCNT alpha mode blends the selected top BG with the next BG","[p9][2d][blend]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
+ setupTextBg(bus,0x04000000,0x06000000,0,1,0,0);
+ setupTextBg(bus,0x04000000,0x06000000,1,2,1,1);
+ REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // red
+ REQUIRE(bus.write16(0x05000004,0x7C00,memory::CpuArm9)); // blue
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<9),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000050,(1u<<0)|(1u<<6)|(1u<<9),memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000052,8u|(8u<<8),memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFF7B007Bu);
+}
+
+TEST_CASE("P9 Engine B Mode 0 composes BG0 and BG1 with independent VRAM and palette","[p9][2d][engine-b]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000248,0x81,memory::CpuArm9)); // H -> Engine B BG
+ setupTextBg(bus,0x04001000,0x06200000,0,1,0,0);
+ setupTextBg(bus,0x04001000,0x06200000,1,2,1,1);
+ REQUIRE(bus.write16(0x05000402,0x001F,memory::CpuArm9));
+ REQUIRE(bus.write16(0x05000404,0x03E0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04001000,(1u<<16)|(1u<<8)|(1u<<9),memory::CpuArm9));
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.bottomPixels[0]==0xFFFF0000u);
+}
