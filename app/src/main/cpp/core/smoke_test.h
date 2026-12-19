@@ -15,5 +15,6 @@ struct HomebrewSmokeResult {
     uint32_t thumbStoredValue = 0;
 };
 HomebrewSmokeResult runHomebrewBootSmokeTest();
+bool runP7IntegrationSmoke();
 bool nativeSmokeTestCore();
 }
