@@ -22,7 +22,7 @@ add_executable(dsdou_host_tests
  ${CORE}/rom/nds_header.cpp ${CORE}/loader/homebrew_loader.cpp
  ${CORE}/cpu/interpreter/arm_decode.cpp ${CORE}/cpu/interpreter/thumb_decode.cpp ${CORE}/cpu/interpreter/interpreter.cpp
  ${CORE}/scheduler/deterministic_scheduler.cpp ${CORE}/interrupts/irq_controller.cpp
- ${CORE}/emulator.cpp ${CORE}/smoke_test.cpp ${CORE}/display/display_timing.cpp ${CORE}/gpu/software_renderer.cpp)
+ ${CORE}/emulator.cpp ${CORE}/smoke_test.cpp ${CORE}/audio/audio_backend.cpp ${CORE}/display/display_timing.cpp ${CORE}/gpu/software_renderer.cpp)
 target_include_directories(dsdou_host_tests PRIVATE ${CORE} ${DSDOU_ROOT})
 target_compile_features(dsdou_host_tests PRIVATE cxx_std_17)
 target_link_libraries(dsdou_host_tests PRIVATE Catch2::Catch2WithMain)
