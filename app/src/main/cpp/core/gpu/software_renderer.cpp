@@ -77,6 +77,39 @@ bool sampleAffineTilePixel(memory::MemoryBus& bus,uint32_t charBase,uint32_t map
  sample.visible=true;sample.color=color(raw);return true;
 }
 
+bool sampleExtendedAffineTilePixel(memory::MemoryBus& bus,const memory::DsMemoryMap& map,
+ bool engineB,unsigned bg,uint32_t charBase,uint32_t mapBase,uint32_t paletteBase,
+ uint16_t cnt,bool extendedPalette,int64_t fixedX,int64_t fixedY,PixelSample& sample){
+ sample={};
+ const uint32_t dimension=128u<<((cnt>>14)&3u);
+ auto floor8=[](int64_t value)->int64_t{return value>=0?value/256:-(((-value)+255)/256);};
+ int64_t sx=floor8(fixedX),sy=floor8(fixedY);
+ if(cnt&(1u<<13)){sx=(sx%dimension+dimension)%dimension;sy=(sy%dimension+dimension)%dimension;}
+ else if(sx<0||sy<0||sx>=dimension||sy>=dimension)return true;
+ const uint32_t tilesWide=dimension>>3;
+ uint16_t entry=0;
+ const uint32_t mapOffset=(uint32_t(sy)>>3)*tilesWide+(uint32_t(sx)>>3);
+ if(!read16(bus,mapBase+mapOffset*2u,entry))return false;
+ const uint32_t tile=entry&0x03FFu;
+ uint32_t px=uint32_t(sx)&7u,py=uint32_t(sy)&7u;
+ if(entry&(1u<<10))px=7u-px;
+ if(entry&(1u<<11))py=7u-py;
+ uint8_t index=0;
+ if(!read8(bus,charBase+tile*64u+py*8u+px,index))return false;
+ if(index==0)return true;
+ uint16_t raw=0;
+ if(extendedPalette){
+  unsigned slot=bg;
+  if(bg==0u&&(cnt&(1u<<13)))slot=2u;
+  if(bg==1u&&(cnt&(1u<<13)))slot=3u;
+  const uint32_t paletteIndex=((entry>>12)&15u)*256u+index;
+  if(!map.readBgExtendedPalette(engineB,slot,paletteIndex*2u,raw))return false;
+ }else{
+  if(!read16(bus,paletteBase+uint32_t(index)*2u,raw))return false;
+ }
+ sample.visible=true;sample.color=color(raw);return true;
+}
+
 bool sampleBitmapPixel(memory::MemoryBus& bus,uint32_t bgBase,uint32_t paletteBase,
  uint16_t cnt,uint32_t x,uint32_t y,PixelSample& sample){
  sample={};
@@ -263,7 +296,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
  return true;
 }
 
-RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
+RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,bool engineB,uint32_t dispcnt,
  std::vector<uint32_t>& pixels,const std::vector<uint32_t>* threeD=nullptr){
  pixels.assign(Framebuffer::kWidth*Framebuffer::kHeight,0xFFFFFFFFu);
  if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
@@ -376,20 +409,24 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      sx=(sx+(hofs[bg]&0x1FFu))&0x1FFu;sy=(sy+(vofs[bg]&0x1FFu))&0x1FFu;
      ok=sampleTextPixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],sx,sy,sample);
     }else{
-     if((cnt[bg]&(1u<<7))==0){unsupported=true;continue;}
      const int64_t fx=reference[bg][0]+int64_t(affine[bg][0])*sx+int64_t(affine[bg][1])*sy;
      const int64_t fy=reference[bg][1]+int64_t(affine[bg][2])*sx+int64_t(affine[bg][3])*sy;
-     auto floor8=[](int64_t value)->int64_t{return value>=0?value/256:-(((-value)+255)/256);};
-     int64_t bx=floor8(fx),by=floor8(fy);
-     static constexpr uint32_t bitmapWidths[4]={128,256,512,512};
-     static constexpr uint32_t bitmapHeights[4]={128,256,256,512};
-     const unsigned bitmapSize=(cnt[bg]>>14)&3u;
-     const int64_t bitmapWidth=bitmapWidths[bitmapSize],bitmapHeight=bitmapHeights[bitmapSize];
-     if(cnt[bg]&(1u<<13)){
-      bx=(bx%bitmapWidth+bitmapWidth)%bitmapWidth;
-      by=(by%bitmapHeight+bitmapHeight)%bitmapHeight;
-     }else if(bx<0||by<0||bx>=bitmapWidth||by>=bitmapHeight)continue;
-     ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],uint32_t(bx),uint32_t(by),sample);
+     if((cnt[bg]&(1u<<7))==0){
+      ok=sampleExtendedAffineTilePixel(bus,map,engineB,bg,charBase[bg],mapBase[bg],paletteBase,cnt[bg],
+       (dispcnt&(1u<<30))!=0,fx,fy,sample);
+     }else{
+      auto floor8=[](int64_t value)->int64_t{return value>=0?value/256:-(((-value)+255)/256);};
+      int64_t bx=floor8(fx),by=floor8(fy);
+      static constexpr uint32_t bitmapWidths[4]={128,256,512,512};
+      static constexpr uint32_t bitmapHeights[4]={128,256,256,512};
+      const unsigned bitmapSize=(cnt[bg]>>14)&3u;
+      const int64_t bitmapWidth=bitmapWidths[bitmapSize],bitmapHeight=bitmapHeights[bitmapSize];
+      if(cnt[bg]&(1u<<13)){
+       bx=(bx%bitmapWidth+bitmapWidth)%bitmapWidth;
+       by=(by%bitmapHeight+bitmapHeight)%bitmapHeight;
+      }else if(bx<0||by<0||bx>=bitmapWidth||by>=bitmapHeight)continue;
+      ok=sampleBitmapPixel(bus,bgBase,paletteBase,cnt[bg],uint32_t(bx),uint32_t(by),sample);
+     }
     }
     if(!ok)return RenderStatus::InvalidMemory;
     const unsigned priority=cnt[bg]&3u;
@@ -428,9 +465,9 @@ RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer
     !bus.read32(0x04001000,dispcntB,memory::CpuArm9))return RenderStatus::InvalidMemory;
  std::vector<uint32_t> threeD;
  map.geometryEngine().render(map,threeD,map.clearColor3d(),map.clearDepth3d(),map.disp3dControl());
- const auto top=renderEngine(bus,false,dispcntA,frame.pixels,&threeD);
+ const auto top=renderEngine(bus,map,false,dispcntA,frame.pixels,&threeD);
  if(top==RenderStatus::InvalidMemory)return top;
- const auto bottom=renderEngine(bus,true,dispcntB,frame.bottomPixels,nullptr);
+ const auto bottom=renderEngine(bus,map,true,dispcntB,frame.bottomPixels,nullptr);
  if(bottom==RenderStatus::InvalidMemory)return bottom;
  return (top==RenderStatus::UnsupportedMode||bottom==RenderStatus::UnsupportedMode)
   ?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
