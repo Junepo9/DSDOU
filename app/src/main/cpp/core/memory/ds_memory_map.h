@@ -43,6 +43,7 @@ public:
  p7::BackupMemory& backup(){return *backup_;}
  gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
  const gpu::GeometryEngine& geometryEngine()const{return *geometryEngine_;}
+ uint16_t disp3dControl()const{return disp3dControl_;}
  uint32_t clearColor3d()const{return clearColor3d_;}
  uint16_t clearDepth3d()const{return clearDepth3d_;}
  bool flushBackup(){return backup_&&backup_->flush();}
