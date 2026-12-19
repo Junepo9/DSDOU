@@ -403,17 +403,17 @@ P8 expands the interpreter and homebrew runtime without claiming full ARM946E-S 
 | Data processing | Logical/arithmetic opcodes, immediate and register-shifted operands, shifter carry, ADC/SBC/RSC, test/compare forms | Shared ARMv4T forms |
 | Single transfers | LDR/STR/LDRB/STRB with immediate or shifted-register offsets | Shared ARMv4T forms |
 | Extra transfers | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD subset | LDRH/STRH/LDRSB/LDRSH; LDRD/STRD Unimplemented |
-| Multiple transfers | LDM/STM IA/IB/DA/DB with base writeback | Basic forms; user-bank ^ forms Unimplemented |
+| Multiple transfers | LDM/STM IA/IB/DA/DB with base writeback | Basic and user-bank ^ forms |
 | Multiply | MUL/MLA, UMULL/UMLAL/SMULL/SMLAL; CLZ and QADD/QSUB/QDADD/QDSUB | MUL/MLA and long multiply; CLZ/Q arithmetic Unimplemented |
 | Status/swap | MRS/MSR CPSR/SPSR field masks; SWP/SWPB | Shared ARMv4T MRS/MSR/SWP subset |
 | Branch/interworking | B/BL, BX, BLX register and immediate | B/BL and BX; BLX Unimplemented |
 | Thumb | Shifts, add/sub, ALU, high registers, memory offsets, SP-relative/address generation, PUSH/POP, LDMIA/STMIA, conditional/unconditional branches, BL/BLX | Common Thumb-1 forms; BLX unsupported |
 
-This is an implemented subset, not a complete instruction-set certification. ARMv5TE DSP halfword multiply families (SMLAxy/SMLAWy/SMLALxy/SMULxy/SMULWy), ARM9 optional extensions, ARM7 user-bank multiple transfers, privileged corner cases, and several unpredictable encodings remain deferred or explicitly unsupported. Unaligned access, pipeline refill and PC-relative corner cases are not cycle-accurate.
+This is an implemented subset, not a complete instruction-set certification. ARMv5TE DSP halfword multiply families (SMLAxy/SMLAWy/SMLALxy/SMULxy/SMULWy), ARM9 optional extensions, privileged corner cases, and several unpredictable encodings remain deferred or explicitly unsupported. Unaligned access, pipeline refill and PC-relative corner cases are not cycle-accurate.
 
 ### CP15, TCM and cache model
 
-ARM9 CP15 MRC/MCR supports the implemented subset: ARM946 identification/cache-type/TCM-type reads (c0), masked control register (c1), and ITCM/DTCM region configuration registers (c9,c1). The control register V bit selects high vectors (0xFFFF0000) or low vectors (0x00000000). The default homebrew profile uses high vectors. ARM7 has no CP15; CP15 access on ARM7 returns Unimplemented.
+ARM9 CP15 MRC/MCR supports the implemented subset: ARM946 identification/cache-type/TCM-type reads (c0), masked control register (c1), and ITCM/DTCM region configuration registers (c9,c1). The control register V bit selects high vectors (0xFFFF0000) or low vectors (0x00000000). The default homebrew profile starts with low vectors for the no-BIOS boot path; software can set V to select high vectors. ARM7 has no CP15; CP15 access on ARM7 returns Unimplemented.
 
 CP15 c7 cache-maintenance operations are deterministic no-op/synchronization hooks because cache contents are not modeled. TCM region register values are retained with masks, but changing TCM enable/size/base does not dynamically remap complete TCM windows; the existing memory map provides fixed ITCM/DTCM backing. MPU region registers (c5/c6), cache lockdown/replacement, full TCM remapping and other CP15 encodings remain unimplemented. Unsupported selectors return Unimplemented rather than fabricated values.
 
@@ -467,7 +467,7 @@ The synthetic integration smoke combines ARM9 STM/LDM, MUL, MRS, CP15 MRC/contro
 
 ### Deferred beyond P8
 
-- Full ARMv5TE DSP multiply family, complete ARM946E-S/ARM7TDMI conformance, user-bank LDM/STM, privileged/unpredictable corner cases, exact pipeline timing and full coprocessor space.
+- Full ARMv5TE DSP multiply family, complete ARM946E-S/ARM7TDMI conformance, privileged/unpredictable corner cases, exact pipeline timing and full coprocessor space.
 - Dynamic CP15 TCM remapping, MPU permissions, cache data/tag model, cache lockdown/replacement and precise maintenance.
 - Complete BIOS HLE (LZ77 VRAM, RLE/RL, Huffman, LZSS, Diff, extended math and reset/register-reset variants).
 - Automatic overlay scheduling/unloading, relocation/static initializers and full ARM7 overlay runtime management.
