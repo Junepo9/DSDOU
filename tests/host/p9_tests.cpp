@@ -323,3 +323,24 @@ TEST_CASE("P9 BLDY brightness increase clips each channel at five-bit white","[p
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFFFFFFu);
 }
+
+TEST_CASE("P9 extended affine BG uses 16-bit map palette selectors and Engine A palette slots","[p9][2d][affine][extended-palette]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9)); // BG VRAM A
+ REQUIRE(bus.write8(0x04000244,0x80,memory::CpuArm9)); // palette VRAM E in LCDC mode
+ REQUIRE(bus.write16(0x06886602u,0x001F,memory::CpuArm9)); // slot 3, palette 3, index 1 = red
+ REQUIRE(bus.write8(0x04000244,0x84,memory::CpuArm9)); // E -> Engine A BG extended palettes
+ REQUIRE(bus.write32(0x04000000,3u|(1u<<16)|(1u<<11)|(1u<<30),memory::CpuArm9));
+ REQUIRE(bus.write16(0x0400000E,(1u<<2)|(2u<<8),memory::CpuArm9)); // 16-bit affine map, char base 1, screen base 2
+ REQUIRE(bus.write16(0x04000030,0x0100,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000032,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000034,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x04000036,0x0100,memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000038,0,memory::CpuArm9));
+ REQUIRE(bus.write32(0x0400003C,0,memory::CpuArm9));
+ REQUIRE(bus.write16(0x06001000,0x3000,memory::CpuArm9)); // tile 0, extended palette 3
+ solid8bppTile(bus,0x06004000,1);
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[0]==0xFFFF0000u);
+}
