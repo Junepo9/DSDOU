@@ -107,3 +107,60 @@ TEST_CASE("P8 unsupported ARMv5TE operations remain explicit on ARM7","[p8][arm7
  const auto result=cpu::interp::stepArm(c,f.bus,memory::CpuArm7);
  REQUIRE(result.status==cpu::interp::StepStatus::Unimplemented);
 }
+
+TEST_CASE("P8 ARM MRS MSR and SWP preserve architectural register semantics","[p8][arm][psr][swap]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.cpsr.setFlag(1u<<31,true);
+ f.arm(0x02000000,0xE10F0000); // MRS r0,CPSR
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==c.getCpsr());
+ c.r[1]=0xA0000000u;
+ f.arm(0x02000004,0xE128F001); // MSR CPSR_f,r1
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.cpsr.n());REQUIRE(c.cpsr.z());REQUIRE_FALSE(c.cpsr.c());REQUIRE_FALSE(c.cpsr.v());
+ c.r[2]=0x02000100;c.r[1]=0xCAFEBABE;
+ REQUIRE(f.bus.write32(0x02000100,0x12345678,memory::CpuArm9));
+ f.arm(0x02000008,0xE1020091); // SWP r0,r1,[r2]
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x12345678);uint32_t value=0;
+ REQUIRE(f.bus.read32(0x02000100,value,memory::CpuArm9));REQUIRE(value==0xCAFEBABE);
+}
+
+TEST_CASE("P8 ARM CP15 MRC and MCR execute through the interpreter","[p8][cp15][arm]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ f.arm(0x02000000,0xEE100F10); // MRC p15,0,r0,c0,c0,0
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0x41059461u);
+ c.r[1]=0x00053078u;f.arm(0x02000004,0xEE011F10); // MCR p15,0,r1,c1,c0,0
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ f.arm(0x02000008,0xEE111F10); // MRC p15,0,r1,c1,c0,0
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[1]==0x00053078u);
+ cpu::Arm7State arm7;arm7.resetForHomebrew(0x02000000);
+ REQUIRE(f.bus.write32(0x02000000,0xEE100F10,memory::CpuArm7));
+ REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Unimplemented);
+}
+
+TEST_CASE("P8 Thumb PUSH POP SP adjustment and LDMIA STMIA execute","[p8][thumb][stack][multiple]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ c.setThumbMode(true);c.r[13]=0x02000100;c.r[0]=0x11;c.r[1]=0x22;c.r[14]=0x02000020;
+ f.thumb(0x02000000,0xB503); // PUSH {r0,r1,lr}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[13]==0x020000F4);
+ c.r[0]=0;c.r[1]=0;c.r[14]=0;
+ f.thumb(0x02000002,0xBD03); // POP {r0,r1,pc}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Branch);
+ REQUIRE(c.r[0]==0x11);REQUIRE(c.r[1]==0x22);REQUIRE(c.currentPc()==0x02000020);
+ c.setThumbMode(true);c.r[13]=0x02000100;
+ f.thumb(0x02000020,0xB001);REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[13]==0x02000104);
+ f.thumb(0x02000022,0xB081);REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[13]==0x02000100);
+ c.r[2]=0x02000140;c.r[0]=0xAABBCCDD;c.r[1]=0x11223344;
+ f.thumb(0x02000024,0xC203); // STMIA r2!,{r0,r1}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[2]==0x02000148);c.r[0]=0;c.r[1]=0;
+ f.thumb(0x02000026,0xCA03); // LDMIA r2!,{r0,r1}
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0xAABBCCDD);REQUIRE(c.r[1]==0x11223344);REQUIRE(c.r[2]==0x02000150);
+}
