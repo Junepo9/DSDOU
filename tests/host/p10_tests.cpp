@@ -1,8 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <algorithm>
 #include "app/src/main/cpp/core/emulator.h"
 #include "tests/fixtures/synthetic_homebrew.h"
+#include "app/src/main/cpp/core/smoke_test.h"
 
 using dsdou::Emulator;
 
@@ -45,4 +49,35 @@ TEST_CASE("P10 stop flushes and cannot be resumed","[p10][lifecycle]"){
  emulator.stop();
  REQUIRE_FALSE(emulator.isRunning());
  REQUIRE_FALSE(emulator.resume());
+}
+
+
+TEST_CASE("P10 native JNI smoke covers pause and resume lifecycle","[p10][jni][smoke]"){
+ REQUIRE(dsdou::runP10LifecycleSmoke());
+}
+
+TEST_CASE("P10 emulator pause flushes ROM-hash keyed SRAM save into configured private directory","[p10][backup][path]"){
+ const auto root=std::filesystem::temp_directory_path()/"dsdou-p10-save-path";
+ std::filesystem::remove_all(root);
+ const auto saveDirectory=root/"files/dsdou/saves";
+ auto image=dsdou::testdata::makeSyntheticP7HomebrewImage();
+ std::copy_n("SRAM_V",6,image.begin()+0x100);
+ Emulator emulator;
+ REQUIRE(emulator.init());
+ emulator.setSaveDirectory(saveDirectory.string());
+ REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.pause());
+ uint64_t hash=1469598103934665603ull;
+ for(uint8_t byte:image){hash^=byte;hash*=1099511628211ull;}
+ std::ostringstream filename;
+ filename<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
+ const auto save=saveDirectory/filename.str();
+ REQUIRE(std::filesystem::exists(save));
+ REQUIRE(std::filesystem::file_size(save)==32768u);
+ auto metadata=save;metadata+=".meta";
+ REQUIRE(std::filesystem::exists(metadata));
+ REQUIRE(emulator.resume());
+ emulator.stop();
+ emulator.shutdown();
+ std::filesystem::remove_all(root);
 }
