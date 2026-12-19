@@ -38,6 +38,6 @@ public:
  void writePc(uint32_t a){r[15]=a&(cpsr.t()?~1u:~3u);}
  void setCpsr(uint32_t);uint32_t getCpsr()const{return cpsr.value;}void setMode(ProcessorMode);void setThumbMode(bool t){cpsr.setFlag(1u<<5,t);}
 private:void saveBank(ProcessorMode);void loadBank(ProcessorMode);
- uint32_t cp15Control_=0x2078,dtcmRegion_=0x027C001A,itcmRegion_=0x00000020;
+ uint32_t cp15Control_=0x78,dtcmRegion_=0x027C001A,itcmRegion_=0x00000020;
 };
 }
