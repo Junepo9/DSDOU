@@ -30,7 +30,7 @@ void GeometryEngine::reset(){
  polygonAttributes_=(31u<<16)|(1u<<6)|(1u<<7);
  textureParam_=paletteBase_=0;viewport_=0xBFFF0000u;
  texS_=texT_=0;insidePrimitive_=unsupported_=stackError_=false;
- primitiveVertices_.clear();triangles_.clear();queuedCommands_.clear();
+ primitiveVertices_.clear();triangles_.clear();completedTriangles_.clear();swapReady_=false;queuedCommands_.clear();
  pendingCommand_=portPendingCommand_=0;pendingCount_=portPendingCount_=0;
  pendingParameters_.clear();portParameters_.clear();
 }
@@ -185,7 +185,9 @@ bool GeometryEngine::dispatch(uint8_t command,const std::vector<uint32_t>& p){
   case 0x2B:paletteBase_=value(0)&0x1FFFu;return true;
   case 0x40:primitiveMode_=uint8_t(value(0)&3u);insidePrimitive_=true;primitiveVertices_.clear();return true;
   case 0x41:insidePrimitive_=false;primitiveVertices_.clear();return true;
-  case 0x50:if(value(0)&2u)unsupportedFeatureSeen_=true;return true;
+  case 0x50:
+   if(value(0)&2u)unsupportedFeatureSeen_=true;
+   completedTriangles_=std::move(triangles_);triangles_.clear();swapReady_=true;return true;
   case 0x60:viewport_=value(0);return true;
   default:unsupported_=true;return true;
  }
@@ -231,7 +233,8 @@ void GeometryEngine::render(const memory::DsMemoryMap& map,std::vector<uint32_t>
  const uint32_t clear=packColor(uint16_t(clearColor&0x7FFFu),clearAlpha);
  pixels.assign(256u*192u,clear);
  std::vector<float> depth(256u*192u,float(clearDepth&0x7FFFu)/32767.0f);
- for(const auto&t:triangles_){
+ const auto& drawTriangles=swapReady_?completedTriangles_:triangles_;
+ for(const auto&t:drawTriangles){
   const unsigned textureFormat=(t.textureParam>>26)&7u;
   const unsigned textureTransform=(t.textureParam>>30)&3u;
   if(textureFormat!=0u&&(textureFormat!=1u&&textureFormat!=6u&&textureFormat!=7u)){unsupportedTextureSeen_=true;continue;}
