@@ -476,3 +476,29 @@ TEST_CASE("P9 packed FIFO command words interleave parameter streams in byte ord
  REQUIRE((status&(1u<<27))==0);
  REQUIRE_FALSE(map.geometryEngine().unsupportedCommandSeen());
 }
+
+TEST_CASE("P9 SWAP_BUFFERS latches geometry and isolates successive display lists","[p9][3d][fifo][swap]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9));
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x15u);fifo(0x10u);fifo(1u);fifo(0x15u);
+ fifo(0x29u);fifo((1u<<6)|(1u<<7)|(31u<<16));
+ auto triangle=[&](uint16_t color){
+  fifo(0x20u);fifo(color);fifo(0x40u);fifo(0u);
+  fifo(0x23u);fifo(0xFFF8FFF8u);fifo(0u);
+  fifo(0x23u);fifo(0xFFF80008u);fifo(0u);
+  fifo(0x23u);fifo(0x00080000u);fifo(0u);
+  fifo(0x41u);
+ };
+ triangle(0x001Fu);fifo(0x50u);fifo(0u); // latch red frame
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+ triangle(0x03E0u); // next display list is not visible until the next swap
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+ fifo(0x50u);fifo(0u);
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFF00FF00u);
+}
