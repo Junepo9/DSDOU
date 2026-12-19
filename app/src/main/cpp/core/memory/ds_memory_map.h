@@ -21,6 +21,7 @@ private:Translate translate_;
 class DsMemoryMap{
 public:
  DsMemoryMap();
+ ~DsMemoryMap();
  bool ready()const{return ready_;}
  MemoryBus& arm9Bus(){return arm9_;}MemoryBus& arm7Bus(){return arm7_;}
  std::shared_ptr<RamRegion> mainRam()const{return mainRam_;}
