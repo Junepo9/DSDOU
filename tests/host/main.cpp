@@ -100,14 +100,19 @@ TEST_CASE("NDS header parser reads documented fields and validates checksums"){
 TEST_CASE("NDS header parser rejects truncated header"){
  auto image=makeSyntheticNdsImage();auto parsed=rom::parseNdsHeader(image.data(),0x1FF);REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::TruncatedHeader);
 }
-TEST_CASE("NDS header parser rejects bad header checksum"){
- auto image=makeSyntheticNdsImage();image[0x30]^=1;auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::HeaderChecksumMismatch);
+TEST_CASE("NDS compatibility parser accepts patched header CRC and zeroed logo"){
+ auto image=makeSyntheticNdsImage();image[0x30]^=1;
+ auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE(parsed);
+ REQUIRE(parsed.message.find("Header CRC-16 mismatch ignored")!=std::string::npos);
+ image=makeSyntheticNdsImage();std::fill(image.begin()+0xC0,image.begin()+0x15E,0);std::fill(image.begin()+0x15C,image.begin()+0x160,0);
+ parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE(parsed);
+ REQUIRE(parsed.message.find("Logo checksum mismatch ignored")!=std::string::npos);
 }
-TEST_CASE("NDS header parser rejects bad logo checksum bytes"){
- auto image=makeSyntheticNdsImage();image[0xC0]^=1;put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::LogoChecksumMismatch);
-}
-TEST_CASE("NDS header parser rejects unsupported DSi unit code"){
- auto image=makeSyntheticNdsImage();image[0x12]=2;put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::UnsupportedUnitCode);
+TEST_CASE("NDS compatibility parser accepts DSi unit code using legacy DS fields"){
+ auto image=makeSyntheticNdsImage();image[0x12]=2;put16(image,0x15E,testCrc16(image.data(),0x15E));
+ auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE(parsed);
+ REQUIRE(parsed.header.unitCode==2);
+ REQUIRE(parsed.message.find("DSi unit code detected")!=std::string::npos);
 }
 TEST_CASE("NDS header parser rejects ARM9 and ARM7 file sections outside image"){
  auto image=makeSyntheticNdsImage();put32(image,0x20,0xFFFFF000);put16(image,0x15E,testCrc16(image.data(),0x15E));auto parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::Arm9SectionOutOfBounds);
