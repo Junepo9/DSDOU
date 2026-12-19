@@ -39,6 +39,7 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size);
+ const std::string& cartridgeLoadError()const{return cartridgeLoadError_;}
  void setSaveDirectory(std::filesystem::path path){saveDirectory_=std::move(path);}
  p7::BackupMemory& backup(){return *backup_;}
  gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
@@ -89,6 +90,7 @@ private:
  uint16_t auxSpiCnt_=0;
  uint8_t auxSpiData_=0;
  std::filesystem::path saveDirectory_{"files/dsdou/saves"};
+ std::string cartridgeLoadError_;
  void configureWram(uint8_t);
  bool writeVramControl(unsigned,uint8_t);
  bool routeVram(uint32_t,unsigned,AccessKind,bool,uint32_t&,bool arm7=false);
