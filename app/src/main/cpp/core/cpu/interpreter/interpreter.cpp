@@ -155,7 +155,17 @@ template<class S> StepResult executeTransfer(S&c,memory::MemoryBus&bus,memory::A
  if((!pre||(raw&(1u<<21)))&&rn!=15)c.r[rn]=up?base+off:base-off;
  if(load&&rd==15)return result(c,StepStatus::Branch,3,raw);c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
 }
-template<class S> StepResult executeBranch(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){const int32_t d=int32_t(raw<<8)>>6;const uint32_t target=at+8+uint32_t(d);if(raw&(1u<<24))c.r[14]=at+4;c.writePc(target);return result(c,StepStatus::Branch,3,raw);}
+template<class S> StepResult executeBranch(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t at,uint32_t raw){
+ if((raw>>28)==15u){
+  if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);
+  const int32_t displacement=int32_t(raw<<8)>>6;
+  const uint32_t target=at+8u+uint32_t(displacement)+(((raw>>24)&1u)<<1);
+  c.r[14]=at+4u;c.setThumbMode(true);c.writePc(target);
+  return result(c,StepStatus::Branch,3,raw);
+ }
+ const int32_t d=int32_t(raw<<8)>>6;const uint32_t target=at+8+uint32_t(d);
+ if(raw&(1u<<24))c.r[14]=at+4;c.writePc(target);return result(c,StepStatus::Branch,3,raw);
+}
 template<class S> StepResult executeBx(S&c,memory::MemoryBus&,memory::AccessKind,uint32_t,uint32_t raw){const uint32_t t=c.r[raw&15];c.setThumbMode((t&1)!=0);c.writePc(t);return result(c,StepStatus::Branch,3,raw);}
 template<class S> uint32_t readSpsr(const S&c,bool&valid){
  switch(c.cpsr.mode()){
@@ -277,7 +287,7 @@ template<class S> StepResult executeOne(S&c,memory::MemoryBus&bus,memory::Access
  const uint32_t at=c.currentPc();if(c.cpsr.t())return stepThumb(c,bus,kind);uint32_t raw=0;
  if(!bus.fetch32(at,raw,kind))return result(c,StepStatus::InvalidAccess,0,raw);const auto d=decodeArm(raw);
  if(!condition(raw>>28,c.cpsr)){c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);}
- switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::MultipleTransfer:return executeMultiple(c,bus,kind,at,raw);case ArmKind::HalfwordTransfer:return executeHalfword(c,bus,kind,at,raw);case ArmKind::Multiply:return executeMultiply(c,at,raw);case ArmKind::PsrTransfer:return executePsr(c,at,raw);case ArmKind::Swap:return executeSwap(c,bus,kind,at,raw);case ArmKind::Coprocessor:return executeCoprocessor(c,at,raw);case ArmKind::BlxRegister:if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Exception,3,raw);else{c.r[14]=at+4;c.setThumbMode(true);c.writePc(c.r[raw&15]);return result(c,StepStatus::Branch,3,raw);}case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
+ switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::MultipleTransfer:return executeMultiple(c,bus,kind,at,raw);case ArmKind::HalfwordTransfer:return executeHalfword(c,bus,kind,at,raw);case ArmKind::Multiply:return executeMultiply(c,at,raw);case ArmKind::PsrTransfer:return executePsr(c,at,raw);case ArmKind::Swap:return executeSwap(c,bus,kind,at,raw);case ArmKind::Coprocessor:return executeCoprocessor(c,at,raw);case ArmKind::BlxRegister:if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);else{c.r[14]=at+4;c.setThumbMode(true);c.writePc(c.r[raw&15]);return result(c,StepStatus::Branch,3,raw);}case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
 }
 }
 StepResult stepArm(Arm9State&c,memory::MemoryBus&b,memory::AccessKind k){return executeOne(c,b,k);}
