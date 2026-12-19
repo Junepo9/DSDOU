@@ -353,7 +353,7 @@ RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer
  if(!bus.read32(0x04000000,dispcntA,memory::CpuArm9)||
     !bus.read32(0x04001000,dispcntB,memory::CpuArm9))return RenderStatus::InvalidMemory;
  std::vector<uint32_t> threeD;
- map.geometryEngine().render(bus,threeD,map.clearColor3d(),map.clearDepth3d());
+ map.geometryEngine().render(map,threeD,map.clearColor3d(),map.clearDepth3d());
  const auto top=renderEngine(bus,false,dispcntA,frame.pixels,&threeD);
  if(top==RenderStatus::InvalidMemory)return top;
  const auto bottom=renderEngine(bus,true,dispcntB,frame.bottomPixels,nullptr);
