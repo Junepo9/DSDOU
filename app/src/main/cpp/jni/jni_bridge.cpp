@@ -36,7 +36,9 @@ void presentFrame(){
 jboolean nativeInit(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(!g_emulator)g_emulator=std::make_unique<dsdou::Emulator>();
- if(!g_emulator->init())return JNI_FALSE;\n g_audio.start();\n return JNI_TRUE;
+ if(!g_emulator->init())return JNI_FALSE;
+ g_audio.start();
+ return JNI_TRUE;
 }
 void nativeShutdown(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
@@ -47,7 +49,9 @@ jboolean nativeStart(JNIEnv*e,jobject,jstring p){
  if(!p)return JNI_FALSE;const char*c=e->GetStringUTFChars(p,nullptr);if(!c)return JNI_FALSE;
  std::string path(c);e->ReleaseStringUTFChars(p,c);
  std::lock_guard<std::mutex>l(g_emulatorMutex);
- return g_emulator&&g_emulator->start(path)?JNI_TRUE:JNI_FALSE;
+ if(!g_emulator||!g_emulator->start(path))return JNI_FALSE;
+ g_audio.start();
+ return JNI_TRUE;
 }
 void nativeStop(JNIEnv*,jobject){std::lock_guard<std::mutex>l(g_emulatorMutex);g_audio.stop();if(g_emulator)g_emulator->stop();}
 void nativeSetInput(JNIEnv*,jobject,jint keys,jint extKeys,jboolean down,jint x,jint y){
