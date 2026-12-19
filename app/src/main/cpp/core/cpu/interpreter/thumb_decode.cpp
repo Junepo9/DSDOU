@@ -13,7 +13,7 @@ ThumbDecoded decodeThumb(uint16_t x){
  else if((x&0xF000)==0x9000)ok=true;                    // SP-relative load/store
  else if((x&0xF800)==0x4800)ok=true;                    // PC-relative LDR
  else if((x&0xF000)==0xD000&&((x>>8)&15)<14)ok=true;     // conditional branch
- else if((x&0xF000)==0xB000)ok=true;                    // ADD/SUB SP\n else if((x&0xF600)==0xB400)ok=true;                    // PUSH/POP\n else if((x&0xF000)==0xA000)ok=true;                    // PC/SP-relative address\n else if((x&0xF000)==0xC000)ok=true;                    // LDMIA/STMIA\n else if((x&0xF800)==0xF000)ok=true;                    // BL/BLX prefix\n else if((x&0xF800)==0xF800)ok=true;                    // BL/BLX suffix\n else if((x&0xF800)==0xE000)ok=true;                    // unconditional branch
+ else if((x&0xF000)==0xB000)ok=true;                    // ADD/SUB SP\n else if((x&0xF600)==0xB400)ok=true;                    // PUSH/POP\n else if((x&0xF000)==0xA000)ok=true;                    // PC/SP-relative address\n else if((x&0xF000)==0xC000)ok=true;                    // LDMIA/STMIA\n else if((x&0xF800)==0xF000)ok=true;                    // BL/BLX prefix\n else if((x&0xF800)==0xF800||(x&0xF800)==0xE800)ok=true; // BL/BLX suffix\n else if((x&0xF800)==0xE000)ok=true;                    // unconditional branch
  return {x,ok};
 }
 }
