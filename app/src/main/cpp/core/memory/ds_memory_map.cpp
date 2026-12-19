@@ -353,7 +353,8 @@ bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
  }
  if(value&0x80u){
   VramWindow window{};
-  if(!bankWindow(bank,value,false,window)&&!bankWindow(bank,value,true,window)){
+  const bool textureMapping=(bank<=6u&&mst==3u);
+  if(!bankWindow(bank,value,false,window)&&!bankWindow(bank,value,true,window)&&!textureMapping){
    std::fprintf(stderr,"DSDOU rejected VRAMCNT_%c value=0x%02X (enabled mapping not implemented)\\n",char('A'+bank),value);
    return false;
   }
@@ -383,6 +384,52 @@ bool DsMemoryMap::routeVram(uint32_t address,unsigned width,AccessKind kind,bool
  if(!matched||!success)return false;
  if(!write)value=combined;
  return true;
+}
+bool DsMemoryMap::readTextureImageByte(uint32_t offset,uint8_t& value)const{
+ if(offset>=0x80000u)return false;
+ const unsigned slot=offset/0x20000u,within=offset%0x20000u;
+ for(unsigned bank=0;bank<4;++bank){
+  const uint8_t control=vramControl_[bank];
+  const uint32_t mst=(bank<=1u)?(control&3u):(control&7u);
+  if((control&0x80u)&&mst==3u&&((control>>3)&3u)==slot){
+   uint32_t raw=0;if(!vramBanks_[bank]->read(within,1,CpuArm9,raw))return false;
+   value=uint8_t(raw);return true;
+  }
+ }
+ return false;
+}
+bool DsMemoryMap::readTextureImageHalfword(uint32_t offset,uint16_t& value)const{
+ if((offset&1u)||offset+2u>0x80000u)return false;
+ const unsigned slot=offset/0x20000u,within=offset%0x20000u;
+ for(unsigned bank=0;bank<4;++bank){
+  const uint8_t control=vramControl_[bank];
+  const uint32_t mst=(bank<=1u)?(control&3u):(control&7u);
+  if((control&0x80u)&&mst==3u&&((control>>3)&3u)==slot){
+   uint32_t raw=0;if(!vramBanks_[bank]->read(within,2,CpuArm9,raw))return false;
+   value=uint16_t(raw);return true;
+  }
+ }
+ return false;
+}
+bool DsMemoryMap::readTexturePaletteHalfword(uint32_t offset,uint16_t& value)const{
+ if((offset&1u)||offset+2u>0x18000u)return false;
+ const unsigned slot=offset/0x4000u,within=offset%0x4000u;
+ for(unsigned bank=4;bank<=6;++bank){
+  const uint8_t control=vramControl_[bank];
+  if((control&0x80u)==0||(control&7u)!=3u)continue;
+  if(bank==4){
+   if(slot>=4u)continue;
+   uint32_t raw=0;if(!vramBanks_[bank]->read(slot*0x4000u+within,2,CpuArm9,raw))return false;
+   value=uint16_t(raw);return true;
+  }
+  const unsigned ofs=(control>>3)&3u;
+  const unsigned mappedSlot=(ofs&1u)+((ofs>>1)&1u)*4u;
+  if(slot==mappedSlot){
+   uint32_t raw=0;if(!vramBanks_[bank]->read(within,2,CpuArm9,raw))return false;
+   value=uint16_t(raw);return true;
+  }
+ }
+ return false;
 }
 void DsMemoryMap::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
  const uint16_t previousKeys=pressedKeys_;
