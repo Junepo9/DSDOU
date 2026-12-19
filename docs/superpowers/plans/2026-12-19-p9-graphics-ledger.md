@@ -25,6 +25,7 @@
 - [x] Tests added for affine BG/OBJ, windows, blend/mosaic, Engine B, FIFO, matrix, triangle/quad, Z-buffer and texture paths.
 - [x] Synthetic P9 homebrew fixture and native P9 graphics smoke path added.
 - [ ] Full host/Android verification on latest P9 commit.
+- [x] Correct coordinate-matrix stack capacity to 31 entries and add explicit FIFO invalid-padding / recognized-unsupported command tests (commits `41e43dd6529b74d442685fdaea56483259e1ba46`, `be67d8a8c694827471073ff471830f8639f19165`).
 - [ ] Adversarial whole-branch audit and one fix pass.
 - [ ] docs/architecture.md coverage matrix and scripts/verify-p9.sh.
 - [ ] Dedicated README P9 commit and its own green CI run.
@@ -42,7 +43,7 @@
 
 ## Verification blocker
 
-Recent Actions runs (for example #500–#503) terminate before runner allocation: GitHub job metadata reports `runner_id=0`, empty `runner_name`, zero steps and no downloadable job logs. This is an Actions runner/provisioning failure, not evidence of a source build failure or success. Do not claim P9 tests or APK pass until a run actually executes both jobs and exposes raw Catch2 output.
+Run #516 (run ID `50484426326`, attempt 2) and subsequent #517/#518 runs terminate before any workflow step: job summaries contain `steps=null`, step-list calls return `[]`, `logs_url=null`, and job-log downloads return 404. The workflow itself is active, has `push`, `pull_request`, and `workflow_dispatch` triggers, and both jobs specify `ubuntu-latest`. The repository is private. These fields prove no source build/test command ran; they do not expose a definitive billing-limit or `startup_failure` reason. Check Actions run banners and repository/owner Billing → Actions minutes/spending limit before treating this as a runner outage. Do not claim P9 tests or APK pass until both jobs execute and raw Catch2 output is available.
 
 ## TDD / debugging notes
 
@@ -50,3 +51,10 @@ Recent Actions runs (for example #500–#503) terminate before runner allocation
 - Several 2D regression tests exposed fixture issues (VRAM requires halfword/word accesses; palette indices must match tile data; affine matrix carrier OAM entries must be disabled). Fixes were made from the observed failures.
 - The incomplete-type build issue was traced to `unique_ptr<GeometryEngine>` in `DsMemoryMap`; the destructor is now declared in the header and defined out-of-line after including the complete type.
 - Because Actions runners are currently not allocated, latest red/green verification is pending. Do not infer green status from code inspection.
+
+
+## Additional P9 audit finding (2026-12-19)
+
+- GBATEK's coordinate/directional matrix stack has 31 valid stored entries (0–30). The implementation guard previously capped pushes at 30; updated to allow 31, with a regression test that asserts no GXSTAT stack error for pushes 1–31 and an error on push 32. A separate FIFO test asserts invalid packed command IDs are NOP padding while the recognized-but-unimplemented NORMAL command sets the explicit unsupported flag.
+- These tests were committed, but Actions could not execute them due the no-step runner failure. The expected red/green behavior has therefore not been observed in CI; this remains an unverified source change.
+- Architecture document current milestone label reconciled to P9 while retaining P6 as historical context (commit `67cee7a0f48547c3bbf97ef37de812d488c4f854`).
