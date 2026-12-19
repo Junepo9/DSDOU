@@ -185,7 +185,7 @@ TEST_CASE("P8 ARM halfword signed transfers and ARM9 doubleword transfer subset"
  f.arm(0x02000000,0xE1D100B2); // LDRH r0,[r1,#2]
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0x80FE);
- f.arm(0x02000004,0xE1D100D1); // LDRSB r0,[r1,#1]
+ f.arm(0x02000004,0xE1D100D2); // LDRSB r0,[r1,#2]
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0xFFFFFFFEu);
  c.r[1]=0x02000108;REQUIRE(f.bus.write32(0x02000108,0x11223344,memory::CpuArm9));REQUIRE(f.bus.write32(0x0200010C,0x55667788,memory::CpuArm9));
