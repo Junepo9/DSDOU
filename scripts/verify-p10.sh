@@ -45,9 +45,9 @@ static_checks() {
     'emulator.cpp' \
     'smoke_test.cpp' \
     'audio/audio_backend.cpp' \
-    'core/memory/ds_memory_map.cpp' \
-    'core/gpu/software_renderer.cpp' \
-    'core/gpu/geometry_engine.cpp'; do
+    'memory/ds_memory_map.cpp' \
+    'gpu/software_renderer.cpp' \
+    'gpu/geometry_engine.cpp'; do
     grep -Fq "$source" app/src/main/cpp/CMakeLists.txt
     grep -Fq "$source" tests/host/CMakeLists.txt
   done
