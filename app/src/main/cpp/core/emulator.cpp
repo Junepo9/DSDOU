@@ -42,22 +42,44 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
 }
 }
 Emulator::~Emulator(){shutdown();}
-bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;return true;}
-void Emulator::shutdown(){std::lock_guard<std::mutex>lock(mutex_);running_=false;if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();scheduler_.reset();machine_.reset();frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;}
+bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;lastError_.clear();return true;}
+bool Emulator::failStartLocked(std::string message){
+ running_=false;paused_=false;
+ if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup()&&message.empty())
+  message="Could not flush the previous cartridge save.";
+ lastError_=std::move(message);
+ return false;
+}
+void Emulator::shutdown(){
+ std::lock_guard<std::mutex>lock(mutex_);
+ running_=false;paused_=false;
+ if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
+  lastError_="Could not flush cartridge save during shutdown.";
+ scheduler_.reset();machine_.reset();frameCount_=0;lastBackupFlushFrame_=0;
+ waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;
+}
 bool Emulator::start(const std::string&path){
- if(path.empty())return false;
- std::ifstream input(path,std::ios::binary|std::ios::ate);if(!input)return false;
- const auto end=input.tellg();if(end<=0)return false;
+ if(path.empty()){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM path is empty.");}
+ std::ifstream input(path,std::ios::binary|std::ios::ate);
+ if(!input){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("Could not open ROM image: "+path);}
+ const auto end=input.tellg();
+ if(end<=0){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM image is empty or unreadable.");}
+ if(uint64_t(end)>512ull*1024ull*1024ull){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM image exceeds the 512 MiB import limit.");}
  std::vector<uint8_t>bytes(static_cast<std::size_t>(end));input.seekg(0);
- if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+ if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))){
+  std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("Could not read the complete ROM image.");
+ }
  return startImage(bytes.data(),bytes.size());
 }
 bool Emulator::startImage(const uint8_t*image,std::size_t size){
  std::lock_guard<std::mutex>lock(mutex_);
- if(!initialized_||!image||size==0)return false;
+ if(!initialized_)return failStartLocked("Emulator is not initialized.");
+ if(!image||size==0)return failStartLocked("ROM image is empty.");
  auto candidate=std::make_unique<loader::HomebrewMachine>();
  const auto loaded=loader::loadHomebrewImage(image,size,*candidate,saveDirectory_);
- if(!loaded||!candidate->ready())return false;
+ if(!loaded)return failStartLocked(loaded.message.empty()?"NDS header or required sections are invalid.":loaded.message);
+ if(!candidate->ready())return failStartLocked("DS memory map initialization failed.");
  auto candidateScheduler=std::make_unique<scheduler::DeterministicScheduler>();
  auto*machine=candidate.get();
  candidateScheduler->addTickListener([machine](uint64_t ticks){
@@ -66,13 +88,36 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   machine->memoryMap->displayTiming().advanceSchedulerTicks(ticks);
   machine->memoryMap->spu().advanceSchedulerTicks(ticks);
  });
- if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();
+ if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
+  return failStartLocked("Could not flush the previous cartridge save before replacing it.");
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
- framebuffer_=gpu::Framebuffer{};frameCount_=0;waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;arm9Instructions_=arm7Instructions_=0;running_=true;
+ framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
+ waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ arm9Instructions_=arm7Instructions_=0;running_=true;paused_=false;lastError_.clear();
  return true;
 }
-void Emulator::stop(){std::lock_guard<std::mutex>lock(mutex_);running_=false;if(machine_&&machine_->memoryMap)machine_->memoryMap->flushBackup();}
+void Emulator::stop(){
+ std::lock_guard<std::mutex>lock(mutex_);running_=false;paused_=false;
+ if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
+  lastError_="Could not flush cartridge save during stop.";
+}
+bool Emulator::pause(){
+ std::lock_guard<std::mutex>lock(mutex_);
+ if(!initialized_||!running_||!machine_)return false;
+ running_=false;paused_=true;
+ if(machine_->memoryMap&&!machine_->memoryMap->flushBackup())
+  lastError_="Paused, but the cartridge save could not be flushed.";
+ return true;
+}
+bool Emulator::resume(){
+ std::lock_guard<std::mutex>lock(mutex_);
+ if(!initialized_||!machine_||!paused_)return false;
+ paused_=false;running_=true;return true;
+}
+std::string Emulator::lastError()const{
+ std::lock_guard<std::mutex>lock(mutex_);return lastError_;
+}
 void Emulator::setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY){
  std::lock_guard<std::mutex>lock(mutex_);
  inputKeys_=uint16_t(keys&0x03FFu);inputExtKeys_=uint16_t(extKeys&3u);
@@ -92,10 +137,21 @@ std::uint32_t Emulator::runFrame(){
    [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_);}
   );
  }
- if(map.displayTiming().completedFrames()<target){running_=false;return 0;}
+ if(map.displayTiming().completedFrames()<target){
+  running_=false;paused_=false;lastError_="Frame execution exceeded its instruction-pair safety limit.";return 0;
+ }
  frameCount_=uint32_t(map.displayTiming().completedFrames());
+ if(!map.cartridge().error().empty()){
+  running_=false;paused_=false;lastError_="Cartridge access failed: "+map.cartridge().error();return 0;
+ }
  const auto rendered=renderer_.render(map,framebuffer_);
- if(rendered==gpu::RenderStatus::InvalidMemory){running_=false;return 0;}
+ if(rendered==gpu::RenderStatus::InvalidMemory){
+  running_=false;paused_=false;lastError_="Framebuffer rendering failed due to invalid guest memory.";return 0;
+ }
+ if(frameCount_-lastBackupFlushFrame_>=300u){
+  if(!map.flushBackup())lastError_="Periodic cartridge save flush failed.";
+  else lastBackupFlushFrame_=frameCount_;
+ }
  return frameCount_;
 }
 bool Emulator::isRunning()const{std::lock_guard<std::mutex>lock(mutex_);return running_;}

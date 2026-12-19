@@ -15,6 +15,7 @@ public:
  Emulator(const Emulator&)=delete;Emulator&operator=(const Emulator&)=delete;
  bool init();void shutdown();
  bool start(const std::string&romPath);
+ bool pause();bool resume();std::string lastError()const;
  bool startImage(const uint8_t*image,std::size_t size);
  void stop();
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
@@ -31,7 +32,10 @@ public:
  bool debugReadArm9Memory32(uint32_t address,uint32_t& value)const;
 private:
  mutable std::mutex mutex_;
- bool initialized_=false,running_=false;
+ bool initialized_=false,running_=false,paused_=false;
+ std::string lastError_;
+ uint64_t lastBackupFlushFrame_=0;
+ bool failStartLocked(std::string message);
  std::unique_ptr<loader::HomebrewMachine> machine_;
  std::unique_ptr<scheduler::DeterministicScheduler> scheduler_;
  gpu::SoftwareRenderer renderer_;
