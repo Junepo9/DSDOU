@@ -237,3 +237,49 @@ TEST_CASE("P8 BIOS LZ77 WRAM decompression expands overlapping backreferences","
  REQUIRE(bios::BiosHle::execute(0x11,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
  const char expected[]="ABABAB";for(unsigned i=0;i<6;++i){uint8_t v=0;REQUIRE(bus.read8(0x02000040+i,v,memory::CpuArm9));REQUIRE(v==uint8_t(expected[i]));}
 }
+
+TEST_CASE("P8 synthetic NitroROM ARM7 overlay loads into private WRAM and clears BSS","[p8][nitrofs][arm7]"){
+ const auto image=testdata::makeSyntheticP7HomebrewImage();loader::HomebrewMachine machine;
+ REQUIRE(loader::loadHomebrewImage(image.data(),image.size(),machine));
+ REQUIRE(machine.nitroRom.loadArm7Overlay(8).has_value());
+ REQUIRE(machine.loadArm7Overlay(8));
+ uint32_t code=0,bss=1;
+ REQUIRE(machine.arm7Bus().read32(0x03800020,code,memory::CpuArm7));
+ REQUIRE(machine.arm7Bus().read32(0x03800024,bss,memory::CpuArm7));
+ REQUIRE(code==0x44332211u);REQUIRE(bss==0u);
+}
+
+TEST_CASE("P8 card-ready event services ARM9 cartridge DMA from CARD_DATA port","[p8][dma][cartridge]"){
+ memory::DsMemoryMap map;std::vector<uint8_t> rom(0x9000,0);
+ rom[0x8800]=0x11;rom[0x8801]=0x22;rom[0x8802]=0x33;rom[0x8803]=0x44;
+ rom[0x8804]=0x55;rom[0x8805]=0x66;rom[0x8806]=0x77;rom[0x8807]=0x88;
+ REQUIRE(map.loadCartridgeImage(rom.data(),rom.size()));
+ map.arm9Dma().writeSource(3,0x04100010);map.arm9Dma().writeDestination(3,0x02000100);
+ map.arm9Dma().writeControl(3,0x80000000u|(5u<<27)|(1u<<26)|(2u<<23)|2u);
+ auto& bus=map.arm9Bus();
+ REQUIRE(bus.write32(0x040001A4,0x81000000u,memory::CpuArm9));
+ REQUIRE(bus.write32(0x040001A8,0x880000B7u,memory::CpuArm9));
+ REQUIRE(bus.write32(0x040001AC,0,memory::CpuArm9));
+ uint32_t first=0,second=0;
+ REQUIRE(bus.read32(0x02000100,first,memory::CpuArm9));
+ REQUIRE(bus.read32(0x02000104,second,memory::CpuArm9));
+ REQUIRE(first==0x44332211u);REQUIRE(second==0x88776655u);
+ REQUIRE(map.arm9Dma().completedTransfers()==1);
+}
+
+TEST_CASE("P8 save-device detection chooses Flash SRAM and EEPROM profiles and persists metadata","[p8][backup][detection]"){
+ auto marker=[](const char*text){std::vector<uint8_t> image(128,0);std::copy(text,text+std::char_traits<char>::length(text),image.begin()+16);return image;};
+ const auto flash=marker("FLASH1M_V");auto fp=p7::detectBackupProfile(flash.data(),flash.size());
+ REQUIRE(fp.markerMatched);REQUIRE(fp.type==p7::BackupType::Flash);REQUIRE(fp.size==131072);
+ const auto sram=marker("SRAM_V");auto sp=p7::detectBackupProfile(sram.data(),sram.size());
+ REQUIRE(sp.markerMatched);REQUIRE(sp.type==p7::BackupType::Sram);REQUIRE(sp.size==32768);
+ const auto eeprom=marker("EEPROM_512_V");auto ep=p7::detectBackupProfile(eeprom.data(),eeprom.size());
+ REQUIRE(ep.markerMatched);REQUIRE(ep.type==p7::BackupType::Eeprom);REQUIRE(ep.size==512);
+ const auto root=std::filesystem::temp_directory_path()/"dsdou-p8-save-detect";
+ std::filesystem::remove_all(root);memory::DsMemoryMap map;map.setSaveDirectory(root);
+ std::vector<uint8_t> image(0x9000,0);std::copy("FLASH1M_V","FLASH1M_V"+9,image.begin()+0x100);
+ REQUIRE(map.loadCartridgeImage(image.data(),image.size()));
+ REQUIRE(map.backup().type()==p7::BackupType::Flash);REQUIRE(map.backup().size()==131072);
+ bool metadata=false;for(const auto&entry:std::filesystem::directory_iterator(root))if(entry.path().extension()==".meta")metadata=true;
+ REQUIRE(metadata);std::filesystem::remove_all(root);
+}
