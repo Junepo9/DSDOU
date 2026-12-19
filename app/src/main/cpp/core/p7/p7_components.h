@@ -60,7 +60,7 @@ struct OverlayImage {uint32_t id=0,ramAddress=0,bssSize=0;std::vector<uint8_t> b
 class NitroRom {
 public:
  bool open(std::vector<uint8_t> image){
-  files_.clear();overlays_.clear();image_=std::move(image);
+  files_.clear();overlays_.clear();directoryChildren_.clear();directoryFiles_.clear();image_=std::move(image);
   if(image_.size()<0x200)return false;
   const uint32_t fo=detail::u32(image_,0x40),fs=detail::u32(image_,0x44);
   const uint32_t ao=detail::u32(image_,0x48),as=detail::u32(image_,0x4C);
@@ -130,7 +130,7 @@ private:
 enum class BackupType:uint8_t{Eeprom,Sram,Flash};
 class BackupMemory {
 public:
- BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){valid_=size>=512&&size<=8*1024*1024;}
+ BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){valid_=size==512||size==8192||size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;}
  bool valid()const{return valid_;}
  uint8_t status()const{return uint8_t((wel_?2u:0u)|(writeProtect_?0x0Cu:0u));}
  void setWriteProtected(bool v){writeProtect_=v;}
@@ -143,7 +143,7 @@ public:
   if(command_==0x03||command_==0x02){
    if(pos_<2){address_=(address_<<8)|v;++pos_;return 0xFF;}
    const size_t a=(address_+pos_-2)%data_.size();
-   if(command_==0x03)return data_[a];
+   if(command_==0x03){++pos_;return data_[a];}
    pending_.push_back({a,v});++pos_;return 0xFF;
   }
   return 0xFF;
