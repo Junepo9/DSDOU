@@ -17,7 +17,8 @@ struct HomebrewMachine{
  std::shared_ptr<memory::RamRegion> arm7PrivateWram;
  cpu::Arm9State arm9;cpu::Arm7State arm7;rom::NdsHeader header{};
  p7::NitroRom nitroRom;
- bool loadOverlay(uint32_t overlayId);\n bool loadArm7Overlay(uint32_t overlayId);
+ bool loadOverlay(uint32_t overlayId);
+ bool loadArm7Overlay(uint32_t overlayId);
  HomebrewMachine();
  bool ready()const{return memoryMap&&memoryMap->ready();}
  memory::MemoryBus& arm9Bus(){return memoryMap->arm9Bus();}
