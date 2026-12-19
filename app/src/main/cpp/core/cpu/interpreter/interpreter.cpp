@@ -290,7 +290,7 @@ offset_ready:
  if(load){
   if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);
   if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
-  if(rd==15){c.writePc(value);return result(c,StepStatus::Branch,3,raw);}c.r[rd]=value;
+  if(rd==15){if constexpr(std::is_same_v<S,Arm9State>)c.setThumbMode((value&1u)!=0);c.writePc(value);return result(c,StepStatus::Branch,3,raw);}c.r[rd]=value;
  }else{
   value=rd==15?at+12:c.r[rd];ok=byte?bus.write8(address,uint8_t(value),kind):bus.write32(address,value,kind);
   if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
