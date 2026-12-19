@@ -1,5 +1,7 @@
 #include "ds_memory_map.h"
 #include <cstdio>
+#include <iomanip>
+#include <sstream>
 #include <utility>
 namespace dsdou::memory {
 namespace {
@@ -66,6 +68,7 @@ DsMemoryMap::DsMemoryMap(){
  arm7Vram_=std::make_shared<RamRegion>(0x40000);
  cartRom_=std::make_shared<RamRegion>(0x1000000);
  cartridge_=std::make_unique<p7::Cartridge>();
+ backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,std::filesystem::path("files/dsdou/saves/default.sav"));
  cartSram_=std::make_shared<RamRegion>(0x10000);
  arm9Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm9,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(3+i));});
  arm7Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm7,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(3+i));});
@@ -176,6 +179,18 @@ DsMemoryMap::DsMemoryMap(){
    [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i]=uint8_t(v>>(i*8));return true;});
   registry.registerRegister(0x1AC,MmioWidth32,mask,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
    [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i+4]=uint8_t(v>>(i*8));return cartridge_->writeCommand(cardCommand_);});
+  registry.registerRegister(0x1A0,MmioWidth16,mask,true,false,
+   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(auxSpiCnt_&~0x80u);return true;},
+   [this](unsigned,uint32_t,AccessKind,uint32_t v){const uint16_t next=uint16_t(v&0xE0C3u);
+    if((auxSpiCnt_&0x8000u)&&(!(next&0x8000u)||!(next&0x40u)))backup_->commitTransaction();
+    auxSpiCnt_=next;return true;});
+  registry.registerRegister(0x1A2,MmioWidth8,mask,true,false,
+   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=auxSpiData_;return true;},
+   [this](unsigned,uint32_t,AccessKind,uint32_t v){
+    if((auxSpiCnt_&0xA000u)==0xA000u){auxSpiData_=backup_->transfer(uint8_t(v));if((auxSpiCnt_&0x40u)==0)backup_->commitTransaction();}
+    else auxSpiData_=0xFFu;
+    return true;});
+
  };
  registerCart(arm9Mmio_,MmioArm9);registerCart(arm7Mmio_,MmioArm7);
 
@@ -398,6 +413,12 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  std::vector<uint8_t> copy(image,image+size);
  if(!cartridge_->load(copy))return false;
  for(std::size_t i=0;i<size;++i)if(!cartRom_->write(uint32_t(i),1,CpuArm9,copy[i]))return false;
+ uint64_t hash=1469598103934665603ull;
+ for(uint8_t b:copy){hash^=b;hash*=1099511628211ull;}
+ std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<hash<<".sav";
+ const auto path=std::filesystem::path("files/dsdou/saves")/name.str();
+ backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,path);
+ std::error_code ec;if(std::filesystem::exists(path,ec)&&!ec)backup_->load();
  return true;
 }
 }
