@@ -123,6 +123,33 @@ TEST_CASE("NDS header parser rejects entry outside loaded binary and malformed s
  image=makeSyntheticNdsImage();put32(image,0x44,0xFFFFFFFF);put16(image,0x15E,testCrc16(image.data(),0x15E));parsed=rom::parseNdsHeader(image.data(),image.size());REQUIRE_FALSE(parsed);REQUIRE(parsed.error==rom::HeaderError::FntSectionOutOfBounds);
 }
 
+
+TEST_CASE("NDS parser disables malformed optional tables without rejecting executable sections") {
+ auto image=makeSyntheticNdsImage();
+ put32(image,0x40,0xFFFFFFF0u);put32(image,0x44,0x20);
+ put32(image,0x48,0xFFFFFFF0u);put32(image,0x4C,0x20);
+ put32(image,0x50,0xFFFFFFF0u);put32(image,0x54,0x20);
+ put32(image,0x58,0xFFFFFFF0u);put32(image,0x5C,0x20);
+ const auto parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ CHECK(parsed.header.fnt.size==0);
+ CHECK(parsed.header.fat.size==0);
+ CHECK(parsed.header.arm9Overlay.size==0);
+ CHECK(parsed.header.arm7Overlay.size==0);
+ CHECK(parsed.message.find("optional")!=std::string::npos);
+}
+TEST_CASE("P3 loader continues when optional NitroROM filesystem metadata is malformed") {
+ auto image=makeSyntheticNdsImage();
+ put32(image,0x200,0xFFFFFFFFu);
+ put16(image,0x206,1);
+ loader::HomebrewMachine machine;
+ const auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
+ REQUIRE(loaded);
+ CHECK(machine.arm9.currentPc()==0x02000000u);
+ CHECK(machine.arm7.currentPc()==0x03800000u);
+ CHECK(loaded.message.find("optional NitroROM")!=std::string::npos);
+}
+
 #include "loader/homebrew_loader.h"
 TEST_CASE("P3 loader maps architectural RAM and copies ARM9 and ARM7 binaries"){
  auto image=makeSyntheticNdsImage();loader::HomebrewMachine machine;auto loaded=loader::loadHomebrewImage(image.data(),image.size(),machine);
