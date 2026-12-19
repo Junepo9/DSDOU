@@ -222,3 +222,18 @@ TEST_CASE("P8 interpreter converts invalid instruction and data accesses to abor
  REQUIRE(fetch.cpsr.mode()==cpu::ProcessorMode::Abort);REQUIRE(fetch.currentPc()==0xFFFF000Cu);
  REQUIRE(fetch.r[14]==0x03000004u);
 }
+
+TEST_CASE("P8 BIOS LZ77 WRAM decompression expands overlapping backreferences","[p8][bios][lz77]"){
+ auto ram=std::make_shared<memory::RamRegion>(0x400);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);
+ REQUIRE(bus.map(0x02000000,ram));
+ REQUIRE(bus.write32(0x02000000,0x00000610,memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000004,0x20,memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000005,'A',memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000006,'B',memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000007,0x10,memory::CpuArm9));
+ REQUIRE(bus.write8(0x02000008,0x01,memory::CpuArm9));
+ std::array<uint32_t,16> r{};r[0]=0x02000000;r[1]=0x02000040;
+ interrupts::IrqController irq;
+ REQUIRE(bios::BiosHle::execute(0x11,r,bus,memory::CpuArm9,irq).status==bios::HleStatus::Handled);
+ const char expected[]="ABABAB";for(unsigned i=0;i<6;++i){uint8_t v=0;REQUIRE(bus.read8(0x02000040+i,v,memory::CpuArm9));REQUIRE(v==uint8_t(expected[i]));}
+}
