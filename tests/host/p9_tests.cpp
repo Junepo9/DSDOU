@@ -157,7 +157,7 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
  REQUIRE(bus.write16(0x0700001E,0x0200,memory::CpuArm9)); // PD=2.0
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
- REQUIRE(frame.pixels[0]==0xFF0000FFu); // scaled sprite is centered in its bounds
- REQUIRE(frame.pixels[4]==0xFFFF0000u);
- REQUIRE(frame.pixels[7]==0xFF0000FFu); // inverse scale maps outside source sprite
+ REQUIRE(frame.pixels[4u*256u]==0xFF0000FFu); // scaled sprite is centered in its bounds
+ REQUIRE(frame.pixels[4u*256u+4u]==0xFFFF0000u);
+ REQUIRE(frame.pixels[4u*256u+6u]==0xFF0000FFu); // inverse scale maps outside source sprite
 }
