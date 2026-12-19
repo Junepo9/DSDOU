@@ -436,3 +436,10 @@ TEST_CASE("P8 ARM9 LDR-to-PC performs interworking while ARM7 retains ARM state"
  REQUIRE(cpu::interp::stepArm(arm7,f.bus,memory::CpuArm7).status==cpu::interp::StepStatus::Branch);
  REQUIRE_FALSE(arm7.cpsr.t());REQUIRE(arm7.currentPc()==0x02000020);
 }
+
+TEST_CASE("P8 clean-room exception vector pages are mapped for ARM9 low/high and ARM7 low vectors","[p8][exceptions][memory]"){
+ memory::DsMemoryMap map;uint32_t value=0;
+ REQUIRE(map.arm9Bus().read32(0x00000018,value,memory::CpuArm9));REQUIRE(value==0xEAFFFFFEu);
+ REQUIRE(map.arm9Bus().read32(0xFFFF0018,value,memory::CpuArm9));REQUIRE(value==0xEAFFFFFEu);
+ REQUIRE(map.arm7Bus().read32(0x00000018,value,memory::CpuArm7));REQUIRE(value==0xEAFFFFFEu);
+}
