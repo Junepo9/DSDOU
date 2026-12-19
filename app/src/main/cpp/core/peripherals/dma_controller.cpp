@@ -36,9 +36,12 @@ unsigned DmaController::startTiming(uint32_t control) const {
 bool DmaController::eventMatches(uint32_t control, DmaStartEvent event) const {
     const unsigned timing = startTiming(control);
     if (timing == 1u) return event == DmaStartEvent::VBlank;
-    // H-Blank is a supported ARM9 event. ARM7 timing value 2 is cartridge DMA.
-    if (cpu_ == interrupts::CpuId::Arm9 && timing == 2u)
-        return event == DmaStartEvent::HBlank;
+    if (cpu_ == interrupts::CpuId::Arm9) {
+        if (timing == 2u) return event == DmaStartEvent::HBlank;
+        if (timing == 5u) return event == DmaStartEvent::Cartridge;
+    } else if (timing == 2u) {
+        return event == DmaStartEvent::Cartridge;
+    }
     return false;
 }
 
