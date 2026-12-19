@@ -114,7 +114,7 @@ TEST_CASE("P8 ARM MRS MSR and SWP preserve architectural register semantics","[p
  f.arm(0x02000000,0xE10F0000); // MRS r0,CPSR
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==c.getCpsr());
- c.r[1]=0xA0000000u;
+ c.r[1]=0xC0000000u;
  f.arm(0x02000004,0xE128F001); // MSR CPSR_f,r1
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.cpsr.n());REQUIRE(c.cpsr.z());REQUIRE_FALSE(c.cpsr.c());REQUIRE_FALSE(c.cpsr.v());
