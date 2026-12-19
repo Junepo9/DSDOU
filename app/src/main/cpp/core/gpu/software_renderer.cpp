@@ -206,12 +206,13 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
 }
 
 RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
- std::vector<uint32_t>& pixels){
+ std::vector<uint32_t>& pixels,const std::vector<uint32_t>* threeD=nullptr){
  pixels.assign(Framebuffer::kWidth*Framebuffer::kHeight,0xFFFFFFFFu);
  if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
  if(((dispcnt>>16)&3u)!=1u)return RenderStatus::UnsupportedMode;
  const uint32_t mode=dispcnt&7u;
- if(mode>5u)return RenderStatus::UnsupportedMode;
+ if(mode>(engineB?5u:6u))return RenderStatus::UnsupportedMode;
+ if(engineB&&mode==6u)return RenderStatus::UnsupportedMode;
  const uint32_t bgBase=engineB?kEngineBBgVram:kEngineABgVram;
  const uint32_t paletteBase=engineB?0x05000400u:0x05000000u;
  const uint32_t regBase=engineB?0x04001000u:0x04000000u;
@@ -284,7 +285,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
    const uint8_t windowMask=windowMasks[y*Framebuffer::kWidth+x];
    for(unsigned bg=0;bg<4;++bg){
     if(!enabled[bg]||(windowMask&(1u<<bg))==0)continue;
-    bool textLayer=false,bitmapLayer=false;
+    bool textLayer=false,bitmapLayer=false,threeDLayer=false;
     switch(mode){
      case 0:textLayer=true;break;
      case 1:textLayer=bg<=2u;affineLayer[bg]=bg==3u;break;
@@ -292,14 +293,20 @@ RenderStatus renderEngine(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,
      case 3:textLayer=bg<=2u;bitmapLayer=bg==3u;break;
      case 4:textLayer=bg<=1u;affineLayer[bg]=bg==2u;bitmapLayer=bg==3u;break;
      case 5:textLayer=bg<=1u;bitmapLayer=bg>=2u;break;
+     case 6:threeDLayer=bg==0u;if(bg==2u)unsupported=true;break;
      default:break;
     }
-    if(bg==0u&&!engineB&&(dispcnt&(1u<<3)))textLayer=false;
-    if(!textLayer&&!bitmapLayer&&!affineLayer[bg])continue;
+    if(bg==0u&&!engineB&&(dispcnt&(1u<<3))&&mode!=6u){textLayer=false;threeDLayer=true;}
+    if(!textLayer&&!bitmapLayer&&!affineLayer[bg]&&!threeDLayer)continue;
     uint32_t sx=x,sy=y;
     if(cnt[bg]&(1u<<6)){const uint32_t mh=(mosaic&15u)+1u,mv=((mosaic>>4)&15u)+1u;sx=(sx/mh)*mh;sy=(sy/mv)*mv;}
     PixelSample sample{};bool ok=true;
-    if(affineLayer[bg]){
+    if(threeDLayer){
+     if(threeD&&threeD->size()==pixels.size()){
+      const uint32_t value=(*threeD)[y*Framebuffer::kWidth+x];
+      sample.visible=(value>>24)!=0;sample.color=value;
+     }
+    }else if(affineLayer[bg]){
      const int64_t fx=reference[bg][0]+int64_t(affine[bg][0])*sx+int64_t(affine[bg][1])*sy;
      const int64_t fy=reference[bg][1]+int64_t(affine[bg][2])*sx+int64_t(affine[bg][3])*sy;
      ok=sampleAffineTilePixel(bus,charBase[bg],mapBase[bg],paletteBase,cnt[bg],fx,fy,sample);
@@ -345,9 +352,11 @@ RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer
  uint32_t dispcntA=0,dispcntB=0;
  if(!bus.read32(0x04000000,dispcntA,memory::CpuArm9)||
     !bus.read32(0x04001000,dispcntB,memory::CpuArm9))return RenderStatus::InvalidMemory;
- const auto top=renderEngine(bus,false,dispcntA,frame.pixels);
+ std::vector<uint32_t> threeD;
+ map.geometryEngine().render(bus,threeD,map.clearColor3d(),map.clearDepth3d());
+ const auto top=renderEngine(bus,false,dispcntA,frame.pixels,&threeD);
  if(top==RenderStatus::InvalidMemory)return top;
- const auto bottom=renderEngine(bus,true,dispcntB,frame.bottomPixels);
+ const auto bottom=renderEngine(bus,true,dispcntB,frame.bottomPixels,nullptr);
  if(bottom==RenderStatus::InvalidMemory)return bottom;
  return (top==RenderStatus::UnsupportedMode||bottom==RenderStatus::UnsupportedMode)
   ?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
