@@ -30,6 +30,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  if(encryption.secureAreaPresent){
   if(encryption.secureAreaIdPlaintext)securityWarning="Secure Area ID is plaintext; no KEY1 ID decryption is required. ";
   else if(encryption.secureAreaIdDestroyed)securityWarning="Secure Area ID has the BIOS-processed marker. ";
+  else if(encryption.secureAreaZeroFillBypass)securityWarning+=encryption.secureAreaBypassEntrySafe?"Secure Area zero-fill BIOS-safe bypass detected; ARM9 entry is beyond the destroyed prefix. ":"Secure Area is zero-filled but ARM9 entry overlaps the BIOS-destroyed prefix. ";
   else if(encryption.key1MayBeRequired)securityWarning="Secure Area ID is not plaintext; KEY1 may be required. No decryption/bypass was performed; use a legally decrypted/normalized image. ";
  }
  if(encryption.key2TransportRelevant)securityWarning+="KEY2 is per-session cartridge transport; static ROM data cannot confirm session negotiation. ";

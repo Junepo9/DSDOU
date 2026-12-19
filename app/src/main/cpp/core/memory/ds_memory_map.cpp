@@ -575,7 +575,8 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  std::ostringstream legacyName;legacyName<<std::hex<<std::setw(16)<<std::setfill('0')<<legacyHash<<".sav";
  const auto legacyPath=saveDirectory_/legacyName.str();
  std::error_code migrationError;std::filesystem::create_directories(saveDirectory_,migrationError);
- if(migrationError){cartridgeLoadError_="could not create save directory for SHA-256 identity";return false;}
+ // If the directory is unavailable, preserve P10 startImage semantics:
+ // load the machine and report the write failure when the save is flushed.
  auto migrate=[&](const std::filesystem::path&source,const std::filesystem::path&destination){
   std::error_code ec;const bool sourceExists=std::filesystem::exists(source,ec);if(ec)return false;if(!sourceExists)return true;
   const bool destinationExists=std::filesystem::exists(destination,ec);if(ec)return false;if(destinationExists)return true;
@@ -585,7 +586,7 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
   if(ec){const auto failure=ec;std::error_code ignored;std::filesystem::remove(temporary,ignored);ec=failure;return false;}
   return true;
  };
- if(!migrate(legacyPath,path)||!migrate(std::filesystem::path(legacyPath.string()+".meta"),meta)){
+ if(!migrationError&&(!migrate(legacyPath,path)||!migrate(std::filesystem::path(legacyPath.string()+".meta"),meta))){
   cartridgeLoadError_="could not migrate legacy FNV-1a save to canonical SHA-256 path";return false;
  }
  p7::BackupProfile profile=p7::detectBackupProfile(copy.data(),copy.size());

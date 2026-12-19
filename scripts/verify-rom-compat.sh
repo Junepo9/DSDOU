@@ -10,6 +10,7 @@ static_checks() {
   grep -Fq 'sha256Hex(copy.data(),copy.size())' app/src/main/cpp/core/memory/ds_memory_map.cpp
   grep -Fq 'loadRomFile(path,romDirectory,imported,error)' app/src/main/cpp/core/emulator.cpp
   grep -Fq 'inspectEncryption(image,size)' app/src/main/cpp/core/loader/homebrew_loader.cpp
+  grep -Fq 'secureAreaBypassEntrySafe' app/src/main/cpp/core/rom/rom_image.cpp
   grep -Fq 'KEY2 is a per-session cartridge transfer stream' app/src/main/cpp/core/rom/rom_image.cpp
   grep -Fq 'Native ROM import canonicalizes raw ZIP and GZIP inputs' tests/host/p10_tests.cpp
   grep -Fq 'Native Emulator file path starts ZIP and GZIP' tests/host/p10_tests.cpp

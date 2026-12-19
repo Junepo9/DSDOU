@@ -662,7 +662,7 @@ Compatibility normalization is confined to core/rom, core/loader, core/p7 and th
 
 ### Secure Area, KEY1, KEY2 and DSi Modcrypt
 
-- The loader identifies a Secure Area candidate from the ARM9 source range and checks the first eight bytes for the plaintext encryObj ID or BIOS-processed E7FFDEFF marker. Other IDs are reported as potentially KEY1-protected, not conclusively encrypted or decrypted automatically.
+- The loader identifies a Secure Area candidate from the ARM9 source range and checks the first eight bytes for the plaintext encryObj ID or BIOS-processed E7FFDEFF marker. An all-zero 0x800-byte Secure Area is recognized as the documented homebrew BIOS-safe bypass only when ARM9 entry is beyond the prefix BIOS overwrites. Other IDs are reported as potentially KEY1-protected, not conclusively encrypted or decrypted automatically.
 - KEY2 is a per-session cartridge transfer stream, not a static ciphertext marker in a ROM file. The loader reports that KEY2 transport may be relevant but cannot infer successful negotiation from static bytes.
 - DSi unit-code and Modcrypt flag/region metadata are detected and region bounds checked. AES-CTR Modcrypt decryption is not implemented.
 - There is no retail KEY1/KEY2 or DSi Modcrypt decryption, no BIOS/key-table bundling, and no bypass that pretends encrypted instructions are plaintext. The supported legal route is to use homebrew or a user-owned image already lawfully decrypted/normalized with tools and keys the user is authorized to use. DSDOU validates structure; it does not provide keys or decrypt retail content.

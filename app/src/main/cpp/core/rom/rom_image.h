@@ -15,6 +15,8 @@ struct EncryptionInfo {
  bool secureAreaPresent=false;
  bool secureAreaIdPlaintext=false;
  bool secureAreaIdDestroyed=false;
+ bool secureAreaZeroFillBypass=false;
+ bool secureAreaBypassEntrySafe=false;
  bool key1MayBeRequired=false;
  bool key2TransportRelevant=false;
  bool dsiUnitCode=false;
