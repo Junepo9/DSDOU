@@ -163,3 +163,26 @@ TEST_CASE("P9 affine OBJ applies the OAM 8.8 matrix to the sprite bounding box",
  REQUIRE(frame.pixels[4u*256u+4u]==0xFFFF0000u);
  REQUIRE(frame.pixels[4u*256u+6u]==0xFF0000FFu); // inverse scale maps outside source sprite
 }
+
+TEST_CASE("P9 3D geometry FIFO parses commands and rasterizes a depth-tested triangle","[p9][3d][fifo][raster]"){
+ memory::DsMemoryMap map;auto&bus=map.arm9Bus();
+ REQUIRE(bus.write16(0x04000240,0x0081,memory::CpuArm9)); // BG A VRAM for 2D backdrop path
+ REQUIRE(bus.write32(0x04000000,(1u<<16)|(1u<<8)|(1u<<3),memory::CpuArm9)); // BG0 selects 3D
+ REQUIRE(bus.write32(0x04000350,(31u<<16)|0x7C00u,memory::CpuArm9)); // opaque blue clear plane
+ REQUIRE(bus.write16(0x04000354,0x7FFFu,memory::CpuArm9));
+ auto fifo=[&](uint32_t word){REQUIRE(bus.write32(0x04000400,word,memory::CpuArm9));};
+ fifo(0x00000015u); // MTX_IDENTITY
+ fifo(0x00000010u);fifo(1u); // MTX_MODE=position
+ fifo(0x00000015u); // identity position matrix
+ fifo(0x00000020u);fifo(0x001Fu); // red vertex color
+ fifo(0x00000029u);fifo((1u<<6)|(1u<<7)|(31u<<16)); // front/back, opaque
+ fifo(0x00000040u);fifo(0u); // BEGIN_VTXS triangles
+ fifo(0x00000023u);fifo(0xFFF8FFF8u);fifo(0u); // (-0.5,-0.5,0)
+ fifo(0x00000023u);fifo(0xFFF80008u);fifo(0u); // (+0.5,-0.5,0)
+ fifo(0x00000023u);fifo(0x0008FFF8u);fifo(0u); // (0,+0.5,0)
+ fifo(0x00000041u); // END_VTXS
+ gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels[96u*256u+128u]==0xFFFF0000u);
+ REQUIRE(frame.pixels[0]==0xFF0000FFu);
+}
