@@ -48,12 +48,12 @@ namespace dsdou::loader {
 bool HomebrewMachine::loadOverlay(uint32_t overlayId){
  const auto overlay=nitroRom.loadOverlay(overlayId);
  if(!overlay||!memoryMap)return false;
- const uint64_t end=uint64_t(overlay->ramAddress)+overlay->bytes.size()+overlay->bssSize;
+ const uint64_t end=uint64_t(overlay->ramAddress)+overlay->ramSize;
  if(overlay->ramAddress<0x02000000u||end>0x02400000ull||end<=overlay->ramAddress)return false;
  for(size_t i=0;i<overlay->bytes.size();++i)
   if(!arm9Bus().write8(overlay->ramAddress+uint32_t(i),overlay->bytes[i],memory::CpuArm9))return false;
- for(uint32_t i=0;i<overlay->bssSize;++i)
-  if(!arm9Bus().write8(overlay->ramAddress+uint32_t(overlay->bytes.size())+i,0,memory::CpuArm9))return false;
+ for(uint32_t i=uint32_t(overlay->bytes.size());i<overlay->ramSize;++i)
+  if(!arm9Bus().write8(overlay->ramAddress+i,0,memory::CpuArm9))return false;
  return true;
 }
 }
