@@ -364,3 +364,17 @@ TEST_CASE("P8 LDM STM user-bank forms and LDM exception return restore SPSR","[p
  REQUIRE(c.cpsr.mode()==cpu::ProcessorMode::Supervisor);REQUIRE(c.r[1]==0xABCDEF01);
  REQUIRE(c.currentPc()==0x02000080);REQUIRE(c.r[0]==0x02000128);
 }
+
+TEST_CASE("P8 ARM7 cartridge-slot DMA timing 2 reads CARD_DATA into main RAM","[p8][dma][arm7]"){
+ memory::DsMemoryMap map;std::vector<uint8_t> rom(0x9000,0);
+ rom[0x8800]=0x12;rom[0x8801]=0x34;rom[0x8802]=0x56;rom[0x8803]=0x78;
+ REQUIRE(map.loadCartridgeImage(rom.data(),rom.size()));
+ map.arm7Dma().writeSource(3,0x04100010);map.arm7Dma().writeDestination(3,0x02000100);
+ map.arm7Dma().writeControl(3,0x80000000u|(2u<<28)|(1u<<26)|(2u<<23)|1u);
+ auto& bus=map.arm7Bus();
+ REQUIRE(bus.write32(0x040001A4,0x81000000u,memory::CpuArm7));
+ REQUIRE(bus.write32(0x040001A8,0x880000B7u,memory::CpuArm7));
+ REQUIRE(bus.write32(0x040001AC,0,memory::CpuArm7));
+ uint32_t value=0;REQUIRE(bus.read32(0x02000100,value,memory::CpuArm7));
+ REQUIRE(value==0x78563412u);REQUIRE(map.arm7Dma().completedTransfers()==1);
+}
