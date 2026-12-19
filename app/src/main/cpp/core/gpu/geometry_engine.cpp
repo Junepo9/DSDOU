@@ -25,7 +25,7 @@ GeometryEngine::Matrix GeometryEngine::identity(){
 GeometryEngine::GeometryEngine(){reset();}
 void GeometryEngine::reset(){
  projection_=position_=vector_=texture_=identity();
- projectionStack_.clear();positionStack_.clear();vectorStack_.clear();textureStack_.clear();
+ projectionStack_.clear();positionStack_.clear();vectorStack_.clear();textureStack_.clear();unsupportedTextureSeen_=false;
  matrixMode_=primitiveMode_=0;currentColor_=0xFFFFFFFFu;
  polygonAttributes_=(31u<<16)|(1u<<6)|(1u<<7);
  textureParam_=paletteBase_=0;viewport_=0xBFFF0000u;
@@ -70,7 +70,7 @@ void GeometryEngine::pumpCommands(){
   const uint8_t command=queuedCommands_.front();queuedCommands_.pop_front();
   if(command==0)continue;
   const int count=parameterCount(command);
-  if(count<0){unsupported_=true;continue;}
+  if(count<0)continue; // Invalid packed command IDs are hardware NOP padding.
   if(count==0){dispatch(command,{});continue;}
   pendingCommand_=command;pendingCount_=unsigned(count);pendingParameters_.clear();
  }
