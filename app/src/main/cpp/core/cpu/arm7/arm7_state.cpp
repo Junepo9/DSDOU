@@ -12,17 +12,46 @@ void Arm7State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
 CpuControlStatus Arm7State::readCp15(uint32_t,uint32_t&)const{return CpuControlStatus::NotPresent;}
 CpuControlStatus Arm7State::writeCp15(uint32_t,uint32_t){return CpuControlStatus::NotPresent;}
 ExceptionEntryStatus Arm7State::enterException(ExceptionKind kind){
- const bool irq=kind==ExceptionKind::Irq, swi=kind==ExceptionKind::SoftwareInterrupt;
- if(!irq&&!swi)return ExceptionEntryStatus::NotImplemented;
- const uint32_t oldCpsr=cpsr.value,oldPc=r[15];const bool thumb=(oldCpsr&(1u<<5))!=0;
- const ProcessorMode target=irq?ProcessorMode::Irq:ProcessorMode::Supervisor;setMode(target);
- if(irq){banked.spsr_irq=oldCpsr;r[14]=oldPc+4u;}else{banked.spsr_svc=oldCpsr;r[14]=oldPc+(thumb?2u:4u);}
- cpsr.value=(oldCpsr&~0x3Fu)|static_cast<uint32_t>(target)|(1u<<7);r[15]=irq?0x18u:0x08u;
+ ProcessorMode target;uint32_t vector,lrOffset;bool setFiqMask=false;
+ switch(kind){
+ case ExceptionKind::UndefinedInstruction:target=ProcessorMode::Undefined;vector=0x04;lrOffset=cpsr.t()?2u:4u;break;
+ case ExceptionKind::SoftwareInterrupt:target=ProcessorMode::Supervisor;vector=0x08;lrOffset=cpsr.t()?2u:4u;break;
+ case ExceptionKind::PrefetchAbort:target=ProcessorMode::Abort;vector=0x0C;lrOffset=4u;break;
+ case ExceptionKind::DataAbort:target=ProcessorMode::Abort;vector=0x10;lrOffset=8u;break;
+ case ExceptionKind::Irq:target=ProcessorMode::Irq;vector=0x18;lrOffset=4u;break;
+ case ExceptionKind::Fiq:target=ProcessorMode::Fiq;vector=0x1C;lrOffset=4u;setFiqMask=true;break;
+ default:return ExceptionEntryStatus::NotImplemented;
+ }
+ const uint32_t oldCpsr=cpsr.value,oldPc=r[15];
+ setMode(target);
+ switch(target){
+ case ProcessorMode::Undefined:banked.spsr_und=oldCpsr;break;
+ case ProcessorMode::Supervisor:banked.spsr_svc=oldCpsr;break;
+ case ProcessorMode::Abort:banked.spsr_abt=oldCpsr;break;
+ case ProcessorMode::Irq:banked.spsr_irq=oldCpsr;break;
+ case ProcessorMode::Fiq:banked.spsr_fiq=oldCpsr;break;
+ default:break;
+ }
+ r[14]=oldPc+lrOffset;
+ cpsr.value=(oldCpsr&~0x3Fu)|static_cast<uint32_t>(target)|(1u<<7)|(setFiqMask?(1u<<6):0u);
+ r[15]=vector;
  return ExceptionEntryStatus::Entered;
 }
-ExceptionReturnStatus Arm7State::returnFromSwi(){
- if(cpsr.mode()!=ProcessorMode::Supervisor)return ExceptionReturnStatus::InvalidMode;
- const uint32_t target=r[14],saved=banked.spsr_svc;setCpsr(saved);writePc(target);
+ExceptionReturnStatus Arm7State::returnFromSwi(){return returnFromException(ExceptionKind::SoftwareInterrupt);}
+ExceptionReturnStatus Arm7State::returnFromIrq(){return returnFromException(ExceptionKind::Irq);}
+ExceptionReturnStatus Arm7State::returnFromException(ExceptionKind kind){
+ ProcessorMode expected;uint32_t saved=0,adjust=0;
+ switch(kind){
+ case ExceptionKind::UndefinedInstruction:expected=ProcessorMode::Undefined;saved=banked.spsr_und;break;
+ case ExceptionKind::SoftwareInterrupt:expected=ProcessorMode::Supervisor;saved=banked.spsr_svc;break;
+ case ExceptionKind::PrefetchAbort:expected=ProcessorMode::Abort;saved=banked.spsr_abt;adjust=4;break;
+ case ExceptionKind::DataAbort:expected=ProcessorMode::Abort;saved=banked.spsr_abt;adjust=8;break;
+ case ExceptionKind::Irq:expected=ProcessorMode::Irq;saved=banked.spsr_irq;adjust=4;break;
+ case ExceptionKind::Fiq:expected=ProcessorMode::Fiq;saved=banked.spsr_fiq;adjust=4;break;
+ default:return ExceptionReturnStatus::NotImplemented;
+ }
+ if(cpsr.mode()!=expected)return ExceptionReturnStatus::InvalidMode;
+ const uint32_t target=r[14]-adjust;setCpsr(saved);writePc(target);
  return ExceptionReturnStatus::Returned;
 }
 ExceptionReturnStatus Arm7State::returnFromIrq(){
