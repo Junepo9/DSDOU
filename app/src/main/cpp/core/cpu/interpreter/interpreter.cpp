@@ -129,6 +129,70 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
   const unsigned rd=(op>>8)&7;const uint32_t a=((at+4)&~3u)+((op&255)*4);uint32_t v=0;
   if(!bus.read32(a,v,kind))return result(c,StepStatus::InvalidAccess,0,op);c.r[rd]=v;return advance();
  }
+ // ADD/SUB SP, #imm7*4.
+ if((op&0xFF80)==0xB000||(op&0xFF80)==0xB080){
+  const uint32_t amount=(op&0x7Fu)*4u;
+  c.r[13]=(op&0x0080u)?c.r[13]-amount:c.r[13]+amount;
+  return advance();
+ }
+ // PUSH/POP register list, including LR/PC extension bit.
+ if((op&0xF600)==0xB400){
+  const bool pop=(op&0x0800u)!=0,extra=(op&0x0100u)!=0;
+  const uint32_t list=(op&0xFFu)|(extra?(1u<<(pop?15:14)):0u);
+  unsigned count=0;for(uint32_t x=list;x;x&=x-1)++count;
+  if(!pop){
+   uint32_t address=c.r[13]-count*4u;
+   for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
+    const uint32_t value=reg==15?at+4u:c.r[reg];
+    if(!bus.write32(address,value,kind))return result(c,StepStatus::InvalidAccess,0,op);
+    address+=4;
+   }
+   c.r[13]-=count*4u;return advance();
+  }
+  uint32_t address=c.r[13],pc=0;bool loadedPc=false;
+  for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
+   uint32_t value=0;if(!bus.read32(address,value,kind))return result(c,StepStatus::InvalidAccess,0,op);
+   if(reg==15){pc=value;loadedPc=true;}else c.r[reg]=value;address+=4;
+  }
+  c.r[13]=address;
+  if(loadedPc){c.writePc(pc);return result(c,StepStatus::Branch,3,op);}
+  return advance();
+ }
+ // ADD Rd,PC/SP,#imm8*4.
+ if((op&0xF000)==0xA000){
+  const unsigned rd=(op>>8)&7;const uint32_t base=(op&0x0800u)?c.r[13]:((at+4u)&~3u);
+  c.r[rd]=base+((op&0xFFu)*4u);return advance();
+ }
+ // STMIA/LDMIA Rb!,{Rlist}.
+ if((op&0xF000)==0xC000){
+  const bool load=(op&0x0800u)!=0;const unsigned rb=(op>>8)&7;const uint32_t list=op&0xFFu;
+  if(!list)return result(c,StepStatus::Unimplemented,0,op);
+  uint32_t address=c.r[rb];unsigned count=0;for(uint32_t x=list;x;x&=x-1)++count;
+  for(unsigned reg=0;reg<8;++reg)if(list&(1u<<reg)){
+   if(load){uint32_t value=0;if(!bus.read32(address,value,kind))return result(c,StepStatus::InvalidAccess,0,op);c.r[reg]=value;}
+   else if(!bus.write32(address,c.r[reg],kind))return result(c,StepStatus::InvalidAccess,0,op);
+   address+=4;
+  }
+  if(!load||!(list&(1u<<rb)))c.r[rb]=address;
+  return advance();
+ }
+ // BL/BLX long-branch prefix and suffix.
+ if((op&0xF800)==0xF000){
+  const int32_t high=int32_t((uint32_t(op&0x07FFu))<<21)>>9;
+  c.r[14]=at+4u+uint32_t(high);return advance();
+ }
+ if((op&0xF800)==0xF800||(op&0xF800)==0xE800){
+  const bool blx=(op&0xF800)==0xE800;
+  if(blx){
+   if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,op);
+   const uint32_t target=(c.r[14]+((op&0x07FFu)<<1))&~3u;
+   c.r[14]=(at+2u)|1u;c.setThumbMode(false);c.writePc(target);
+  }else{
+   const uint32_t target=c.r[14]+((op&0x07FFu)<<1);
+   c.r[14]=(at+2u)|1u;c.setThumbMode(true);c.writePc(target);
+  }
+  return result(c,StepStatus::Branch,3,op);
+ }
  // Conditional branch.
  if((op&0xF000)==0xD000){
   const unsigned cond=(op>>8)&15;const int32_t disp=int32_t(int8_t(op&255))*2;
