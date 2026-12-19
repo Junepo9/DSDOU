@@ -98,6 +98,50 @@ TEST_CASE("NDS header parser reads documented fields and validates checksums"){
  REQUIRE(parsed.header.arm7.romOffset==0x8000);REQUIRE(parsed.header.arm7.entryAddress==0x03800000);REQUIRE(parsed.header.arm7.loadAddress==0x03800000);REQUIRE(parsed.header.arm7.size==8);
  REQUIRE(parsed.header.fnt.offset==0x200);REQUIRE(parsed.header.fat.offset==0x220);REQUIRE(parsed.header.arm9Overlay.offset==0x240);REQUIRE(parsed.header.arm7Overlay.offset==0x248);
 }
+TEST_CASE("NDS parser accepts non-standard homebrew ARM9 and ARM7 ROM offsets") {
+ auto image=makeSyntheticNdsImage();
+ put32(image,0x20,0x200);
+ auto parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm9.romOffset==0x200);
+ CHECK(parsed.message.find("ARM9 ROM offset is non-standard")!=std::string::npos);
+
+ image=makeSyntheticNdsImage();
+ put32(image,0x20,0x1000);
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm9.romOffset==0x1000);
+ CHECK(parsed.message.find("ARM9 ROM offset is non-standard")!=std::string::npos);
+
+ image=makeSyntheticNdsImage();
+ put32(image,0x20,0x4000);
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm9.romOffset==0x4000);
+ CHECK(parsed.message.find("ARM9 ROM offset is non-standard")==std::string::npos);
+
+ image=makeSyntheticNdsImage();
+ put32(image,0x30,0x200);
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm7.romOffset==0x200);
+ CHECK(parsed.message.find("ARM7 ROM offset is non-standard")!=std::string::npos);
+
+ image=makeSyntheticNdsImage();
+ put32(image,0x30,0x1000);
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm7.romOffset==0x1000);
+ CHECK(parsed.message.find("ARM7 ROM offset is non-standard")!=std::string::npos);
+
+ image=makeSyntheticNdsImage();
+ put32(image,0x30,0x8000);
+ parsed=rom::parseNdsHeader(image.data(),image.size());
+ REQUIRE(parsed);
+ REQUIRE(parsed.header.arm7.romOffset==0x8000);
+ CHECK(parsed.message.find("ARM7 ROM offset is non-standard")==std::string::npos);
+}
+
 TEST_CASE("NDS title accepts null padding, lowercase, and spaces") {
  auto image=makeSyntheticNdsImage();
  const char nullPadded[12]={'A','N','G','U','N','A',0,0,0,0,0,0};
