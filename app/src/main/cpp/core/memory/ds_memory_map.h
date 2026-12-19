@@ -8,6 +8,7 @@
 #include "../p7/p7_components.h"
 #include <array>
 #include <filesystem>
+namespace dsdou::gpu { class GeometryEngine; }
 namespace dsdou::memory {
 class WindowRegion final:public Region{
 public:
@@ -39,6 +40,10 @@ public:
  bool loadCartridgeImage(const uint8_t* image,std::size_t size);
  void setSaveDirectory(std::filesystem::path path){saveDirectory_=std::move(path);}
  p7::BackupMemory& backup(){return *backup_;}
+ gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
+ const gpu::GeometryEngine& geometryEngine()const{return *geometryEngine_;}
+ uint32_t clearColor3d()const{return clearColor3d_;}
+ uint16_t clearDepth3d()const{return clearDepth3d_;}
  bool flushBackup(){return backup_&&backup_->flush();}
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
@@ -69,6 +74,9 @@ private:
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  std::unique_ptr<p7::Spu> spu_;
+ std::unique_ptr<gpu::GeometryEngine> geometryEngine_;
+ uint16_t disp3dControl_=0,clearDepth3d_=0x7FFFu;
+ uint32_t clearColor3d_=(31u<<16);
  std::unique_ptr<p7::Cartridge> cartridge_;
  std::unique_ptr<p7::BackupMemory> backup_;
  std::array<uint8_t,8> cardCommand_{};
