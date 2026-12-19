@@ -81,7 +81,9 @@
 - **Task 2 — JNI/AAudio lifecycle:** commit `231b3597b8bc55f39126f7d2c9a421e52724cabe` added JNI pause/resume/error/audio-status methods and atomic input snapshots. Green CI #540: 3,760 assertions / 205 test cases; Android arm64 passed.
 - **Task 3 — Android SAF/runtime UI:** commit `dd76305411bffc5b2968c7359c4802e640d33d78` added ACTION_OPEN_DOCUMENT import, app-private SHA-256 ROM copies, async worker lifecycle, status controls, dual-screen SurfaceView touch, and on-screen/gamepad controls. Green CI #541: 3,760 assertions / 205 test cases; Android arm64 passed.
 - **Task 4 — lifecycle JNI smoke and save-path integration:** test-first commits `f940dda464a4f65b39fd8e931b22b6b7da8eefc5`, `36e97a82d2d605c728e28c4088b9e19705068112`, and `a178e26486ee57abc376dcbf9f667cc26c4fb0f1` added JNI smoke and ROM-hash SRAM path coverage. The first fixture attempt altered the checksummed NDS header; moving the synthetic marker to offset 0x300 fixed the fixture. Smoke implementation commit `64ca4f3c1dfdc979d526f0681d3b48e6d2df3735` wired P10 lifecycle into nativeSmokeTestCore. Green CI #545: 3,768 assertions / 207 test cases (RNG seed 2049930948); Android arm64 passed.
-- **AAudio diagnostics:** commit `171b50e5b73d3f8bcd7dcf258296435e8b5bbf1c` adds stream-error and sustained ring-underrun logging. CI verification pending at the time of this ledger update.
+- **AAudio diagnostics:** commit `171b50e5b73d3f8bcd7dcf258296435e8b5bbf1c` adds stream-error and sustained ring-underrun logging. Green CI #546: 3,768 assertions / 207 test cases; Android arm64 passed.
+- **Device scripts/docs:** commit `a90e71d06138e7de0cb60f00e5cad78b114086a4` adds `verify-p10.sh`, `install-device.sh`, static contract checks, architecture/device checklist, and a 14-day APK artifact. CMake suffix parity corrections are in `e084ec8a5864ae64f5eeee9bfb819a41206ec64c` and `631c8346d694625b61ceaf1b684dc2ad7b06f08c`. Green CI #549: 3,768 assertions / 207 test cases; Android arm64 passed.
+- **Manual audit fixes:** commit `69430851ffe365cb28098013a6e6ad93cd9bcb46` prevents accidental auto-resume of the previous ROM after a successful picker selection, surfaces save-flush warnings, and stops AAudio on failed start/frame execution. Green CI #552: 3,780 assertions / 209 test cases (RNG seed 2465715912); Android arm64 passed.
 
 ### Current status
 
@@ -90,8 +92,8 @@
 - [x] SAF copy to app-private ROM storage and Android controls.
 - [x] Synthetic lifecycle smoke through Catch2 and nativeSmokeTestCore/JNI.
 - [x] ROM-hash keyed SRAM path test; existing P7 Flash/EEPROM backup tests remain in suite.
-- [ ] Device install/verification scripts and architecture documentation CI verification.
-- [ ] Manual adversarial audit closeout.
+- [x] Device install/verification scripts, architecture documentation, static checks, and APK artifact upload (CI #549).
+- [x] Manual adversarial audit and corrective fixes (CI #552).
 - [ ] Dedicated README P10 closeout after latest implementation/docs CI green.
 
 Physical Android device validation remains **unverified**. Do not claim that the picker, screen, touch, audio, lifecycle, or save persistence has been exercised on a physical phone until the user reports observations.
@@ -99,7 +101,7 @@ Physical Android device validation remains **unverified**. Do not claim that the
 
 ## Manual adversarial audit (2026-12-19)
 
-The audit was performed manually against the P10 review-focus list; GrillMe was treated as a design interview workflow, not as an automated code reviewer.
+The audit was performed manually against the P10 review-focus list. GrillMe is reserved for design interviews; no automated code-review result is claimed.
 
 Findings and dispositions:
 1. **ROM picker lifecycle:** a successful picker return could auto-resume the previous ROM, leaving the Start button unable to launch the newly selected image while the old core was running. Fixed: successful selection now clears the lifecycle auto-resume flag; cancelling the picker still resumes the previous running image.
@@ -126,3 +128,15 @@ Findings and dispositions:
 - [ ] Task 6 dedicated README P10 closeout after the final audit-fix CI is green.
 
 Physical Android device validation remains **unverified** pending the user's manual test report.
+
+
+### Exact latest P10 SHAs
+
+- Runtime UI: `dd76305411bffc5b2968c7359c4802e640d33d78`.
+- JNI lifecycle: `231b3597b8bc55f39126f7d2c9a421e52724cabe`.
+- Native lifecycle/error contract: `a751031d6c32f09a1eadb3168f39dde0de13a93d`.
+- Save-path + lifecycle smoke: `64ca4f3c1dfdc979d526f0681d3b48e6d2df3735`, with tests in `f940dda464a4f65b39fd8e931b22b6b7da8eefc5`, `36e97a82d2d605c728e28c4088b9e19705068112`, `a178e26486ee57abc376dcbf9f667cc26c4fb0f1`, `8c611894a6be66c839252b3c03be13304054c44c`, and `9d2c225574c88a342e95fc5e8b413fb556502425`.
+- AAudio diagnostics: `171b50e5b73d3f8bcd7dcf258296435e8b5bbf1c`.
+- Device scripts/docs: `a90e71d06138e7de0cb60f00e5cad78b114086a4`.
+- Latest audited implementation HEAD: `69430851ffe365cb28098013a6e6ad93cd9bcb46`.
+- P10 closeout README is intentionally not yet committed.

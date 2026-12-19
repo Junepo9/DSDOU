@@ -2,7 +2,7 @@
 
 ## Current milestone: P10 Android runtime
 
-P9's dual-engine 2D composition and ARM9 3D geometry/rendering foundation is complete within its documented subset and was verified by [CI run #534](https://github.com/Junepo9/DSDOU/actions/runs/50495823133): 3,737 assertions in 202 test cases, plus the Android arm64 APK build. P10 builds on that baseline with SAF ROM import, asynchronous Android runtime controls, lifecycle-safe SurfaceView/AAudio wiring, and app-private backup persistence. The P10 runtime is implemented in slices and CI-verified; physical Android 10 device validation remains pending user observation.
+P9's dual-engine 2D composition and ARM9 3D geometry/rendering foundation is complete within its documented subset and was verified by [CI run #534](https://github.com/Junepo9/DSDOU/actions/runs/50495823133): 3,737 assertions in 202 test cases, plus the Android arm64 APK build. P10 builds on that baseline with SAF ROM import, asynchronous Android runtime controls, lifecycle-safe SurfaceView/AAudio wiring, and app-private backup persistence. The P10 runtime is implemented in slices and CI-verified. Latest checkpoint: [CI run #552](https://github.com/Junepo9/DSDOU/actions/runs/50503895545), commit `69430851ffe365cb28098013a6e6ad93cd9bcb46`, 3,780 assertions in 209 test cases (RNG seed 2465715912), Android arm64 APK passed. Physical Android 10 device validation remains pending user observation.
 
 ## Historical P6 implementation: VRAM, dual-screen 2D, OBJ, timing, and input
 
@@ -615,7 +615,7 @@ The physical-device test is deliberately marked **unverified** until the user ru
 bash scripts/install-device.sh
 ~~~
 
-The script builds `app-debug.apk`, installs it with `adb install -r`, launches `com.dsdou`, and captures `DSDOU` / `AndroidRuntime` logcat output to `build/device/`. Set `ANDROID_SERIAL` if more than one device is attached. The host must have Android SDK/NDK, Gradle 8.9, and ADB installed; USB debugging must be enabled and authorized.
+The script builds `app-debug.apk`, installs it with `adb install -r`, launches `com.dsdou`, and captures `DSDOU` / `AndroidRuntime` logcat output to `build/device/`. Set `ANDROID_SERIAL` if more than one device is attached. Successful Android CI runs also upload the `dsdou-debug-apk` artifact for 14 days; a phone-only workflow can download that ZIP from the Actions run page, extract the APK, and install it manually. The host must have Android SDK/NDK, Gradle 8.9, and ADB installed; USB debugging must be enabled and authorized.
 
 Manual checklist:
 1. Open DSDOU and choose a lawful, user-supplied `.nds` homebrew image using Pick ROM.
