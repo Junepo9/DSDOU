@@ -29,6 +29,10 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  // Deterministic direct-entry profile. Stack pointers are emulator policy, not BIOS state.
  candidate.arm9.resetForHomebrew(h.arm9.entryAddress,0x02400000u,0);
  candidate.arm7.resetForHomebrew(h.arm7.entryAddress,0x03810000u,0);
+ if(h.fnt.size>=8&&image[h.fnt.offset+6]!=0){
+  std::vector<uint8_t> romImage(image,image+size);
+  if(!candidate.nitroRom.open(std::move(romImage)))return fail(LoaderError::InvalidHeader,"NitroROM FNT/FAT or overlay tables are invalid");
+ }
  candidate.header=h;destination=std::move(candidate);return {};
 }
 const char*loaderErrorMessage(LoaderError e){switch(e){
@@ -38,4 +42,18 @@ const char*loaderErrorMessage(LoaderError e){switch(e){
  case LoaderError::SectionCopyFailure:return "Could not copy a program section into guest memory";
  case LoaderError::CartridgeLoadFailure:return "Could not initialize cartridge ROM device";
  }return "Unknown loader error";}
+}
+
+namespace dsdou::loader {
+bool HomebrewMachine::loadOverlay(uint32_t overlayId){
+ const auto overlay=nitroRom.loadOverlay(overlayId);
+ if(!overlay||!memoryMap)return false;
+ const uint64_t end=uint64_t(overlay->ramAddress)+overlay->bytes.size()+overlay->bssSize;
+ if(overlay->ramAddress<0x02000000u||end>0x02400000ull||end<=overlay->ramAddress)return false;
+ for(size_t i=0;i<overlay->bytes.size();++i)
+  if(!arm9Bus().write8(overlay->ramAddress+uint32_t(i),overlay->bytes[i],memory::CpuArm9))return false;
+ for(uint32_t i=0;i<overlay->bssSize;++i)
+  if(!arm9Bus().write8(overlay->ramAddress+uint32_t(overlay->bytes.size())+i,0,memory::CpuArm9))return false;
+ return true;
+}
 }
