@@ -99,7 +99,7 @@ public:
    const uint32_t id=detail::u32(image_,p),ram=detail::u32(image_,p+4),size=detail::u32(image_,p+8),bss=detail::u32(image_,p+12),fid=detail::u32(image_,p+24);
    if(fid>=fatCount)return false;
    const size_t fp=ao+size_t(fid)*8;const uint32_t start=detail::u32(image_,fp),end=detail::u32(image_,fp+4);
-   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size()))return false;
+   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size)return false;
    overlays_[id]={id,ram,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
   }
   return true;
@@ -130,7 +130,7 @@ private:
 enum class BackupType:uint8_t{Eeprom,Sram,Flash};
 class BackupMemory {
 public:
- BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){valid_=size==512||size==8192||size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;}
+ BackupMemory(BackupType type,size_t size,std::filesystem::path path):type_(type),data_(size,0xFF),path_(std::move(path)){switch(type_){\n   case BackupType::Eeprom: valid_=size==512||size==8192||size==65536||size==131072;break;\n   case BackupType::Sram: valid_=size==32768||size==65536;break;\n   case BackupType::Flash: valid_=size==65536||size==131072||size==262144||size==524288||size==1048576||size==8388608;break;\n  }}
  bool valid()const{return valid_;}
  uint8_t status()const{return uint8_t((wel_?2u:0u)|(writeProtect_?0x0Cu:0u));}
  void setWriteProtected(bool v){writeProtect_=v;}
