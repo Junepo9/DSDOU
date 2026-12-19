@@ -71,3 +71,27 @@
 - [ ] Record CI URL, raw summary, implementation/docs/script SHAs, device validation status, legal notice and deferred items.
 - [ ] Commit separately: docs: P10 README closeout.
 - [ ] Verify README-only commit CI remains green.
+
+
+## P10 execution ledger (2026-12-19)
+
+### Completed implementation slices
+
+- **Task 1 — native lifecycle/error contract:** tests were added first in commit `0d868300468faf979428cd9e7e3d80e4ebaf2f17`; CI #537 showed the expected missing pause/resume/lastError API compile errors. Implementation commits `6b832bb117e51fdd15fecf7f47ea1b06934ad3d2` and `a751031d6c32f09a1eadb3168f39dde0de13a93d` added pause/resume, file-based failed-start stop/error behavior, 300-frame periodic save flush, and preserved legacy startImage candidate semantics. Green CI #539: 3,760 assertions / 205 test cases; Android arm64 passed.
+- **Task 2 — JNI/AAudio lifecycle:** commit `231b3597b8bc55f39126f7d2c9a421e52724cabe` added JNI pause/resume/error/audio-status methods and atomic input snapshots. Green CI #540: 3,760 assertions / 205 test cases; Android arm64 passed.
+- **Task 3 — Android SAF/runtime UI:** commit `dd76305411bffc5b2968c7359c4802e640d33d78` added ACTION_OPEN_DOCUMENT import, app-private SHA-256 ROM copies, async worker lifecycle, status controls, dual-screen SurfaceView touch, and on-screen/gamepad controls. Green CI #541: 3,760 assertions / 205 test cases; Android arm64 passed.
+- **Task 4 — lifecycle JNI smoke and save-path integration:** test-first commits `f940dda464a4f65b39fd8e931b22b6b7da8eefc5`, `36e97a82d2d605c728e28c4088b9e19705068112`, and `a178e26486ee57abc376dcbf9f667cc26c4fb0f1` added JNI smoke and ROM-hash SRAM path coverage. The first fixture attempt altered the checksummed NDS header; moving the synthetic marker to offset 0x300 fixed the fixture. Smoke implementation commit `64ca4f3c1dfdc979d526f0681d3b48e6d2df3735` wired P10 lifecycle into nativeSmokeTestCore. Green CI #545: 3,768 assertions / 207 test cases (RNG seed 2049930948); Android arm64 passed.
+- **AAudio diagnostics:** commit `171b50e5b73d3f8bcd7dcf258296435e8b5bbf1c` adds stream-error and sustained ring-underrun logging. CI verification pending at the time of this ledger update.
+
+### Current status
+
+- [x] Native pause/resume and error path.
+- [x] JNI lifecycle methods and event-driven atomic input.
+- [x] SAF copy to app-private ROM storage and Android controls.
+- [x] Synthetic lifecycle smoke through Catch2 and nativeSmokeTestCore/JNI.
+- [x] ROM-hash keyed SRAM path test; existing P7 Flash/EEPROM backup tests remain in suite.
+- [ ] Device install/verification scripts and architecture documentation CI verification.
+- [ ] Manual adversarial audit closeout.
+- [ ] Dedicated README P10 closeout after latest implementation/docs CI green.
+
+Physical Android device validation remains **unverified**. Do not claim that the picker, screen, touch, audio, lifecycle, or save persistence has been exercised on a physical phone until the user reports observations.

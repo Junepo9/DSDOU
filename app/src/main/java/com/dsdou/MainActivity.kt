@@ -8,7 +8,6 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Button
@@ -48,9 +47,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var touchDown = false
     private var touchX = 0x800
     private var touchY = 0x800
-
-    @Volatile
-    private var activityResumed = false
 
     private fun pushInput() {
         emulator.nativeSetInput(pressedKeys, pressedExtKeys, touchDown, touchX, touchY)
@@ -464,7 +460,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
-        activityResumed = false
         resumeAfterLifecyclePause = running || starting
         if (resumeAfterLifecyclePause) {
             val version = ++stateVersion
@@ -487,7 +482,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
-        activityResumed = true
         if (resumeAfterLifecyclePause) {
             resumeAfterLifecyclePause = false
             val version = ++stateVersion

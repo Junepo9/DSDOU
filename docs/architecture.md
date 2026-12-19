@@ -1,8 +1,8 @@
-# DSDOU architecture (P9)
+# DSDOU architecture (P10)
 
-## Current milestone: P9 graphics foundation
+## Current milestone: P10 Android runtime
 
-P9 extends the P8 CPU/BIOS/cartridge baseline with documented subsets of dual-engine 2D composition and the ARM9 3D geometry/rendering path. See the [P9 coverage matrix](#p9--2d-composition-parity-and-3d-geometryrendering-foundation) below for implemented behavior and explicit limitations. P9 host and Android CI verification is still pending: recent Actions jobs terminate before any steps execute, so no P9 pass is claimed here.
+P9's dual-engine 2D composition and ARM9 3D geometry/rendering foundation is complete within its documented subset and was verified by [CI run #534](https://github.com/Junepo9/DSDOU/actions/runs/50495823133): 3,737 assertions in 202 test cases, plus the Android arm64 APK build. P10 builds on that baseline with SAF ROM import, asynchronous Android runtime controls, lifecycle-safe SurfaceView/AAudio wiring, and app-private backup persistence. The P10 runtime is implemented in slices and CI-verified; physical Android 10 device validation remains pending user observation.
 
 ## Historical P6 implementation: VRAM, dual-screen 2D, OBJ, timing, and input
 
@@ -574,3 +574,67 @@ Compressed 4x4, 2/4/16/256-color indexed textures, full palette compression beha
 
 
 P9 FIFO edge coverage includes packed command-byte ordering, invalid command IDs as NOP padding, known unsupported commands, and incomplete-command pending state with subsequent drain.
+
+
+## P10 Android runtime
+
+### SAF ROM import and launch
+
+- MainActivity launches Android's `Intent.ACTION_OPEN_DOCUMENT` picker for openable documents and accepts user-supplied `.nds` files only.
+- The selected URI is copied immediately to app-private `files/dsdou/roms/<sha256>.nds` using a bounded 64 KiB stream (512 MiB maximum). A temporary file is renamed into place only after the complete copy succeeds. A persistable URI grant is deliberately not retained: native code reads the app-owned copy, not a provider URI.
+- Empty/truncated files, unsupported extensions, I/O failures, invalid NDS headers, and missing required sections are reported in the status line. The file-based `Emulator::start(path)` path leaves the core stopped on failure and retains an actionable error string. The lower-level `startImage()` helper preserves its pre-existing candidate-load semantics for host tests and smoke fixtures.
+- Cartridge command failures are surfaced as runtime errors. In particular, the clean-room cartridge model reports that encrypted retail Secure Area/Key1 access and unsupported KEY1/KEY2 commands are not implemented; no decryption or proprietary keys are supplied.
+
+### Threading and presentation
+
+- The Android main thread owns view construction, SurfaceHolder callbacks, touch/key event capture, and Choreographer scheduling.
+- A single-thread executor serializes ROM import, native start, one-frame-at-a-time execution, pause/resume, stop, and shutdown. UI state updates return to the main thread. The executor prevents overlapping frame calls and stale queued lifecycle operations.
+- JNI input calls update an atomic key/touch snapshot; the emulation thread applies the latest snapshot before advancing a frame. Input is event-driven rather than one JNI call per frame.
+- SurfaceHolder callbacks attach/detach the native window. JNI uses the same presentation mutex as frame execution, so `surfaceDestroyed()` waits for any in-flight frame before releasing the ANativeWindow reference.
+- The ANativeWindow buffer is configured as 256×384 RGBA8888. The two 256×192 DS screens are stacked vertically: top screen first, bottom screen second. Touch coordinates are mapped to the bottom screen.
+- On-screen controls cover D-pad, A/B/X/Y/L/R/Start/Select. Hardware keyboard/gamepad mappings are also retained.
+
+### Pause, resume, audio and errors
+
+- Pause stops frame scheduling, pauses the core and flushes the backup save. Resume reactivates the loaded machine without resetting its state. Stop flushes and prevents resume. Activity backgrounding pauses the core; returning to the activity resumes only if it had been running before backgrounding.
+- AAudio opens only after a ROM starts, stops on pause/stop/shutdown, and restarts on resume. If the device cannot open the stream, emulation continues silently and the UI reports the audio warning. The callback emits silence on ring underrun, records underrun samples, and logs sustained underruns; AAudio stream errors request shutdown on the emulation thread and are logged under tag `DSDOU`.
+- Native errors are exposed through `nativeLastError()`. Native lifecycle and audio events use Android log tag `DSDOU`.
+
+### Backup persistence
+
+- Kotlin configures the native save directory at startup: `files/dsdou/saves/`.
+- Existing P7 SRAM/Flash/EEPROM detection and metadata are retained. Save identity is the native 64-bit FNV-1a hash of the ROM bytes; the resulting path is `files/dsdou/saves/<16-lowercase-hex-rom-hash>.sav`, with a companion metadata file.
+- Saves are atomically written through a temporary file and rename. The core flushes on pause, stop, shutdown, ROM replacement, and every 300 completed frames (approximately five seconds at 60 Hz). Periodic flushing is synchronous on the emulation worker and can cause a brief frame-time spike for larger Flash saves.
+- Catch2 verifies that a synthetic SRAM-profile homebrew image creates the expected ROM-hash-keyed 32 KiB save in a configured private-style directory on pause. The P10 lifecycle smoke is also part of `nativeSmokeTestCore()`, and therefore reachable through the JNI smoke entry point.
+
+### Device validation (not yet performed)
+
+The physical-device test is deliberately marked **unverified** until the user runs it on an Android 10+ arm64 phone. Build/install and live log capture:
+
+~~~bash
+bash scripts/install-device.sh
+~~~
+
+The script builds `app-debug.apk`, installs it with `adb install -r`, launches `com.dsdou`, and captures `DSDOU` / `AndroidRuntime` logcat output to `build/device/`. Set `ANDROID_SERIAL` if more than one device is attached. The host must have Android SDK/NDK, Gradle 8.9, and ADB installed; USB debugging must be enabled and authorized.
+
+Manual checklist:
+1. Open DSDOU and choose a lawful, user-supplied `.nds` homebrew image using Pick ROM.
+2. Confirm the selected filename/status appears, then Start. Confirm both screens appear vertically and the app remains responsive.
+3. Confirm touch input reaches the lower screen and the on-screen D-pad/A/B/X/Y/L/R/Start/Select controls respond. If available, also try a physical gamepad.
+4. Confirm audio opens, or that the app reports silent operation without crashing when AAudio is unavailable.
+5. Pause and verify the image stops advancing; Resume and verify it continues; Stop and verify the status changes to Stopped.
+6. Background and foreground the app, rotate/recreate the Surface if practical, and verify there are no JNI/native crashes or stale Surface writes.
+7. Use a homebrew ROM that actually writes a supported save type. Pause or stop, then inspect app-private saves with `adb shell run-as com.dsdou ls -la files/dsdou/saves`. Confirm a matching `.sav` file exists.
+8. Review the captured log for DSDOU errors and AndroidRuntime exceptions. Report the log and observations before any physical-device pass is claimed.
+
+The synthetic Catch2/JNI smoke fixture is repository test data, not a downloadable ROM and not a substitute for the user's own homebrew test image.
+
+### Legal and deferred scope
+
+Only user-supplied lawful homebrew or dumps are runtime inputs. The repository includes synthetic test fixtures only; it does not include Nintendo BIOS/firmware, commercial ROMs, logos, encryption keys, or proprietary code.
+
+Deferred beyond P10:
+- Unified BG/OBJ priority compositor for BG-first-target blending against OBJ second targets; affine OBJ windows; remaining 2D OBJ mapping/bitmap OBJ and display capture.
+- Remaining 3D effects (fog, toon, shadows, edge marking), complete polygon clipping, perspective-correct textures, remaining texture/palette formats, FIFO backpressure/timing.
+- Remaining CPU/CP15/BIOS/cartridge/audio subsets, AOT backend, save states, performance/thermal optimization, and retail KEY1/KEY2.
+- Physical-device validation and performance/thermal measurements until the manual checklist is completed.
