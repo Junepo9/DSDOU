@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #if defined(__ANDROID__)
-struct AAudioStream;
+#include <aaudio/AAudio.h>
 #endif
 
 namespace dsdou::audio {
@@ -29,9 +29,9 @@ private:
  std::atomic<bool> shutdownRequested_{false};
 #if defined(__ANDROID__)
  AAudioStream* stream_=nullptr;
- static int32_t dataCallback(AAudioStream*,void*,void*,int32_t);
- static void errorCallback(AAudioStream*,void*,int32_t);
- int32_t render(void* output,int32_t frames);
+ static aaudio_data_callback_result_t dataCallback(AAudioStream*,void*,void*,int32_t);
+ static void errorCallback(AAudioStream*,void*,aaudio_result_t);
+ aaudio_data_callback_result_t render(void* output,int32_t frames);
 #endif
 };
 }
