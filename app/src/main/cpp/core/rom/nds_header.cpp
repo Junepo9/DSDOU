@@ -128,21 +128,13 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     if (!validCode(h.makerCode.data(), h.makerCode.size()))
         return fail(HeaderError::InvalidMakerCode);
 
-    // P2 supports standard NDS unit code 0 only; DSi extended headers are deferred.
-    if (h.unitCode != 0) return fail(HeaderError::UnsupportedUnitCode);
-    if (h.headerSize != kNdsRomHeaderSize) return fail(HeaderError::InvalidHeaderSize);
-    if (h.romSize != 0 && (h.romSize < kNdsHeaderBytes || h.romSize > imageSize))
+    // Compatibility mode: DSi headers retain the DS-mode ARM binary fields in
+    // the legacy header area. Keep unitCode for diagnostics, but do not reject it.
+    // Header/logo CRCs are advisory for user-supplied patched/homebrew images.
+    // The supplied byte count is authoritative for all subsequent bounds checks.
+    if (h.romSize != 0 && h.romSize < kNdsHeaderBytes)
         return fail(HeaderError::InvalidRomSize);
-
-    // The NDS header has no conventional magic string. The fixed logo CRC field
-    // (0xCF56) and header CRC are the documented integrity sentinels.
-    if (h.logoChecksum != kNdsLogoChecksum ||
-        ndsCrc16(image + 0x0C0, 0x9C) != h.logoChecksum)
-        return fail(HeaderError::LogoChecksumMismatch);
-    if (ndsCrc16(image, 0x15E) != h.headerChecksum)
-        return fail(HeaderError::HeaderChecksumMismatch);
-
-    const std::size_t limit = h.romSize == 0 ? imageSize : h.romSize;
+    const std::size_t limit = imageSize;
     if (h.arm9.romOffset < 0x4000u || (h.arm9.romOffset & 0xFFFu) != 0)
         return fail(HeaderError::InvalidArm9RomOffset);
     if (h.arm7.romOffset < 0x8000u || (h.arm7.romOffset & 3u) != 0)
@@ -181,6 +173,15 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
 
     HeaderParseResult result;
     result.header = h;
+    if (h.unitCode != 0) result.message += "DSi unit code detected; using legacy DS-mode ARM9/ARM7 header fields. ";
+    if (h.logoChecksum != kNdsLogoChecksum || ndsCrc16(image + 0x0C0, 0x9C) != h.logoChecksum)
+        result.message += "Logo checksum mismatch ignored in compatibility mode. ";
+    if (ndsCrc16(image, 0x15E) != h.headerChecksum)
+        result.message += "Header CRC-16 mismatch ignored in compatibility mode. ";
+    if (h.headerSize != kNdsRomHeaderSize)
+        result.message += "Unusual header-size field ignored; legacy DS fields retained. ";
+    if (h.romSize > imageSize)
+        result.message += "Declared ROM size exceeds supplied bytes; using supplied image bounds. ";
     return result;
 }
 
