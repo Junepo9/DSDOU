@@ -151,6 +151,19 @@ TEST_CASE("P7 backup SPI WREN WRDI status read/write and durable round-trip", "[
     REQUIRE(writeDisable.transfer(0x04)==0xFF); // WRDI
     REQUIRE(writeDisable.commitTransaction());
     REQUIRE((writeDisable.status()&2u)==0);
+    BackupMemory statusRegister(BackupType::Eeprom,8192,save);
+    REQUIRE(statusRegister.transfer(0x06)==0xFF);
+    REQUIRE(statusRegister.commitTransaction());
+    REQUIRE(statusRegister.transfer(0x01)==0xFF); // WRSR
+    statusRegister.transfer(0x0C);
+    REQUIRE(statusRegister.commitTransaction());
+    REQUIRE((statusRegister.status()&0x0Cu)==0x0Cu);
+    REQUIRE(statusRegister.transfer(0x06)==0xFF);
+    REQUIRE(statusRegister.commitTransaction());
+    REQUIRE(statusRegister.transfer(0x01)==0xFF);
+    statusRegister.transfer(0x00);
+    REQUIRE(statusRegister.commitTransaction());
+    REQUIRE((statusRegister.status()&0x0Cu)==0);
     REQUIRE_FALSE(BackupMemory(BackupType::Flash,0x18000,save).valid());
     REQUIRE_FALSE(BackupMemory(BackupType::Sram,8192,save).valid());
     std::filesystem::remove_all(root);
