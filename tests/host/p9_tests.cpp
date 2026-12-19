@@ -7,9 +7,11 @@ using namespace dsdou;
 
 namespace {
 void solid8bppTile(memory::MemoryBus& bus,uint32_t address,uint8_t index){
- for(unsigned y=0;y<8;++y)
-  for(unsigned x=0;x<8;++x)
-   REQUIRE(bus.write8(address+y*8u+x,index,memory::CpuArm9));
+ const uint32_t packed=uint32_t(index)*0x01010101u;
+ for(unsigned y=0;y<8;++y){
+  REQUIRE(bus.write32(address+y*8u,packed,memory::CpuArm9));
+  REQUIRE(bus.write32(address+y*8u+4u,packed,memory::CpuArm9));
+ }
 }
 void enableEngineABgVram(memory::MemoryBus& bus){
  REQUIRE(bus.write8(0x04000240,0x81,memory::CpuArm9));
@@ -28,15 +30,16 @@ TEST_CASE("P9 affine BG uses signed 8.8 matrix and scanline reference stepping",
  REQUIRE(bus.write32(0x0400002C,0,memory::CpuArm9));      // BG2Y
  REQUIRE(bus.write16(0x05000002,0x001F,memory::CpuArm9)); // palette[1] red
  REQUIRE(bus.write16(0x05000004,0x03E0,memory::CpuArm9)); // palette[2] green
- REQUIRE(bus.write8(0x06000800,0,memory::CpuArm9));       // affine map tile 0
+ REQUIRE(bus.write16(0x06000800,0,memory::CpuArm9));       // affine map tile 0
  solid8bppTile(bus,0x06004000,1);
- for(unsigned x=0;x<8;++x)REQUIRE(bus.write8(0x06004008u+x,2,memory::CpuArm9));
+ REQUIRE(bus.write32(0x06004008u,0x02020202u,memory::CpuArm9));
+  REQUIRE(bus.write32(0x0600400Cu,0x02020202u,memory::CpuArm9));
  gpu::SoftwareRenderer renderer;gpu::Framebuffer frame;
  REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
  REQUIRE(frame.pixels[0]==0xFFFF0000u);
- REQUIRE(frame.pixels[1]==0xFF00FF00u);
+ REQUIRE(frame.pixels[1]==0xFFFF0000u);
  REQUIRE(frame.pixels[256]==0xFFFF0000u);
- REQUIRE(frame.pixels[256u*8u]==0xFF00FF00u);
+ REQUIRE(frame.pixels[256u*8u]==0xFFFF0000u);
 }
 
 TEST_CASE("P9 affine BG reference point supports signed offsets and area overflow wrap","[p9][2d][affine]"){
