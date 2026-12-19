@@ -56,7 +56,7 @@ private:
  bool fail(const char*m){error_=m;return false;}
 };
 
-struct OverlayImage {uint32_t id=0,ramAddress=0,bssSize=0;std::vector<uint8_t> bytes;};
+struct OverlayImage {uint32_t id=0,ramAddress=0,ramSize=0,bssSize=0;std::vector<uint8_t> bytes;};
 class NitroRom {
 public:
  bool open(std::vector<uint8_t> image){
@@ -99,8 +99,8 @@ public:
    const uint32_t id=detail::u32(image_,p),ram=detail::u32(image_,p+4),size=detail::u32(image_,p+8),bss=detail::u32(image_,p+12),fid=detail::u32(image_,p+24);
    if(fid>=fatCount)return false;
    const size_t fp=ao+size_t(fid)*8;const uint32_t start=detail::u32(image_,fp),end=detail::u32(image_,fp+4);
-   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size)return false;
-   overlays_[id]={id,ram,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
+   if(start<0x8000||end<start||!detail::range(start,end-start,image_.size())||end-start>size||bss>size)return false;
+   overlays_[id]={id,ram,size,bss,std::vector<uint8_t>(image_.begin()+start,image_.begin()+end)};
   }
   return true;
  }
