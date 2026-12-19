@@ -200,7 +200,7 @@ TEST_CASE("P8 ARM halfword signed transfers and ARM9 doubleword transfer subset"
  f.arm(0x02000008,0xE1C100D0); // LDRD r0,r1,[r1] (Rn alias invalid)
  c.r[1]=0x02000108;
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Unimplemented);
- c.r[2]=0x02000108;f.arm(0x0200000C,0xE1C200D0); // LDRD r0,r1,[r2]
+ c.r[15]=0x0200000C;c.r[2]=0x02000108;f.arm(0x0200000C,0xE1C200D0); // LDRD r0,r1,[r2]
  REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[0]==0x11223344);REQUIRE(c.r[1]==0x55667788);
 }
