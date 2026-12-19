@@ -3,6 +3,7 @@
 #include "../cpu/arm9/arm9_state.h"
 #include "../memory/ds_memory_map.h"
 #include "../rom/nds_header.h"
+#include "../p7/p7_components.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -14,6 +15,8 @@ struct HomebrewMachine{
  std::shared_ptr<memory::RamRegion> arm9MainRam;
  std::shared_ptr<memory::RamRegion> arm7PrivateWram;
  cpu::Arm9State arm9;cpu::Arm7State arm7;rom::NdsHeader header{};
+ p7::NitroRom nitroRom;
+ bool loadOverlay(uint32_t overlayId);
  HomebrewMachine();
  bool ready()const{return memoryMap&&memoryMap->ready();}
  memory::MemoryBus& arm9Bus(){return memoryMap->arm9Bus();}
