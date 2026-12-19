@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         emulator = EmulatorController()
         val initialized = emulator.nativeInit()
+        emulator.nativeSetSaveDirectory(File(filesDir, "dsdou/saves").absolutePath)
         pushInput()
         status = TextView(this).apply {
             text = if (initialized) "DSDOU ready. Select a homebrew image you are authorized to use."
