@@ -15,25 +15,84 @@ void Arm9State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
  r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;
  r[13]=sp;r[14]=lr;writePc(entry);
 }
-CpuControlStatus Arm9State::readCp15(uint32_t,uint32_t&)const{return CpuControlStatus::NotImplemented;}
-CpuControlStatus Arm9State::writeCp15(uint32_t,uint32_t){return CpuControlStatus::NotImplemented;}
+namespace {
+constexpr uint32_t cp15Key(unsigned opc1,unsigned crn,unsigned crm,unsigned opc2){
+ return (opc1<<16)|(crn<<12)|(crm<<4)|opc2;
+}
+constexpr uint32_t kCp15ControlWritable=0x000FF085u;
+}
+CpuControlStatus Arm9State::readCp15(uint32_t key,uint32_t& value)const{
+ switch(key){
+ case cp15Key(0,0,0,0):value=0x41059461u;return CpuControlStatus::Ok;
+ case cp15Key(0,0,0,1):value=0x0F0D2112u;return CpuControlStatus::Ok;
+ case cp15Key(0,0,0,2):value=0x00140180u;return CpuControlStatus::Ok;
+ case cp15Key(0,1,0,0):value=(cp15Control_&kCp15ControlWritable)|0x78u;return CpuControlStatus::Ok;
+ case cp15Key(0,9,1,0):value=dtcmRegion_;return CpuControlStatus::Ok;
+ case cp15Key(0,9,1,1):value=itcmRegion_;return CpuControlStatus::Ok;
+ default:return CpuControlStatus::NotImplemented;
+ }
+}
+CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
+ switch(key){
+ case cp15Key(0,1,0,0):
+  cp15Control_=(value&kCp15ControlWritable);return CpuControlStatus::Ok;
+ case cp15Key(0,9,1,0):
+  dtcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
+ case cp15Key(0,9,1,1):
+  itcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
+ default:
+  // ARM946 cache maintenance operations are deterministic synchronization
+  // hooks in this core; no data/instruction cache is modeled yet.
+  if(((key>>12)&15u)==7u)return CpuControlStatus::Ok;
+  return CpuControlStatus::NotImplemented;
+ }
+}
 ExceptionEntryStatus Arm9State::enterException(ExceptionKind kind){
- const bool irq=kind==ExceptionKind::Irq, swi=kind==ExceptionKind::SoftwareInterrupt;
- if(!irq&&!swi)return ExceptionEntryStatus::NotImplemented;
- const uint32_t oldCpsr=cpsr.value,oldPc=r[15];const bool thumb=(oldCpsr&(1u<<5))!=0;
- const ProcessorMode target=irq?ProcessorMode::Irq:ProcessorMode::Supervisor;setMode(target);
- if(irq){banked.spsr_irq=oldCpsr;r[14]=oldPc+4u;}else{banked.spsr_svc=oldCpsr;r[14]=oldPc+(thumb?2u:4u);}
- cpsr.value=(oldCpsr&~0x3Fu)|static_cast<uint32_t>(target)|(1u<<7);r[15]=irq?0x18u:0x08u;
+ ProcessorMode target;uint32_t vector,lrOffset;bool setFiqMask=false;
+ switch(kind){
+ case ExceptionKind::UndefinedInstruction:target=ProcessorMode::Undefined;vector=0x04;lrOffset=cpsr.t()?2u:4u;break;
+ case ExceptionKind::SoftwareInterrupt:target=ProcessorMode::Supervisor;vector=0x08;lrOffset=cpsr.t()?2u:4u;break;
+ case ExceptionKind::PrefetchAbort:target=ProcessorMode::Abort;vector=0x0C;lrOffset=4u;break;
+ case ExceptionKind::DataAbort:target=ProcessorMode::Abort;vector=0x10;lrOffset=8u;break;
+ case ExceptionKind::Irq:target=ProcessorMode::Irq;vector=0x18;lrOffset=4u;break;
+ case ExceptionKind::Fiq:target=ProcessorMode::Fiq;vector=0x1C;lrOffset=4u;setFiqMask=true;break;
+ default:return ExceptionEntryStatus::NotImplemented;
+ }
+ const uint32_t oldCpsr=cpsr.value,oldPc=r[15];
+ setMode(target);
+ switch(target){
+ case ProcessorMode::Undefined:banked.spsr_und=oldCpsr;break;
+ case ProcessorMode::Supervisor:banked.spsr_svc=oldCpsr;break;
+ case ProcessorMode::Abort:banked.spsr_abt=oldCpsr;break;
+ case ProcessorMode::Irq:banked.spsr_irq=oldCpsr;break;
+ case ProcessorMode::Fiq:banked.spsr_fiq=oldCpsr;break;
+ default:break;
+ }
+ r[14]=oldPc+lrOffset;
+ cpsr.value=(oldCpsr&~0x3Fu)|static_cast<uint32_t>(target)|(1u<<7)|(setFiqMask?(1u<<6):0u);
+ const uint32_t base=(cp15Control_&(1u<<13))?0xFFFF0000u:0u;
+ r[15]=base+vector;
  return ExceptionEntryStatus::Entered;
 }
 ExceptionReturnStatus Arm9State::returnFromSwi(){
- if(cpsr.mode()!=ProcessorMode::Supervisor)return ExceptionReturnStatus::InvalidMode;
- const uint32_t target=r[14],saved=banked.spsr_svc;setCpsr(saved);writePc(target);
- return ExceptionReturnStatus::Returned;
+ return returnFromException(ExceptionKind::SoftwareInterrupt);
 }
 ExceptionReturnStatus Arm9State::returnFromIrq(){
- if(cpsr.mode()!=ProcessorMode::Irq)return ExceptionReturnStatus::InvalidMode;
- const uint32_t target=r[14]-4u,saved=banked.spsr_irq;setCpsr(saved);writePc(target);
+ return returnFromException(ExceptionKind::Irq);
+}
+ExceptionReturnStatus Arm9State::returnFromException(ExceptionKind kind){
+ ProcessorMode expected;uint32_t saved=0,adjust=0;
+ switch(kind){
+ case ExceptionKind::UndefinedInstruction:expected=ProcessorMode::Undefined;saved=banked.spsr_und;break;
+ case ExceptionKind::SoftwareInterrupt:expected=ProcessorMode::Supervisor;saved=banked.spsr_svc;break;
+ case ExceptionKind::PrefetchAbort:expected=ProcessorMode::Abort;saved=banked.spsr_abt;adjust=4;break;
+ case ExceptionKind::DataAbort:expected=ProcessorMode::Abort;saved=banked.spsr_abt;adjust=8;break;
+ case ExceptionKind::Irq:expected=ProcessorMode::Irq;saved=banked.spsr_irq;adjust=4;break;
+ case ExceptionKind::Fiq:expected=ProcessorMode::Fiq;saved=banked.spsr_fiq;adjust=4;break;
+ default:return ExceptionReturnStatus::NotImplemented;
+ }
+ if(cpsr.mode()!=expected)return ExceptionReturnStatus::InvalidMode;
+ const uint32_t target=r[14]-adjust;setCpsr(saved);writePc(target);
  return ExceptionReturnStatus::Returned;
 }
 }
