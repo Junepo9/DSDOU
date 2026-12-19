@@ -99,3 +99,21 @@ TEST_CASE("P10 emulator pause flushes ROM-hash keyed SRAM save into configured p
  emulator.shutdown();
  std::filesystem::remove_all(root);
 }
+
+
+TEST_CASE("P10 pause exposes an unwritable backup directory as a save error","[p10][backup][errors]"){
+ const auto blocker=std::filesystem::temp_directory_path()/"dsdou-p10-save-path-blocker";
+ std::filesystem::remove_all(blocker);
+ {std::ofstream out(blocker,std::ios::binary|std::ios::trunc);REQUIRE(out.good());out<<"not a directory";}
+ Emulator emulator;
+ REQUIRE(emulator.init());
+ emulator.setSaveDirectory((blocker/"saves").string());
+ const auto image=dsdou::testdata::makeSyntheticP5HomebrewImage();
+ REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.pause());
+ REQUIRE_FALSE(emulator.isRunning());
+ REQUIRE(emulator.lastError().find("save could not be flushed")!=std::string::npos);
+ emulator.shutdown();
+ std::filesystem::remove(blocker);
+}
+
