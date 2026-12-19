@@ -443,3 +443,16 @@ TEST_CASE("P8 clean-room exception vector pages are mapped for ARM9 low/high and
  REQUIRE(map.arm9Bus().read32(0xFFFF0018,value,memory::CpuArm9));REQUIRE(value==0xEAFFFFFEu);
  REQUIRE(map.arm7Bus().read32(0x00000018,value,memory::CpuArm7));REQUIRE(value==0xEAFFFFFEu);
 }
+
+
+TEST_CASE("P8 unsupported ARM9 CP15 selectors report Undefined instead of SWI","[p8][cp15][exceptions]"){
+ CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
+ f.arm(0x02000000,0xEE120F10); // MRC p15,0,r0,c2,c0,0 (unsupported selector)
+ const auto read=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
+ REQUIRE(read.status==cpu::interp::StepStatus::Unimplemented);
+ REQUIRE(c.currentPc()==0x02000000);
+ c.r[1]=0x12345678;f.arm(0x02000004,0xEE021F10); // MCR p15,0,r1,c2,c0,0 (unsupported selector)
+ const auto write=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
+ REQUIRE(write.status==cpu::interp::StepStatus::Unimplemented);
+ REQUIRE(c.currentPc()==0x02000004);
+}
