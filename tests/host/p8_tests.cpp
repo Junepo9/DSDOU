@@ -445,16 +445,19 @@ TEST_CASE("P8 clean-room exception vector pages are mapped for ARM9 low/high and
 }
 
 
-TEST_CASE("P8 unsupported ARM9 CP15 selectors report Undefined instead of SWI","[p8][cp15][exceptions]"){
+TEST_CASE("P12 ARM9 CP15 c2 data and instruction cacheability support MCR/MRC readback","[p12][cp15]"){
  CpuFixture f;cpu::Arm9State c;c.resetForHomebrew(0x02000000);
- f.arm(0x02000000,0xEE120F10); // MRC p15,0,r0,c2,c0,0 (unsupported selector)
- const auto read=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
- REQUIRE(read.status==cpu::interp::StepStatus::Unimplemented);
- REQUIRE(c.currentPc()==0x02000000);
- c.writePc(0x02000004);c.r[1]=0x12345678;f.arm(0x02000004,0xEE021F10); // MCR p15,0,r1,c2,c0,0 (unsupported selector)
- const auto write=cpu::interp::stepArm(c,f.bus,memory::CpuArm9);
- REQUIRE(write.status==cpu::interp::StepStatus::Unimplemented);
- REQUIRE(c.currentPc()==0x02000004);
+ f.arm(0x02000000,0xEE021F10); // MCR p15,0,r1,c2,c0,0
+ f.arm(0x02000004,0xEE022F30); // MCR p15,0,r2,c2,c0,1
+ f.arm(0x02000008,0xEE120F10); // MRC p15,0,r0,c2,c0,0
+ f.arm(0x0200000C,0xEE123F30); // MRC p15,0,r3,c2,c0,1
+ c.r[1]=0xA5u;c.r[2]=0x5Au;
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[0]==0xA5u);
+ REQUIRE(cpu::interp::stepArm(c,f.bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[3]==0x5Au);
 }
 
 
