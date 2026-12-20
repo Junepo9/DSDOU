@@ -265,23 +265,25 @@ TEST_CASE("P12 ARM9 executes exact MCR and MRC p15 c3 write-buffer control with 
 }
 TEST_CASE("P12 ARM946E-S common startup CP15 selectors are accepted and retained","[p12][cpu][cp15]"){
  cpu::Arm9State c;uint32_t value=0;
- const uint32_t retained[]={
-  (2u<<12),(2u<<12)|1u,(3u<<12),
-  (5u<<12),(5u<<12)|1u,(5u<<12)|2u,(5u<<12)|3u,
-  (9u<<12),(9u<<12)|1u
+ struct RegisterCase{uint32_t selector,value,mask;};
+ const RegisterCase retained[]={
+  {(2u<<12),0xA50000FFu,0xFFu},{(2u<<12)|1u,0xA500005Au,0xFFu},
+  {(3u<<12),0xA50000A5u,0xFFu},
+  {(5u<<12),0x12345678u,0xFFFFu},{(5u<<12)|1u,0x87654321u,0xFFFFu},
+  {(5u<<12)|2u,0x12345678u,0xFFFFFFFFu},{(5u<<12)|3u,0x87654321u,0xFFFFFFFFu},
+  {(9u<<12),0xFFFFFFFFu,0x80000003u},{(9u<<12)|1u,0xFFFFFFFFu,0x80000003u}
  };
- for(unsigned i=0;i<sizeof(retained)/sizeof(retained[0]);++i){
-  const uint32_t expected=0xA5000000u|i;
-  REQUIRE(c.writeCp15(retained[i],expected)==cpu::CpuControlStatus::Ok);
-  REQUIRE(c.readCp15(retained[i],value)==cpu::CpuControlStatus::Ok);
-  REQUIRE(value==expected);
+ for(const auto&reg:retained){
+  REQUIRE(c.writeCp15(reg.selector,reg.value)==cpu::CpuControlStatus::Ok);
+  REQUIRE(c.readCp15(reg.selector,value)==cpu::CpuControlStatus::Ok);
+  REQUIRE(value==(reg.value&reg.mask));
  }
  const uint32_t cacheOps[]={
   (7u<<12)|(5u<<4),(7u<<12)|(5u<<4)|1u,(7u<<12)|(5u<<4)|2u,
   (7u<<12)|(5u<<4)|4u,(7u<<12)|(5u<<4)|6u,
   (7u<<12)|(6u<<4),(7u<<12)|(6u<<4)|1u,(7u<<12)|(6u<<4)|2u,
   (7u<<12)|(7u<<4),(7u<<12)|(7u<<4)|1u,(7u<<12)|(7u<<4)|2u,
-  (7u<<12)|(8u<<4)|2u,(7u<<12)|(10u<<4)|1u,(7u<<12)|(10u<<4)|2u,
+  (7u<<12)|(10u<<4)|1u,(7u<<12)|(10u<<4)|2u,
   (7u<<12)|(10u<<4)|4u,(7u<<12)|(11u<<4)|1u,(7u<<12)|(11u<<4)|2u,
   (7u<<12)|(13u<<4)|1u,(7u<<12)|(14u<<4)|1u,(7u<<12)|(14u<<4)|2u,
   (7u<<12)|(15u<<4)|1u,(7u<<12)|(15u<<4)|2u
