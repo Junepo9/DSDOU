@@ -31,10 +31,15 @@ bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind ac
 }
 template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
  auto&irq=map.irqController();
  if(halted)return 1;
  if(waiting){
+  if(waitForHalt){
+   if(irq.pendingEnabled(id)==0)return 1;
+   waiting=false;waitForHalt=false;waitMask=0;
+   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+  }else{
   uint32_t flags=0;
   const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
   if(!bus.read32(checkAddress,flags,access)){halted=true;return 1;}
@@ -46,6 +51,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   }else{
    if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
    return 1;
+  }
   }
  }
  if(halted)return 1;
@@ -68,13 +74,13 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
-   waiting=true;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:swi==0x06?0xFFFFFFFFu:0u;
-   if(swi==0x06){uint32_t flags=0;const uint32_t a=bios::BiosHle::irqCheckAddress(id);if(bus.read32(a,flags,access))bus.write32(a,0,access);}
+   waiting=true;waitForHalt=swi==0x06;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
    state.banked.spsr_svc&=~(1u<<7);
    exceptionVector=0;
    return std::max(1u,step.cycles);
   }
   if(hle.status==bios::HleStatus::Handled||hle.status==bios::HleStatus::DivideByZero){
+   waitForHalt=false;
    if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
    exceptionVector=0;
    return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
@@ -102,7 +108,7 @@ void Emulator::shutdown(){
  if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
   lastError_="Could not flush cartridge save during shutdown.";
  scheduler_.reset();machine_.reset();frameCount_=0;lastBackupFlushFrame_=0;
- waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
  arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;
 }
 bool Emulator::start(const std::string&path){
@@ -188,8 +194,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,waitForHaltArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,waitForHaltArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_);}
   );
  }
  if(map.displayTiming().completedFrames()<target){

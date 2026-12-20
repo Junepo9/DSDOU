@@ -23,7 +23,7 @@ uint16_t headerCrc(const uint8_t* bytes, std::size_t size) {
     }
     return crc;
 }
-std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false) {
+std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8100, 0);
     put32(image, 0x3C, 0x100);
@@ -48,7 +48,7 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false) {
     };
     for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
         put32(image, 0x8000 + i * 4, armCode[i]);
-    put16(image, 0x8000 + 0x40, 0xDF05u); // Thumb SWI VBlankIntrWait
+    put16(image, 0x8000 + 0x40, uint16_t(0xDF00u | swi)); // Thumb BIOS SWI
     put16(image, 0x8000 + 0x42, 0xE7FEu); // B .
 
     const uint32_t handlerCode[] = {
@@ -160,6 +160,23 @@ TEST_CASE("P13 Thumb VBlankIntrWait wakes ARM7 without an installed IRQ handler"
     REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     REQUIRE(emulator.debugArm7Instructions() > 100u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq][bios][halt]") {
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x06);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
+    REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
+    REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM7 IRQ IE=0x00000001 IME=0x00000000") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
 }

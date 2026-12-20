@@ -105,7 +105,6 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
     case 0x04: return waitInterrupt(r, bus, access, irq, cpu, false);
     case 0x05: return waitInterrupt(r, bus, access, irq, cpu, true);
     case 0x06:
-        irq.writeIme(cpu, 1);
         return irq.pendingEnabled(cpu) ? HleResult{HleStatus::Handled, 0}
                                        : HleResult{HleStatus::Waiting, 0};
     case 0x09: {
