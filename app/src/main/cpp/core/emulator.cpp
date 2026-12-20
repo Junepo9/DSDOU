@@ -109,7 +109,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   lastError_="Could not flush the previous cartridge save before replacing it.";return false;
  }
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
- romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;
+ romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
