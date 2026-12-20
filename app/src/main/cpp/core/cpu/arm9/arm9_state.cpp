@@ -79,7 +79,6 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
   case cp15Key(0,7,7,0):  // Invalidate unified cache
   case cp15Key(0,7,7,1):  // Invalidate unified cache line by VA
   case cp15Key(0,7,7,2):  // Invalidate unified cache line by set/index
-  case cp15Key(0,7,8,2):  // ARM946E-S alternate WFI selector
   case cp15Key(0,7,10,1): // Clean data cache line by VA
   case cp15Key(0,7,10,2): // Clean data cache line by set/index
   case cp15Key(0,7,10,4): // Drain write buffer (bus writes are synchronous)
