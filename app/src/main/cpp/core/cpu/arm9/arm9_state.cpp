@@ -12,7 +12,7 @@ void Arm9State::setMode(ProcessorMode m){auto old=cpsr.mode();if(old==m)return;s
 void Arm9State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(m!=cpsr.mode())setMode(m);cpsr.value=(v&~31u)|static_cast<uint32_t>(m);}
 
 void Arm9State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
- r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x78;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;protectionRegions_.fill(0);
+ r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x78;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;cacheableRegions_.fill(0);writeBufferControl_=0;accessPermissions_.fill(0);cacheLockdown_.fill(0);protectionRegions_.fill(0);
  r[13]=sp;r[14]=lr;writePc(entry);
 }
 namespace {
@@ -27,6 +27,15 @@ CpuControlStatus Arm9State::readCp15(uint32_t key,uint32_t& value)const{
  case cp15Key(0,0,0,1):value=0x0F0D2112u;return CpuControlStatus::Ok;
  case cp15Key(0,0,0,2):value=0x00140180u;return CpuControlStatus::Ok;
  case cp15Key(0,1,0,0):value=(cp15Control_&kCp15ControlWritable)|0x78u;return CpuControlStatus::Ok;
+ case cp15Key(0,2,0,0):value=cacheableRegions_[0];return CpuControlStatus::Ok;
+ case cp15Key(0,2,0,1):value=cacheableRegions_[1];return CpuControlStatus::Ok;
+ case cp15Key(0,3,0,0):value=writeBufferControl_;return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,0):value=accessPermissions_[0];return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,1):value=accessPermissions_[1];return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,2):value=accessPermissions_[2];return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,3):value=accessPermissions_[3];return CpuControlStatus::Ok;
+ case cp15Key(0,9,0,0):value=cacheLockdown_[0];return CpuControlStatus::Ok;
+ case cp15Key(0,9,0,1):value=cacheLockdown_[1];return CpuControlStatus::Ok;
  default:break;
  }
  if((key&0xFFFF7F8Fu)==cp15Key(0,6,0,0) && ((key>>4)&15u)<8u){value=protectionRegions_[(key>>4)&7u];return CpuControlStatus::Ok;}
@@ -40,6 +49,15 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
  switch(key){
  case cp15Key(0,1,0,0):
   cp15Control_=(value&kCp15ControlWritable);return CpuControlStatus::Ok;
+ case cp15Key(0,2,0,0):cacheableRegions_[0]=value&0xFFu;return CpuControlStatus::Ok;
+ case cp15Key(0,2,0,1):cacheableRegions_[1]=value&0xFFu;return CpuControlStatus::Ok;
+ case cp15Key(0,3,0,0):writeBufferControl_=value&0xFFu;return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,0):accessPermissions_[0]=value&0xFFFFu;return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,1):accessPermissions_[1]=value&0xFFFFu;return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,2):accessPermissions_[2]=value;return CpuControlStatus::Ok;
+ case cp15Key(0,5,0,3):accessPermissions_[3]=value;return CpuControlStatus::Ok;
+ case cp15Key(0,9,0,0):cacheLockdown_[0]=value&0x80000003u;return CpuControlStatus::Ok;
+ case cp15Key(0,9,0,1):cacheLockdown_[1]=value&0x80000003u;return CpuControlStatus::Ok;
  case cp15Key(0,9,1,0):
   dtcmRegion_=value&0xFFFFF03Fu;return CpuControlStatus::Ok;
  case cp15Key(0,9,1,1):
@@ -52,14 +70,26 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
   switch(key){
   case cp15Key(0,7,5,0):  // Invalidate entire instruction cache
   case cp15Key(0,7,5,1):  // Invalidate instruction cache line by VA
+  case cp15Key(0,7,5,2):  // Invalidate instruction cache line by set/index
+  case cp15Key(0,7,5,4):  // Flush prefetch buffer
+  case cp15Key(0,7,5,6):  // Flush branch target cache
   case cp15Key(0,7,6,0):  // Invalidate entire data cache
   case cp15Key(0,7,6,1):  // Invalidate data cache line by VA
+  case cp15Key(0,7,6,2):  // Invalidate data cache line by set/index
+  case cp15Key(0,7,7,0):  // Invalidate unified cache
+  case cp15Key(0,7,7,1):  // Invalidate unified cache line by VA
+  case cp15Key(0,7,7,2):  // Invalidate unified cache line by set/index
+  case cp15Key(0,7,8,2):  // ARM946E-S alternate WFI selector
   case cp15Key(0,7,10,1): // Clean data cache line by VA
   case cp15Key(0,7,10,2): // Clean data cache line by set/index
   case cp15Key(0,7,10,4): // Drain write buffer (bus writes are synchronous)
+  case cp15Key(0,7,11,1): // Clean unified cache line by VA
+  case cp15Key(0,7,11,2): // Clean unified cache line by set/index
   case cp15Key(0,7,13,1): // Prefetch instruction cache line
   case cp15Key(0,7,14,1): // Clean and invalidate data cache line by VA
   case cp15Key(0,7,14,2): // Clean and invalidate data cache line by set/index
+  case cp15Key(0,7,15,1): // Clean and invalidate unified cache line by VA
+  case cp15Key(0,7,15,2): // Clean and invalidate unified cache line by set/index
    return CpuControlStatus::Ok;
   default:return CpuControlStatus::NotImplemented;
   }
