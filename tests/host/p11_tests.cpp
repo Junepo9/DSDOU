@@ -139,3 +139,33 @@ TEST_CASE("P11 unimplemented ARM instruction fail-stops one CPU and records its 
  REQUIRE(diag.find("ARM9 pc=0x00000004")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
+
+TEST_CASE("P11 ARM7 decodes conditional MOV with immediate ASR instead of signed multiply","[p11][cpu][arm][decode]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x2000,ram));
+ constexpr uint32_t op=0x11A031C3u;
+ REQUIRE(cpu::interp::decodeArm(op).kind==cpu::interp::ArmKind::DataProcessing);
+ cpu::Arm7State c;c.r[15]=0x2000;c.r[3]=0x80000000u;c.cpsr.value=0x4000009Bu;
+ REQUIRE(bus.write32(0x2000,op,memory::CpuArm7));
+ auto skipped=cpu::interp::stepArm(c,bus,memory::CpuArm7);
+ REQUIRE(skipped.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[3]==0x80000000u);REQUIRE(c.currentPc()==0x2004);
+ c.r[15]=0x2000;c.cpsr.value=0x2000009Bu;
+ auto executed=cpu::interp::stepArm(c,bus,memory::CpuArm7);
+ REQUIRE(executed.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[3]==0xF0000000u);REQUIRE(c.currentPc()==0x2004);
+}
+TEST_CASE("P11 ARM9 CP15 drain write buffer MCR c7 c10 4 is a deterministic synchronization hook","[p11][cpu][cp15]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x2000000,ram));
+ constexpr uint32_t op=0xEE070F9Au;
+ REQUIRE(cpu::interp::decodeArm(op).kind==cpu::interp::ArmKind::Coprocessor);
+ REQUIRE(bus.write32(0x2000000,op,memory::CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x2000000;c.r[0]=0;
+ const auto step=cpu::interp::stepArm(c,bus,memory::CpuArm9);
+ REQUIRE(step.status==cpu::interp::StepStatus::Ok);REQUIRE(c.currentPc()==0x2000004);
+}
+TEST_CASE("P11 ARM9 CP15 common cache startup maintenance selectors are accepted","[p11][cpu][cp15]"){
+ cpu::Arm9State c;
+ const uint32_t selectors[]={ (7u<<12)|(5u<<4), (7u<<12)|(5u<<4)|1u,
+  (7u<<12)|(6u<<4), (7u<<12)|(6u<<4)|1u, (7u<<12)|(10u<<4)|1u,
+  (7u<<12)|(10u<<4)|2u, (7u<<12)|(10u<<4)|4u,
+  (7u<<12)|(13u<<4)|1u, (7u<<12)|(14u<<4)|1u, (7u<<12)|(14u<<4)|2u };
+ for(uint32_t key:selectors) REQUIRE(c.writeCp15(key,0x02000000u)==cpu::CpuControlStatus::Ok);
+}
