@@ -290,7 +290,7 @@ TEST_CASE("P12 ARM946E-S common startup CP15 selectors are accepted and retained
  };
  for(uint32_t selector:cacheOps) REQUIRE(c.writeCp15(selector,0x02000000u)==cpu::CpuControlStatus::Ok);
  c.resetForHomebrew(0x02000000u);
- for(uint32_t selector:retained){value=1;REQUIRE(c.readCp15(selector,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0);}
+ for(const auto&reg:retained){value=1;REQUIRE(c.readCp15(reg.selector,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0);}
 }
 TEST_CASE("P12 ARM7 IRQ registers accept halfword accesses and remain CPU-local","[p12][irq][arm7]"){
  memory::DsMemoryMap map;REQUIRE(map.ready());
