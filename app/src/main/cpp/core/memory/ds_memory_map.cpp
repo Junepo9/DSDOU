@@ -218,7 +218,7 @@ DsMemoryMap::DsMemoryMap(){
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIme(cpu);return true;},
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIme(cpu,v);return true;});
   registry.registerRegister(0x210,irqWidths,mask,true,false,
-   [this,cpu](unsigned width,uint32_t,AccessKind,uint32_t&v){v=irq_.readIe(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIe(cpu);return true;},
    [this,cpu](unsigned width,uint32_t,AccessKind,uint32_t v){
     const uint32_t valueMask=width==4?0xFFFFFFFFu:width==2?0xFFFFu:0xFFu;
     irq_.writeIe(cpu,(irq_.readIe(cpu)&~valueMask)|(v&valueMask));return true;});
