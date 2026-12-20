@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P11 — CI-verified Thumb ALU, ARM9/ARM7 IPC, exception fail-stop diagnostics, and Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
+**P13 — CI-verified ARM9/ARM7 startup stacks, Thumb BIOS SWI dispatch, BIOS IRQ wake/handler execution, ARM9 DTCM IRQ bookkeeping, and abort-origin diagnostics. P0–P12 remain closed. Physical Android 10 retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -403,3 +403,34 @@ ARM946E-S reference selectors: [CP15 register map](https://support.arm.com/docum
 NDS interrupt semantics: [GBATEK DS Interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm). Android composition and buffer references: [SurfaceView](https://developer.android.com/reference/android/view/SurfaceView) and [ANativeWindow](https://developer.android.com/ndk/reference/group/a-native-window#anativewindow_setbuffersgeometry).
 
 P12 merged-code verification: [main Actions run #627](https://github.com/Junepo9/DSDOU/actions/runs/50627636096) on commit 268af155397cd77d03574aaaa74540666224153c completed successfully (host core tests and Android arm64 APK build/upload). Raw Catch2 output: `RNG seed: 2128975241`; `All tests passed (4366 assertions in 243 test cases)`. Host command: `ctest --test-dir build/host --output-on-failure`. Code-verification APK artifact: `17366721587`; extracted `app-debug.apk` SHA-256: `ad4519d240d0a31ee64bead3f0f4f0042d76e34ea54faa4ee391f86840c360f7`. A final main-head CI run verifies this evidence update as well.
+
+
+## P13 homebrew startup, Thumb BIOS SWIs, and IRQ handling
+
+P13 fixes the next Android 10 Anguna startup blockers without reopening P0–P12:
+
+- ARM9 reset profile: Supervisor SP remains at the valid descending-stack boundary 0x02400000; System/User SP is initialized to 0x023FF000; IRQ SP is initialized to 0x023FE000.
+- ARM7 reset profile: Supervisor SP remains at 0x03810000; System/User SP is initialized to 0x0380F000; IRQ SP is initialized to 0x0380E000. All three stack banks are inside mapped ARM9 main RAM or ARM7 private WRAM.
+- Thumb PUSH {r4,r5,r6,lr} (0xB570) is covered for both CPUs in Supervisor and System mode. Abort provenance now records the pre-exception CPSR, processor mode, Thumb bit, and SP, in addition to PC/opcode/access/address/vector. The observed 0x0B003CF0 write address is not treated as proof that the loader's Supervisor SP is wrong; the exported origin SP identifies which bank the guest was actually using.
+- Thumb SWI 0xDF04 (IntrWait), 0xDF05 (VBlankIntrWait), and 0xDF06 (Halt) use the same BIOS HLE dispatcher as ARM SWIs. A handled HLE SWI is no longer recorded as an unhandled SWI/Exception fault.
+- BIOS IntrWait/VBlankIntrWait use BIOS IRQ check flags, set IME as required, and resume after an interrupt handler updates those flags. Halt is separate: it wakes on IE & IF without requiring IME. IF is acknowledged with write-one-to-clear semantics.
+- IRQ dispatch uses the ARM7 handler pointer at 0x0380FFFC and the ARM9 DTCM handler pointer at DTCM+0x3FFC; BIOS IRQ check flags are at 0x0380FFF8 and DTCM+0x3FF8. If a guest handler is installed, DSDOU enters IRQ mode and executes it (ARM7 handlers in ARM state; ARM9 handler pointer bit 0 selects Thumb). If no handler is installed, the HLE stub acknowledges enabled pending IF bits, updates BIOS check flags, and returns instead of executing the unmapped branch-to-self vector at 0x18.
+- The reset profile's default ARM9 DTCM base is 0x027C0000; the DTCM overlay is mapped over the main-RAM window for BIOS IRQ metadata. Dynamic guest relocation of DTCM through later CP15 writes remains outside this P13 change.
+- P5/P6 smoke expectations were corrected to assert that a no-handler IRQ is acknowledged and the CPU resumes in its original mode, rather than treating the former IRQ-vector trap as success. The P5/P6 test cases and framebuffer assertions remain in place.
+
+### P13 verification
+
+Implementation commit: [61c9372103cabab8b80f691be68b89edc58d0cd2](https://github.com/Junepo9/DSDOU/commit/61c9372103cabab8b80f691be68b89edc58d0cd2).
+
+CI verification: [GitHub Actions run #638](https://github.com/Junepo9/DSDOU/actions/runs/50632637670), host and Android arm64 jobs passed.
+
+Raw Catch2 output:
+
+    RNG seed: 4235638640
+    All tests passed (4463 assertions in 250 test cases)
+
+APK artifact: [dsdou-debug-apk (artifact 17369225579)](https://api.github.com/repos/Junepo9/DSDOU/actions/artifacts/17369225579/zip). Extracted app-debug.apk SHA-256: 7dcd85dd4d83a7dcbf3d5c875b1d6b7d9f9df4f8187a267f8c65e0d2d8a4b1e7.
+
+Physical Android 10 validation remains pending. Install the P13 APK, verify Test Pattern first, then load the lawful Anguna homebrew image and export files/dsdou/diag.txt. Do not infer physical-screen success from host tests or APK build success.
+
+Hardware references: [GBATEK DS memory maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm), [GBATEK DS interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm), [GBATEK BIOS Halt/IntrWait functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm), [ARM7TDMI exception entry](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/entering-an-exception), [ARM7TDMI exception return summary](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/exception-entry-and-exit-summary), and [ARM7TDMI Thumb instruction summary](https://support.arm.com/documentation/ddi0029/g/introduction/instruction-set-summary/thumb-instruction-summary).
