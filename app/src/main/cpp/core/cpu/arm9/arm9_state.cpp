@@ -51,6 +51,7 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
   case cp15Key(0,7,6,1):  // Invalidate data cache line by VA
   case cp15Key(0,7,10,1): // Clean data cache line by VA
   case cp15Key(0,7,10,2): // Clean data cache line by set/index
+  case cp15Key(0,7,10,4): // Drain write buffer (bus writes are synchronous)
   case cp15Key(0,7,13,1): // Prefetch instruction cache line
   case cp15Key(0,7,14,1): // Clean and invalidate data cache line by VA
   case cp15Key(0,7,14,2): // Clean and invalidate data cache line by set/index
