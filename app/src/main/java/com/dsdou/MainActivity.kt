@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         worker.execute {
             val snapshot = runCatching { emulator.nativeDiagnostics() }.getOrElse { "Diagnostics unavailable: ${it.message}" }
             runOnUiThread {
-                val detailed = snapshot + "\\n" + surfaceViewDiagnostics()
+                val detailed = snapshot + "\n" + surfaceViewDiagnostics()
                 saveDiagnostics(detailed)
                 val body = TextView(this).apply {
                     text = detailed
@@ -297,7 +297,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 worker.execute {
                     val snapshot = emulator.nativeDiagnostics()
                     runOnUiThread {
-                        val detailed = snapshot + "\\n" + surfaceViewDiagnostics()
+                        val detailed = snapshot + "\n" + surfaceViewDiagnostics()
                         saveDiagnostics(detailed)
                         if (which == 0) {
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
