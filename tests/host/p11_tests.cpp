@@ -233,3 +233,22 @@ TEST_CASE("P11 bus abort preserves faulting PC opcode access and address across 
  REQUIRE(fetchAbort.accessType==memory::BusAccessType::Fetch);REQUIRE(fetchAbort.faultAddress==0x08000000u);
  REQUIRE(fetchAbort.hasBusFault);REQUIRE(fetchAbort.pc==0x0Cu);REQUIRE(fetchCpu.currentPc()==0x0Cu);
 }
+
+TEST_CASE("P11 starting a new ROM clears prior abort origin and CPU fault diagnostics","[p11][diagnostics][lifecycle]"){
+ auto faultImage=testdata::makeSyntheticHomebrewImage();
+ const uint32_t faultProgram[]={0xE3A00280u,0xE5901000u}; // MOV r0,#0x08000000; LDR r1,[r0]
+ for(unsigned i=0;i<2;++i)for(unsigned b=0;b<4;++b)faultImage[0x4000+i*4+b]=static_cast<uint8_t>(faultProgram[i]>>(b*8));
+ Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(faultImage.data(),faultImage.size()));
+ REQUIRE(emulator.runFrame()>0);
+ const std::string failed=emulator.debugDiagnostics();
+ REQUIRE(failed.find("ARM9_ABORT_ACCESS_TYPE=read")!=std::string::npos);
+ REQUIRE(failed.find("ARM9_ABORT_ADDRESS=0x08000000")!=std::string::npos);
+ auto cleanImage=testdata::makeSyntheticHomebrewImage();
+ REQUIRE(emulator.startImage(cleanImage.data(),cleanImage.size()));
+ const std::string restarted=emulator.debugDiagnostics();
+ REQUIRE(restarted.find("ARM9_ABORT_ACCESS_TYPE=none")!=std::string::npos);
+ REQUIRE(restarted.find("ARM7_ABORT_ACCESS_TYPE=none")!=std::string::npos);
+ REQUIRE(restarted.find("ARM9_LAST_FAULT=none")!=std::string::npos);
+ REQUIRE(restarted.find("ARM7_LAST_FAULT=none")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
+}
