@@ -19,7 +19,8 @@ ANativeWindow* g_window=nullptr;
 std::atomic<uint16_t> g_inputKeys{0},g_inputExtKeys{0},g_inputTouchX{0x800},g_inputTouchY{0x800};
 std::atomic<bool> g_inputTouchDown{false};
 constexpr const char* kLogTag="DSDOU";
-std::atomic<uint64_t> g_lockOk{0},g_lockFail{0},g_postOk{0},g_postFail{0};
+std::atomic<uint64_t> g_lockOk{0},g_lockFail{0},g_postOk{0},g_postFail{0},g_testPatternHash{0};
+std::atomic<bool> g_testPatternPosted{false};
 bool presentPixels(const uint32_t*top,const uint32_t*bottom,uint32_t sourceWidth,uint32_t sourceHeight){
  if(!g_window)return false;
  ANativeWindow_Buffer buffer{};
@@ -116,6 +117,7 @@ void nativeSetSurface(JNIEnv*e,jobject,jobject surface){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(g_window){ANativeWindow_release(g_window);g_window=nullptr;}
  if(surface){
+  g_lockOk=0;g_lockFail=0;g_postOk=0;g_postFail=0;g_testPatternPosted=false;g_testPatternHash=0;
   g_window=ANativeWindow_fromSurface(e,static_cast<jobject>(surface));
   if(g_window&&ANativeWindow_setBuffersGeometry(g_window,256,384,WINDOW_FORMAT_RGBA_8888)!=0)
    __android_log_print(ANDROID_LOG_ERROR,kLogTag,"Could not configure 256x384 RGBA surface");
@@ -128,6 +130,7 @@ jstring nativeDiagnostics(JNIEnv*e,jobject){
  d+="SURFACE_ATTACHED="+std::string(attached?"true":"false");
  if(attached)d+=" WIDTH="+std::to_string(ANativeWindow_getWidth(g_window))+" HEIGHT="+std::to_string(ANativeWindow_getHeight(g_window));
  d+="\nANATIVEWINDOW_LOCK_OK="+std::to_string(g_lockOk.load())+" LOCK_FAIL="+std::to_string(g_lockFail.load())+" POST_OK="+std::to_string(g_postOk.load())+" POST_FAIL="+std::to_string(g_postFail.load())+"\n";
+ d+="TEST_PATTERN_POSTED="+std::string(g_testPatternPosted.load()?"true":"false")+" TEST_PATTERN_HASH="+std::to_string(g_testPatternHash.load())+"\n";
  if(!attached)d+="PRESENTATION_SUMMARY=Surface not attached\n";
  else if(g_lockOk.load()==0)d+="PRESENTATION_SUMMARY=Surface never locked\n";
  else if(g_postOk.load()==0)d+="PRESENTATION_SUMMARY=Surface locked but never posted\n";
@@ -142,8 +145,11 @@ jboolean nativeTestPattern(JNIEnv*,jobject){
  std::vector<uint32_t>top(256u*192u),bottom(256u*192u);
  const uint32_t colors[8]={0xFFFF0000u,0xFFFF8000u,0xFFFFFF00u,0xFF00FF00u,0xFF00FFFFu,0xFF0000FFu,0xFFFF00FFu,0xFFFFFFFFu};
  for(uint32_t y=0;y<192;++y)for(uint32_t x=0;x<256;++x){top[y*256u+x]=colors[x/32u];bottom[y*256u+x]=(((x/16u)^(y/16u))&1u)?0xFF202020u:0xFFFFFFFFu;}
- const bool ok=presentPixels(top.data(),bottom.data(),256,192);
- __android_log_print(ok?ANDROID_LOG_INFO:ANDROID_LOG_ERROR,kLogTag,"Test pattern presentation %s",ok?"posted":"failed");
+ uint64_t hash=1469598103934665603ull;uint64_t topNonBlack=0,bottomNonBlack=0;
+ auto mix=[&](const std::vector<uint32_t>&pixels,uint64_t&count){for(uint32_t pixel:pixels){if((pixel&0x00FFFFFFu)!=0)++count;for(unsigned b=0;b<4;++b){hash^=uint8_t(pixel>>(b*8));hash*=1099511628211ull;}}};
+ mix(top,topNonBlack);mix(bottom,bottomNonBlack);
+ const bool ok=presentPixels(top.data(),bottom.data(),256,192);g_testPatternHash=hash;g_testPatternPosted=ok;
+ __android_log_print(ok?ANDROID_LOG_INFO:ANDROID_LOG_ERROR,kLogTag,"Test pattern stats top_nonblack=%llu bottom_nonblack=%llu framebuffer_hash=0x%016llX posted=%s",static_cast<unsigned long long>(topNonBlack),static_cast<unsigned long long>(bottomNonBlack),static_cast<unsigned long long>(hash),ok?"true":"false");
  return ok?JNI_TRUE:JNI_FALSE;
 }
 jboolean nativeSmokeTest(JNIEnv*,jobject){return dsdou::nativeSmokeTestCore()?JNI_TRUE:JNI_FALSE;}
