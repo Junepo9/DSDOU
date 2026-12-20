@@ -250,3 +250,65 @@ TEST_CASE("P11 starting a new ROM clears prior abort origin and CPU fault diagno
  REQUIRE(restarted.find("ARM7_LAST_FAULT=none")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
+
+
+TEST_CASE("P12 ARM9 executes exact MCR and MRC p15 c3 write-buffer control with reset readback","[p12][cpu][cp15]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x02000000u,ram));
+ constexpr uint32_t mcr=0xEE030F10u,mrc=0xEE131F10u;
+ REQUIRE(bus.write32(0x02000000u,mcr,memory::CpuArm9));REQUIRE(bus.write32(0x02000004u,mrc,memory::CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x02000000u;c.r[0]=0xA5u;
+ REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ c.r[1]=0;REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[1]==0xA5u);
+ c.resetForHomebrew(0x02000000u);uint32_t value=1;
+ REQUIRE(c.readCp15(3u<<12,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0);
+}
+TEST_CASE("P12 ARM946E-S common startup CP15 selectors are accepted and retained","[p12][cpu][cp15]"){
+ cpu::Arm9State c;uint32_t value=0;
+ const uint32_t retained[]={
+  (2u<<12),(2u<<12)|1u,(3u<<12),
+  (5u<<12),(5u<<12)|1u,(5u<<12)|2u,(5u<<12)|3u,
+  (9u<<12),(9u<<12)|1u
+ };
+ for(unsigned i=0;i<sizeof(retained)/sizeof(retained[0]);++i){
+  const uint32_t expected=0xA5000000u|i;
+  REQUIRE(c.writeCp15(retained[i],expected)==cpu::CpuControlStatus::Ok);
+  REQUIRE(c.readCp15(retained[i],value)==cpu::CpuControlStatus::Ok);
+  REQUIRE(value==expected);
+ }
+ const uint32_t cacheOps[]={
+  (7u<<12)|(5u<<4),(7u<<12)|(5u<<4)|1u,(7u<<12)|(5u<<4)|2u,
+  (7u<<12)|(5u<<4)|4u,(7u<<12)|(5u<<4)|6u,
+  (7u<<12)|(6u<<4),(7u<<12)|(6u<<4)|1u,(7u<<12)|(6u<<4)|2u,
+  (7u<<12)|(7u<<4),(7u<<12)|(7u<<4)|1u,(7u<<12)|(7u<<4)|2u,
+  (7u<<12)|(8u<<4)|2u,(7u<<12)|(10u<<4)|1u,(7u<<12)|(10u<<4)|2u,
+  (7u<<12)|(10u<<4)|4u,(7u<<12)|(11u<<4)|1u,(7u<<12)|(11u<<4)|2u,
+  (7u<<12)|(13u<<4)|1u,(7u<<12)|(14u<<4)|1u,(7u<<12)|(14u<<4)|2u,
+  (7u<<12)|(15u<<4)|1u,(7u<<12)|(15u<<4)|2u
+ };
+ for(uint32_t selector:cacheOps) REQUIRE(c.writeCp15(selector,0x02000000u)==cpu::CpuControlStatus::Ok);
+ c.resetForHomebrew(0x02000000u);
+ for(uint32_t selector:retained){value=1;REQUIRE(c.readCp15(selector,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0);}
+}
+TEST_CASE("P12 ARM7 IRQ registers accept halfword accesses and remain CPU-local","[p12][irq][arm7]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ auto& bus7=map.arm7Bus();auto& bus9=map.arm9Bus();uint32_t value=0;uint16_t half=0;
+ REQUIRE(bus7.write16(0x04000208u,1u,memory::CpuArm7));
+ REQUIRE(bus7.read16(0x04000208u,half,memory::CpuArm7));REQUIRE(half==1u);
+ REQUIRE(bus7.write16(0x04000210u,1u<<3,memory::CpuArm7));
+ map.irqController().raise(interrupts::CpuId::Arm7,1u<<3);
+ REQUIRE(bus7.read16(0x04000214u,half,memory::CpuArm7));REQUIRE(half==(1u<<3));
+ REQUIRE(bus7.write16(0x04000214u,1u<<3,memory::CpuArm7));
+ REQUIRE(bus7.read32(0x04000214u,value,memory::CpuArm7));REQUIRE(value==0);
+ REQUIRE(bus9.read32(0x04000208u,value,memory::CpuArm9));REQUIRE(value==0);
+ REQUIRE(bus9.read32(0x04000210u,value,memory::CpuArm9));REQUIRE(value==0);
+}
+TEST_CASE("P12 ARM7 Thumb STRH irqInit write to IME completes without Data Abort","[p12][irq][arm7][thumb]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ constexpr uint32_t pc=0x03800000u;
+ REQUIRE(map.arm7Bus().write16(pc,0x801Au,memory::CpuArm7));
+ cpu::Arm7State arm7;arm7.setThumbMode(true);arm7.r[15]=pc;arm7.r[2]=1u;arm7.r[3]=0x04000208u;
+ const auto step=cpu::interp::stepArm(arm7,map.arm7Bus(),memory::CpuArm7);
+ REQUIRE(step.status==cpu::interp::StepStatus::Ok);REQUIRE(step.raw==0x801Au);
+ uint32_t ime=0;REQUIRE(map.arm7Bus().read32(0x04000208u,ime,memory::CpuArm7));REQUIRE(ime==1u);
+}
