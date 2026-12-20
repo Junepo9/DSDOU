@@ -7,7 +7,7 @@
 #include "cpu/interpreter/interpreter.h"
 #include "cpu/interpreter/thumb_decode.h"
 #include "gpu/software_renderer.h"
-#include "core/emulator.h"
+#include "app/src/main/cpp/core/emulator.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 using namespace dsdou;
 namespace {
