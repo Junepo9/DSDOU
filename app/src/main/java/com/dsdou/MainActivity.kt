@@ -140,7 +140,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         screen = SurfaceView(this).apply {
-            holder.setFormat(PixelFormat.RGBA_8888)\n            holder.addCallback(this@MainActivity)
+            holder.setFormat(PixelFormat.RGBA_8888)
+            holder.addCallback(this@MainActivity)
             setBackgroundColor(android.graphics.Color.BLACK)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
