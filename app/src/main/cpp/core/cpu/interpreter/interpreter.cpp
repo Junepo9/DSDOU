@@ -90,8 +90,13 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
    case 2:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(32-n))&1)!=0;v=a<<n;}else if(n==32){carry=(a&1)!=0;v=0;}else if(n>32){carry=false;v=0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
    case 3:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(n-1))&1)!=0;v=a>>n;}else if(n==32){carry=(a>>31)!=0;v=0;}else if(n>32){carry=false;v=0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
    case 4:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(n-1))&1)!=0;v=uint32_t(int32_t(a)>>n);}else if(n>=32){carry=(a>>31)!=0;v=(a&0x80000000)?0xffffffff:0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
+   case 5:{const uint32_t ci=c.cpsr.c()?1u:0u;const uint64_t wide=uint64_t(a)+b+ci;v=uint32_t(wide);const int64_t signedWide=int64_t(int32_t(a))+int64_t(int32_t(b))+ci;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,(wide>>32)!=0);c.cpsr.setFlag(1u<<28,signedWide>INT32_MAX||signedWide<INT32_MIN);break;}
+   case 6:{const uint32_t borrow=c.cpsr.c()?0u:1u;const uint64_t sub=uint64_t(b)+borrow;v=a-uint32_t(sub);const int64_t signedWide=int64_t(int32_t(a))-int64_t(int32_t(b))-borrow;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,uint64_t(a)>=sub);c.cpsr.setFlag(1u<<28,signedWide>INT32_MAX||signedWide<INT32_MIN);break;}
+   case 7:{const unsigned n=b&255u;if(n==0){v=a;}else{const unsigned amount=n&31u;v=amount?ror(a,amount):a;c.cpsr.setFlag(1u<<29,(v>>31)!=0);}c.r[rd]=v;setNz(c.cpsr,v);break;}
    case 8:v=a&b;setNz(c.cpsr,v);break;
+   case 9:v=0u-b;c.r[rd]=v;setSubFlags(c.cpsr,0u,b,v);break;
    case 10:v=a-b;setSubFlags(c.cpsr,a,b,v);break;
+   case 11:v=a+b;setAddFlags(c.cpsr,a,b,v);break;
    case 12:v=a|b;c.r[rd]=v;setNz(c.cpsr,v);break;
    case 13:v=a*b;c.r[rd]=v;setNz(c.cpsr,v);break;
    case 14:v=a&~b;c.r[rd]=v;setNz(c.cpsr,v);break;
