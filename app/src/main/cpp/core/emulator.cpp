@@ -246,7 +246,17 @@ std::string Emulator::debugDiagnostics()const{
   out<<"IPC_ARM7_SYNC=0x"<<std::setw(4)<<m.ipc().readSync(interrupts::CpuId::Arm7)<<" IPC_ARM7_FIFO_CONTROL=0x"<<std::setw(4)<<m.ipc().readFifoControl(interrupts::CpuId::Arm7)<<" IPC_ARM7_SEND_DEPTH="<<std::dec<<m.ipc().sendDepth(interrupts::CpuId::Arm7)<<" RECV_DEPTH="<<m.ipc().receiveDepth(interrupts::CpuId::Arm7)<<std::hex<<"\n";
   out<<"ARM9_LAST_FAULT="<<(lastFaultArm9_.empty()?"none":lastFaultArm9_)<<" ARM9_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm9_<<"\n";
   out<<"ARM7_LAST_FAULT="<<(lastFaultArm7_.empty()?"none":lastFaultArm7_)<<" ARM7_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm7_<<"\n";
-  auto abortFields=[&](const char*name,const AbortOriginDiagnostic&origin){out<<name<<std::endl;};
+  auto abortFields=[&](const char*name,const AbortOriginDiagnostic&origin){
+   out<<name<<"_ABORT_ORIGIN_PC=0x"<<std::setw(8)<<origin.pc
+      <<" "<<name<<"_ABORT_ORIGIN_OPCODE=0x"<<std::setw(8)<<origin.opcode
+      <<" "<<name<<"_ABORT_ORIGIN_CPSR=0x"<<std::setw(8)<<origin.cpsr
+      <<" "<<name<<"_ABORT_ORIGIN_MODE=0x"<<std::setw(2)<<(origin.cpsr&0x1Fu)
+      <<" "<<name<<"_ABORT_ORIGIN_THUMB="<<((origin.cpsr>>5)&1u)
+      <<" "<<name<<"_ABORT_ORIGIN_SP=0x"<<std::setw(8)<<origin.sp
+      <<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")
+      <<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address
+      <<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector
+      <<std::endl;};
   abortFields("ARM9",abortArm9_);abortFields("ARM7",abortArm7_);
   out<<"ARM9_ENTRY=0x"<<std::setw(8)<<h.arm9.entryAddress<<" ARM9_LOAD=0x"<<std::setw(8)<<h.arm9.loadAddress<<" ARM9_ROM_OFFSET=0x"<<std::setw(8)<<h.arm9.romOffset<<" ARM7_ENTRY=0x"<<std::setw(8)<<h.arm7.entryAddress<<" ARM7_LOAD=0x"<<std::setw(8)<<h.arm7.loadAddress<<" ARM7_ROM_OFFSET=0x"<<std::setw(8)<<h.arm7.romOffset<<"\n";
   if(frameCount_>=120&&top.first==0&&bottom.first==0){
