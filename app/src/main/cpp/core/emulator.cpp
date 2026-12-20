@@ -200,9 +200,9 @@ std::string Emulator::debugDiagnostics()const{
   auto&m=*machine_->memoryMap;const auto&h=machine_->header;
   out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
   out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()<<" instructions="<<std::dec<<arm7Instructions_<<" halted="<<haltArm7_<<" waiting="<<waitArm7_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
-  uint32_t da=0,db=0,ma=0,mb=0;
+  uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
-  m.arm9Bus().read32(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read32(0x0400106Cu,mb,memory::CpuArm9);
+  m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
   out<<"DISPCNT_A=0x"<<std::setw(8)<<da<<" DISPCNT_B=0x"<<std::setw(8)<<db<<" FORCE_BLANK_A="<<((da>>7)&1u)<<" FORCE_BLANK_B="<<((db>>7)&1u)<<" MASTER_BRIGHT_A=0x"<<std::setw(8)<<ma<<" MASTER_BRIGHT_B=0x"<<std::setw(8)<<mb<<"\n";
   auto&irq=m.irqController();
   for(auto id:{interrupts::CpuId::Arm9,interrupts::CpuId::Arm7}){const char*name=id==interrupts::CpuId::Arm9?"ARM9":"ARM7";out<<name<<"_IRQ IE=0x"<<std::setw(8)<<irq.readIe(id)<<" IME=0x"<<std::setw(8)<<irq.readIme(id)<<" IF=0x"<<std::setw(8)<<irq.readIf(id)<<" pending=0x"<<std::setw(8)<<irq.pendingEnabled(id)<<"\n";}

@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P10 — CI-verified Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
+**P11 — CI-verified Thumb ALU, ARM9/ARM7 IPC, exception fail-stop diagnostics, and Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -361,3 +361,11 @@ Key hotfix commits:
 
 Run the host compatibility checks with bash scripts/verify-rom-compat.sh --static-only, or run its host build and tests without arguments. The combined project verification remains bash scripts/verify-p10.sh.
 
+
+## P11 CPU, IPC, and diagnostics slice
+
+- Complete Thumb Format 4 register ALU coverage (AND/EOR/LSL/LSR/ASR/ADC/SBC/ROR/TST/NEG/CMP/CMN/ORR/MUL/BIC/MVN), including arithmetic carry/overflow edge tests and the Anguna `0x425B` NEG regression.
+- Model ARM9/ARM7 IPCSYNC, IPCFIFOCNT, IPCFIFOSEND, and IPCFIFORECV: 16-word directional FIFOs, flags, W1C error state, sync nibble exchange, and IF.16/17/18 edge-triggered IRQs.
+- Unhandled Undefined/Abort/unsupported SWI conditions now fail-stop the affected CPU at its exception vector instead of spinning silently; diagnostics preserve separate ARM9/ARM7 last-fault text and vector addresses.
+- MASTER_BRIGHT and DB_MASTER_BRIGHT are readable/writable and applied independently to each output plane. Diagnostics read the documented 16-bit registers.
+- These changes do not add retail BIOS, encryption, IPC beyond the documented subset, or retail compatibility claims.

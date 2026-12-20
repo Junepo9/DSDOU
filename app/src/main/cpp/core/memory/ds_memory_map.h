@@ -47,6 +47,7 @@ public:
  gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
  const gpu::GeometryEngine& geometryEngine()const{return *geometryEngine_;}
  uint16_t disp3dControl()const{return disp3dControl_;}
+ uint16_t masterBrightness(bool engineB)const{return engineB?masterBrightB_:masterBrightA_;}
  uint32_t clearColor3d()const{return clearColor3d_;}
  uint16_t clearDepth3d()const{return clearDepth3d_;}
  bool readTextureImageByte(uint32_t offset,uint8_t& value)const;
@@ -65,7 +66,7 @@ private:
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
  uint8_t wramCnt_=0;bool ready_=false;
  display::DisplayTiming displayTiming_;
- uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
+ uint32_t dispcntA_=0,dispcntB_=0;uint16_t masterBrightA_=0,masterBrightB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
  std::array<uint16_t,8> bgAffineParamsA_{},bgAffineParamsB_{};
  std::array<uint32_t,4> bgAffineRefsA_{},bgAffineRefsB_{};

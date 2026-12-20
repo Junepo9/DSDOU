@@ -6,6 +6,7 @@
 #include "cpu/arm7/arm7_state.h"
 #include "cpu/interpreter/interpreter.h"
 #include "cpu/interpreter/thumb_decode.h"
+#include "gpu/software_renderer.h"
 using namespace dsdou;
 namespace {
 uint16_t alu(unsigned opcode,unsigned rd=3,unsigned rs=4){return uint16_t(0x4000u|(opcode<<6)|(rs<<3)|rd);}

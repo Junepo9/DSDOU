@@ -130,6 +130,10 @@ DsMemoryMap::DsMemoryMap(){
      const uint16_t masks[3]={0x3FFFu,0x1F1Fu,0x001Fu};
      (*blend)[i]=uint16_t(v&masks[i]);return true;});
   }
+  auto* masterBright=engineB?&masterBrightB_:&masterBrightA_;
+  registry.registerRegister(base+0x6Cu,MmioWidth16,mask,true,false,
+   [masterBright](unsigned,uint32_t,AccessKind,uint32_t&v){v=*masterBright;return true;},
+   [masterBright](unsigned,uint32_t,AccessKind,uint32_t v){*masterBright=uint16_t(v&0xC01Fu);return true;});
   if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
    [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
     const auto&timing=displayTiming_;

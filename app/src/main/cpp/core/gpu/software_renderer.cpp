@@ -6,6 +6,22 @@
 
 namespace dsdou::gpu {
 namespace {
+uint32_t applyMasterBrightness(uint32_t colorValue,uint16_t control){
+ const unsigned mode=(control>>14)&3u,factor=std::min(16u,unsigned(control&31u));
+ if(mode!=1u&&mode!=2u)return colorValue;
+ auto channel=[&](unsigned shift){
+  const unsigned input=(colorValue>>shift)&255u;
+  const unsigned six=(input*63u+127u)/255u;
+  unsigned output=six;
+  if(mode==1u)output=std::min(63u,six+((63u-six)*factor+8u)/16u);
+  else output=six-(six*factor+8u)/16u;
+  return (output*255u+31u)/63u;
+ };
+ return (colorValue&0xFF000000u)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
+}
+void applyMasterBrightness(std::vector<uint32_t>&pixels,uint16_t control){
+ for(auto&pixel:pixels)pixel=applyMasterBrightness(pixel,control);
+}
 constexpr uint32_t kEngineABgVram=0x06000000u;
 constexpr uint32_t kEngineBBgVram=0x06200000u;
 
@@ -491,6 +507,8 @@ RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer
  if(top==RenderStatus::InvalidMemory)return top;
  const auto bottom=renderEngine(bus,map,true,dispcntB,frame.bottomPixels,nullptr);
  if(bottom==RenderStatus::InvalidMemory)return bottom;
+ applyMasterBrightness(frame.pixels,map.masterBrightness(false));
+ applyMasterBrightness(frame.bottomPixels,map.masterBrightness(true));
  return (top==RenderStatus::UnsupportedMode||bottom==RenderStatus::UnsupportedMode)
   ?RenderStatus::UnsupportedMode:RenderStatus::Rendered;
 }

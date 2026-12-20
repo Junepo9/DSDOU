@@ -1,4 +1,4 @@
-# DSDOU architecture (P10)
+# DSDOU architecture (P11)
 
 ## Current milestone: P10 Android runtime
 
@@ -672,3 +672,15 @@ Compatibility normalization is confined to core/rom, core/loader, core/p7 and th
 - Host tests cover >16 MiB cartridge backing, CRC/logo tolerance, DSi legacy-field fallback, optional metadata fallback, trimmed-tail bus fill, raw/ZIP/GZIP SHA-256 identity, native ZIP/GZIP launch, Secure Area marker classification, DSi Modcrypt metadata, FNV save migration and runFrame instruction progress.
 - Android CI builds the arm64 debug APK. It is not a physical Android 10 runtime test or proof of commercial retail compatibility.
 - No changes are made to CPU interpreter, GPU renderer, SPU/audio mixer, deterministic scheduler or AOT. P0-P10 framebuffer golden constants and deterministic audio fixtures are unchanged.
+
+## P11 Thumb execution, IPC, and exception diagnostics
+
+The Thumb Format 4 ALU class at `0x4000-0x43FF` implements all sixteen operations, with arithmetic flags and shift edge cases covered by Catch2. The Anguna fault opcode `0x425B` decodes as `NEG r3,r3`. Existing supported Thumb load/store, stack, branch, and high-register forms remain in place.
+
+`interrupts::IpcController` models the two directional 16-word IPC FIFOs and IPCSYNC nibble/IRQ handshake. ARM9 and ARM7 MMIO expose IPCSYNC (`0x04000180`), IPCFIFOCNT (`0x04000184`), IPCFIFOSEND (`0x04000188`), and IPCFIFORECV (`0x04100000`). FIFO status, full/empty error behavior, clear, enable, and IF.16/17/18 edge IRQs are independently tested. This is the homebrew IPC subset, not a claim of complete DS IPC/peripheral emulation.
+
+Unhandled undefined instructions, data/prefetch aborts, invalid accesses, and unsupported SWIs are recorded per CPU and fail-stop at the corresponding exception vector. This prevents the previous branch-to-self vector stub from consuming millions of guest instructions without a visible fault. Handled BIOS HLE SWIs retain their existing behavior.
+
+The display MMIO map now includes MASTER_BRIGHT (`0x0400006C`) and DB_MASTER_BRIGHT (`0x0400106C`), with documented 6-bit channel brightness up/down applied independently after each engine renders. Default mode remains disabled, preserving prior framebuffer hashes.
+
+References: [GBATEK DS IPC](https://mgba-emu.github.io/gbatek/#ds-inter-process-communication-ipc), [GBATEK DS video](https://www.problemkaputt.de/gbatek-ds-video-stuff.htm).
