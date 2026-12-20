@@ -402,4 +402,4 @@ ARM946E-S reference selectors: [CP15 register map](https://support.arm.com/docum
 
 NDS interrupt semantics: [GBATEK DS Interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm). Android composition and buffer references: [SurfaceView](https://developer.android.com/reference/android/view/SurfaceView) and [ANativeWindow](https://developer.android.com/ndk/reference/group/a-native-window#anativewindow_setbuffersgeometry).
 
-P12 final CI evidence and artifact identity will be recorded after the merged main head is verified.
+P12 merged-code verification: [main Actions run #627](https://github.com/Junepo9/DSDOU/actions/runs/50627636096) on commit 268af155397cd77d03574aaaa74540666224153c completed successfully (host core tests and Android arm64 APK build/upload). Raw Catch2 output: `RNG seed: 2128975241`; `All tests passed (4366 assertions in 243 test cases)`. Host command: `ctest --test-dir build/host --output-on-failure`. Code-verification APK artifact: `17366721587`; extracted `app-debug.apk` SHA-256: `ad4519d240d0a31ee64bead3f0f4f0042d76e34ea54faa4ee391f86840c360f7`. A final main-head CI run verifies this evidence update as well.
