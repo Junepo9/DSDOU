@@ -154,6 +154,7 @@ TEST_CASE("P13 Thumb VBlankIntrWait wakes ARM7 without an installed IRQ handler"
     REQUIRE(emulator.startImage(image.data(), image.size()));
     REQUIRE(emulator.runFrame() > 0);
     const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
@@ -170,6 +171,7 @@ TEST_CASE("P13 BIOS IRQ dispatch calls an installed ARM7 handler on a mapped IRQ
     REQUIRE(emulator.startImage(image.data(), image.size()));
     REQUIRE(emulator.runFrame() > 0);
     const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);

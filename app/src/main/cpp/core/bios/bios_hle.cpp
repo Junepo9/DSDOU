@@ -70,7 +70,12 @@ HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r, memory::MemoryBus& 
     irq.writeIme(cpu, 1);
     uint32_t flags = 0;
     const uint32_t address = irqCheckAddress(cpu);
-    if (!bus.read32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
+    if (!bus.read32(address, flags, access)) {
+        // Preserve direct HLE callers that provide a partial bus without the BIOS flag RAM.
+        if (discard) irq.writeIf(cpu, mask);
+        return !discard && (irq.readIf(cpu) & mask) != 0
+            ? HleResult{HleStatus::Handled, 0} : HleResult{HleStatus::Waiting, 0};
+    }
     if (discard) {
         flags &= ~mask;
         irq.writeIf(cpu, mask);
