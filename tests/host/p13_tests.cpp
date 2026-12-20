@@ -31,13 +31,13 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage() {
     const uint32_t armCode[] = {
         0xE59F0018u, // LDR r0, [pc, #24] -> DISPSTAT7
         0xE3A01008u, // MOV r1, #8 (VBlank IRQ enable)
-        0xE5801000u, // STR r1, [r0]
+        0xE1C010B0u, // STRH r1, [r0]
         0xE59F0010u, // LDR r0, [pc, #16] -> IE
         0xE3A01001u, // MOV r1, #1 (VBlank IRQ)
         0xE5801000u, // STR r1, [r0]
         0xE59F0008u, // LDR r0, [pc, #8] -> Thumb entry | 1
         0xE12FFF10u, // BX r0
-        0x04001004u, // DISPSTAT7
+        0x04000004u, // DISPSTAT7
         0x04000210u, // IE
         0x0380002Du, // Thumb code at 0x0380002C
     };

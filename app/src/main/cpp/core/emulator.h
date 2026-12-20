@@ -9,7 +9,7 @@
 #include "loader/homebrew_loader.h"
 #include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
-struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0;std::string accessType="none";};
+struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0;std::string accessType="none";};
 class Emulator final {
 public:
  Emulator()=default;~Emulator();

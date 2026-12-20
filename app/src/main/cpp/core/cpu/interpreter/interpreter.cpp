@@ -45,10 +45,10 @@ void setAddFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);uint64_t wi
 void setSubFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);s.setFlag(1u<<29,a>=b);s.setFlag(1u<<28,(((a^b)&(a^v))>>31)!=0);}
 template<class S> StepResult result(S&c,StepStatus s,uint32_t cycles,uint32_t raw){return {s,cycles,c.currentPc(),raw};}
 template<class S> StepResult takeAbort(S&c,memory::MemoryBus&bus,ExceptionKind kind,uint32_t raw){
- const uint32_t originPc=c.currentPc();const auto fault=bus.lastFault();
+ const uint32_t originPc=c.currentPc();const uint32_t originCpsr=c.getCpsr();const uint32_t originSp=c.r[13];const auto fault=bus.lastFault();
  c.enterException(kind);
  StepResult step{StepStatus::Abort,3,c.currentPc(),raw};
- step.abortOriginPc=originPc;step.faultAddress=fault.address;step.accessType=fault.type;step.busError=fault.error;step.hasBusFault=fault.valid;
+ step.abortOriginPc=originPc;step.originCpsr=originCpsr;step.originSp=originSp;step.faultAddress=fault.address;step.accessType=fault.type;step.busError=fault.error;step.hasBusFault=fault.valid;
  return step;
 }
 template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessKind kind){

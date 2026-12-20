@@ -62,14 +62,23 @@ HleResult BiosHle::cpuSet(std::array<uint32_t,16>& r, memory::MemoryBus& bus,
     return {HleStatus::Handled, uint64_t(count) * (fast ? 1u : 2u)};
 }
 
-HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r,
-                                 interrupts::IrqController& irq,
+HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r, memory::MemoryBus& bus,
+                                 memory::AccessKind access, interrupts::IrqController& irq,
                                  interrupts::CpuId cpu, bool vblank) {
     const uint32_t discard = vblank ? 1u : r[0];
     const uint32_t mask = vblank ? 1u : r[1];
     irq.writeIme(cpu, 1);
-    if (discard) irq.writeIf(cpu, mask);
-    if ((irq.readIf(cpu) & mask) != 0) return {HleStatus::Handled, 0};
+    uint32_t flags = 0;
+    const uint32_t address = irqCheckAddress(cpu);
+    if (!bus.read32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
+    if (discard) {
+        flags &= ~mask;
+        if (!bus.write32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
+    } else if ((flags & mask) != 0) {
+        flags &= ~mask;
+        if (!bus.write32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
+        return {HleStatus::Handled, 0};
+    }
     return {HleStatus::Waiting, 0};
 }
 
@@ -87,9 +96,10 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
         if (r[0] == 0 || r[0] > 0x7FFFFFFFu) return {HleStatus::InvalidArgument, 0};
         return {HleStatus::Handled, uint64_t(r[0]) * 2u};
     }
-    case 0x04: return waitInterrupt(r, irq, cpu, false);
-    case 0x05: return waitInterrupt(r, irq, cpu, true);
+    case 0x04: return waitInterrupt(r, bus, access, irq, cpu, false);
+    case 0x05: return waitInterrupt(r, bus, access, irq, cpu, true);
     case 0x06:
+        irq.writeIme(cpu, 1);
         return irq.pendingEnabled(cpu) ? HleResult{HleStatus::Handled, 0}
                                        : HleResult{HleStatus::Waiting, 0};
     case 0x09: {
