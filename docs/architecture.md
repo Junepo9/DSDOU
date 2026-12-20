@@ -684,3 +684,10 @@ Unhandled undefined instructions, data/prefetch aborts, invalid accesses, and un
 The display MMIO map now includes MASTER_BRIGHT (`0x0400006C`) and DB_MASTER_BRIGHT (`0x0400106C`), with documented 6-bit channel brightness up/down applied independently after each engine renders. Default mode remains disabled, preserving prior framebuffer hashes.
 
 References: [GBATEK DS IPC](https://mgba-emu.github.io/gbatek/#ds-inter-process-communication-ipc), [GBATEK DS video](https://www.problemkaputt.de/gbatek-ds-video-stuff.htm).
+
+
+### P11 Anguna CPU startup compatibility follow-up
+
+ARM946E-S CP15 c7,c10,4 (MCR p15,0,Rd,c7,c10,4) is accepted as the documented Drain Write Buffer operation. DSDOU's memory bus commits each guest write synchronously, so this operation is a deterministic synchronization hook; no cache or asynchronous write-buffer state is fabricated.
+
+The ARM9 DSP multiply decode mask is 0x0F900090, which checks the fixed DSP family bits while excluding ordinary ARM data-processing instructions such as conditional MOV with immediate ASR. Catch2 retains the P8 signed-halfword multiply regression family and adds ARM7 conditional MOV/MVN shift coverage.

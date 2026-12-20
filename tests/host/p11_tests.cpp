@@ -170,3 +170,22 @@ TEST_CASE("P11 ARM9 CP15 common cache startup maintenance selectors are accepted
   (7u<<12)|(13u<<4)|1u, (7u<<12)|(14u<<4)|1u, (7u<<12)|(14u<<4)|2u };
  for(uint32_t key:selectors) REQUIRE(c.writeCp15(key,0x02000000u)==cpu::CpuControlStatus::Ok);
 }
+
+TEST_CASE("P11 ARM7 conditional MOV and MVN cover immediate LSL LSR ASR and ROR shifts","[p11][cpu][arm][shifts]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x2000,ram));
+ struct ShiftCase{unsigned type,amount;uint32_t input,expected;};
+ const ShiftCase cases[]={{0,1,0x80000001u,0x00000002u},{1,1,0x80000001u,0x40000000u},{2,3,0x80000001u,0xF0000000u},{3,1,0x80000001u,0xC0000000u}};
+ for(const auto&tc:cases){
+  const uint32_t op=0x11A00000u|(3u<<12)|(tc.amount<<7)|(tc.type<<5)|3u;
+  REQUIRE(bus.write32(0x2000,op,memory::CpuArm7));
+  cpu::Arm7State c;c.r[15]=0x2000;c.r[3]=tc.input;c.cpsr.value=0x2000009Bu;
+  const auto step=cpu::interp::stepArm(c,bus,memory::CpuArm7);
+  REQUIRE(step.status==cpu::interp::StepStatus::Ok);REQUIRE(c.r[3]==tc.expected);
+  REQUIRE(c.currentPc()==0x2004);REQUIRE(c.cpsr.value==0x2000009Bu);
+ }
+ const uint32_t mvn=0x11E00000u|(3u<<12)|(1u<<7)|(3u<<5)|3u;
+ REQUIRE(bus.write32(0x2000,mvn,memory::CpuArm7));
+ cpu::Arm7State c;c.r[15]=0x2000;c.r[3]=0x80000001u;c.cpsr.value=0x2000009Bu;
+ REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.r[3]==0x3FFFFFFFu);
+}
