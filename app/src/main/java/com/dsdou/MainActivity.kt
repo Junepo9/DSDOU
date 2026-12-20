@@ -11,11 +11,14 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
 import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -140,9 +143,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         screen = SurfaceView(this).apply {
+            // Keep the Surface behind the Activity window so Android can punch
+            // the normal transparent region while controls remain above it.
+            setZOrderOnTop(false)
+            setZOrderMediaOverlay(false)
             holder.setFormat(PixelFormat.RGBA_8888)
             holder.addCallback(this@MainActivity)
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -231,6 +238,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.TRANSPARENT)
             addView(status, LinearLayout.LayoutParams(-1, -2))
             addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(actionRow(openButton, startButton, pauseResumeButton, stopButton))
@@ -250,13 +258,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         file.writeText(snapshot)
     }
 
+    private fun surfaceViewDiagnostics(): String {
+        fun background(view: View?): String = when (val drawable = view?.background) {
+            is ColorDrawable -> String.format(Locale.US, "ColorDrawable(0x%08X)", drawable.color)
+            null -> "none"
+            else -> drawable.javaClass.simpleName
+        }
+        val parent = screen.parent as? View
+        val decor = window.decorView
+        return "ANDROID_SURFACE_VIEW visible=${screen.visibility == View.VISIBLE} attached=${screen.isAttachedToWindow} " +
+            "alpha=${screen.alpha} opaque=${screen.isOpaque} z=${screen.z} size=${screen.width}x${screen.height} " +
+            "surfaceValid=${screen.holder.surface.isValid} zOrderOnTop=false mediaOverlay=false " +
+            "parent=${parent?.javaClass?.simpleName ?: "none"} parentBackground=${background(parent)} " +
+            "decorBackground=${background(decor)} composition=behind-window-hole-punch"
+    }
+
     private fun showDiagnostics() {
         worker.execute {
             val snapshot = runCatching { emulator.nativeDiagnostics() }.getOrElse { "Diagnostics unavailable: ${it.message}" }
-            saveDiagnostics(snapshot)
             runOnUiThread {
+                val detailed = snapshot + "\n" + surfaceViewDiagnostics()
+                saveDiagnostics(detailed)
                 val body = TextView(this).apply {
-                    text = snapshot
+                    text = detailed
                     textSize = 12f
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                 }
@@ -272,17 +296,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             .setItems(arrayOf("Copy diagnostics", "Share diagnostics")) { _, which ->
                 worker.execute {
                     val snapshot = emulator.nativeDiagnostics()
-                    saveDiagnostics(snapshot)
                     runOnUiThread {
+                        val detailed = snapshot + "\n" + surfaceViewDiagnostics()
+                        saveDiagnostics(detailed)
                         if (which == 0) {
                             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("DSDOU diagnostics", snapshot))
+                            clipboard.setPrimaryClip(ClipData.newPlainText("DSDOU diagnostics", detailed))
                             Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
                         } else {
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "DSDOU diagnostics")
-                                putExtra(Intent.EXTRA_TEXT, snapshot)
+                                putExtra(Intent.EXTRA_TEXT, detailed)
                             }
                             startActivity(Intent.createChooser(intent, "Share DSDOU diagnostics"))
                         }
@@ -292,12 +317,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun showTestPattern() {
+        if (starting) {
+            status.text = "Wait for ROM startup to finish before posting the test pattern."
+            return
+        }
+        // Stop frame presentation first; otherwise the next emulated frame can
+        // overwrite the diagnostic pattern before the user can inspect it.
+        if (running) pauseEmulation()
         worker.execute {
             val ok = emulator.nativeTestPattern()
-            val snapshot = emulator.nativeDiagnostics()
-            saveDiagnostics(snapshot)
             runOnUiThread {
-                Toast.makeText(this, if (ok) "Test pattern posted to Surface" else "Surface unavailable; check diagnostics", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, if (ok) "Test pattern posted; emulation paused" else "Surface unavailable; check diagnostics", Toast.LENGTH_LONG).show()
                 showDiagnostics()
             }
         }

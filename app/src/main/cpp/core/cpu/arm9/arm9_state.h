@@ -39,6 +39,10 @@ public:
  void setCpsr(uint32_t);uint32_t getCpsr()const{return cpsr.value;}void setMode(ProcessorMode);void setThumbMode(bool t){cpsr.setFlag(1u<<5,t);}
 private:void saveBank(ProcessorMode);void loadBank(ProcessorMode);
  uint32_t cp15Control_=0x78,dtcmRegion_=0x027C001A,itcmRegion_=0x00000020;
+ std::array<uint32_t,2> cacheableRegions_{};
+ uint32_t writeBufferControl_=0;
+ std::array<uint32_t,4> accessPermissions_{};
+ std::array<uint32_t,2> cacheLockdown_{};
  std::array<uint32_t,8> protectionRegions_{};
 };
 }

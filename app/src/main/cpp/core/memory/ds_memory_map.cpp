@@ -213,13 +213,16 @@ DsMemoryMap::DsMemoryMap(){
  };
  registerVram(arm9Mmio_,MmioArm9);
  auto registerIrq=[this](MmioRegistry& registry,interrupts::CpuId cpu,uint8_t mask){
-  registry.registerRegister(0x208,MmioWidth32,mask,true,false,
+  constexpr uint8_t irqWidths=MmioWidth8|MmioWidth16|MmioWidth32;
+  registry.registerRegister(0x208,irqWidths,mask,true,false,
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIme(cpu);return true;},
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIme(cpu,v);return true;});
-  registry.registerRegister(0x210,MmioWidth32,mask,true,false,
+  registry.registerRegister(0x210,irqWidths,mask,true,false,
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIe(cpu);return true;},
-   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIe(cpu,v);return true;});
-  registry.registerRegister(0x214,MmioWidth32,mask,true,false,
+   [this,cpu](unsigned width,uint32_t,AccessKind,uint32_t v){
+    const uint32_t valueMask=width==4?0xFFFFFFFFu:width==2?0xFFFFu:0xFFu;
+    irq_.writeIe(cpu,(irq_.readIe(cpu)&~valueMask)|(v&valueMask));return true;});
+  registry.registerRegister(0x214,irqWidths,mask,true,false,
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=irq_.readIf(cpu);return true;},
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){irq_.writeIf(cpu,v);return true;});
  };
