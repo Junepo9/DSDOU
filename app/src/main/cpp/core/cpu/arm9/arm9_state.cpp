@@ -12,7 +12,7 @@ void Arm9State::setMode(ProcessorMode m){auto old=cpsr.mode();if(old==m)return;s
 void Arm9State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(m!=cpsr.mode())setMode(m);cpsr.value=(v&~31u)|static_cast<uint32_t>(m);}
 
 void Arm9State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
- r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x78;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;
+ r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x78;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;protectionRegions_.fill(0);
  r[13]=sp;r[14]=lr;writePc(entry);
 }
 namespace {
@@ -27,6 +27,10 @@ CpuControlStatus Arm9State::readCp15(uint32_t key,uint32_t& value)const{
  case cp15Key(0,0,0,1):value=0x0F0D2112u;return CpuControlStatus::Ok;
  case cp15Key(0,0,0,2):value=0x00140180u;return CpuControlStatus::Ok;
  case cp15Key(0,1,0,0):value=(cp15Control_&kCp15ControlWritable)|0x78u;return CpuControlStatus::Ok;
+ default:break;
+ }
+ if((key&0xFFFF7F8Fu)==cp15Key(0,6,0,0) && ((key>>4)&15u)<8u){value=protectionRegions_[(key>>4)&7u];return CpuControlStatus::Ok;}
+ switch(key){
  case cp15Key(0,9,1,0):value=dtcmRegion_;return CpuControlStatus::Ok;
  case cp15Key(0,9,1,1):value=itcmRegion_;return CpuControlStatus::Ok;
  default:return CpuControlStatus::NotImplemented;
@@ -41,6 +45,7 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
  case cp15Key(0,9,1,1):
   itcmRegion_=value&0xFFFFF03Eu;return CpuControlStatus::Ok;
  default:
+  if((key&0xFFFF7F8Fu)==cp15Key(0,6,0,0) && ((key>>4)&15u)<8u){protectionRegions_[(key>>4)&7u]=value&0xFFFFF03Fu;return CpuControlStatus::Ok;}
   // ARM946 cache-maintenance subset. Cache contents are not modeled, so
   // these documented operations are deterministic no-op hooks. WFI and
   // all other c7 selectors remain explicitly unsupported.

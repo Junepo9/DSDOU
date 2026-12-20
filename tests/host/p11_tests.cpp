@@ -189,3 +189,25 @@ TEST_CASE("P11 ARM7 conditional MOV and MVN cover immediate LSL LSR ASR and ROR 
  REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[3]==0x3FFFFFFFu);
 }
+
+TEST_CASE("P11 ARM9 CP15 c6 protection region registers support MCR/MRC readback and reset","[p11][cpu][cp15][regions]"){
+ cpu::Arm9State c;
+ for(unsigned i=0;i<8;++i){
+  const uint32_t key=(6u<<12)|(i<<4);
+  const uint32_t value=(0x02000000u+i*0x1000u)|0x3Fu;
+  REQUIRE(c.writeCp15(key,value)==cpu::CpuControlStatus::Ok);
+  uint32_t readback=0;REQUIRE(c.readCp15(key,readback)==cpu::CpuControlStatus::Ok);
+  REQUIRE(readback==(value&0xFFFFF03Fu));
+ }
+ c.resetForHomebrew(0x02000000u);
+ for(unsigned i=0;i<8;++i){uint32_t value=1;REQUIRE(c.readCp15((6u<<12)|(i<<4),value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0);}
+}
+TEST_CASE("P11 ARM9 executes exact MCR p15 c6 region-zero opcode without Undefined fault","[p11][cpu][cp15][regions]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x02000000u,ram));
+ constexpr uint32_t op=0xEE060F10u;REQUIRE(cpu::interp::decodeArm(op).kind==cpu::interp::ArmKind::Coprocessor);
+ REQUIRE(bus.write32(0x02000000u,op,memory::CpuArm9));
+ cpu::Arm9State c;c.r[15]=0x02000000u;c.r[0]=0x02012341u;
+ const auto step=cpu::interp::stepArm(c,bus,memory::CpuArm9);REQUIRE(step.status==cpu::interp::StepStatus::Ok);
+ REQUIRE(c.currentPc()==0x02000004u);uint32_t value=0;
+ REQUIRE(c.readCp15(6u<<12,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0x02012001u);
+}
