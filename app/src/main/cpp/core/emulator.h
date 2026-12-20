@@ -9,6 +9,7 @@
 #include "loader/homebrew_loader.h"
 #include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
+struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0;std::string accessType="none";};
 class Emulator final {
 public:
  Emulator()=default;~Emulator();
@@ -37,6 +38,7 @@ private:
  std::string lastError_;
  std::string lastFault_,lastFaultArm9_,lastFaultArm7_;
  uint32_t exceptionVectorArm9_=0,exceptionVectorArm7_=0;
+ AbortOriginDiagnostic abortArm9_{},abortArm7_{};
  std::string romSha256_;
  uint64_t lastBackupFlushFrame_=0;
  bool failStartLocked(std::string message);

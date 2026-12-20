@@ -13,7 +13,7 @@ namespace dsdou {
 namespace {
 template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
  auto&irq=map.irqController();
  if(halted)return 1;
  if(waiting){
@@ -29,7 +29,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Exception?"SWI/Exception":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
   std::ostringstream fault;fault<<kind<<" at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<(state.cpsr.t()?" (Thumb)":" (ARM)");lastFault=fault.str();cpuFault=lastFault;
  }
- if(step.status==cpu::interp::StepStatus::Abort){exceptionVector=state.currentPc();halted=true;return std::max(1u,step.cycles);}
+ if(step.status==cpu::interp::StepStatus::Abort){exceptionVector=state.currentPc();abortOrigin.valid=step.hasBusFault;abortOrigin.pc=step.abortOriginPc;abortOrigin.opcode=step.raw;abortOrigin.address=step.faultAddress;abortOrigin.exceptionVector=exceptionVector;switch(step.accessType){case memory::BusAccessType::Fetch:abortOrigin.accessType="fetch";break;case memory::BusAccessType::Read:abortOrigin.accessType="read";break;case memory::BusAccessType::Write:abortOrigin.accessType="write";break;default:abortOrigin.accessType="unknown";break;}halted=true;return std::max(1u,step.cycles);}
  if(step.status==cpu::interp::StepStatus::Exception){
   const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
@@ -152,8 +152,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_);}
   );
  }
  if(map.displayTiming().completedFrames()<target){
@@ -210,6 +210,8 @@ std::string Emulator::debugDiagnostics()const{
   out<<"IPC_ARM7_SYNC=0x"<<std::setw(4)<<m.ipc().readSync(interrupts::CpuId::Arm7)<<" IPC_ARM7_FIFO_CONTROL=0x"<<std::setw(4)<<m.ipc().readFifoControl(interrupts::CpuId::Arm7)<<" IPC_ARM7_SEND_DEPTH="<<std::dec<<m.ipc().sendDepth(interrupts::CpuId::Arm7)<<" RECV_DEPTH="<<m.ipc().receiveDepth(interrupts::CpuId::Arm7)<<std::hex<<"\n";
   out<<"ARM9_LAST_FAULT="<<(lastFaultArm9_.empty()?"none":lastFaultArm9_)<<" ARM9_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm9_<<"\n";
   out<<"ARM7_LAST_FAULT="<<(lastFaultArm7_.empty()?"none":lastFaultArm7_)<<" ARM7_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm7_<<"\n";
+  auto abortFields=[&](const char*name,const AbortOriginDiagnostic&origin){out<<name<<"_ABORT_ORIGIN_PC=0x"<<std::setw(8)<<origin.pc<<" "<<name<<"_ABORT_ORIGIN_OPCODE=0x"<<std::setw(8)<<origin.opcode<<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")<<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address<<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector<<"\n";};
+  abortFields("ARM9",abortArm9_);abortFields("ARM7",abortArm7_);
   out<<"ARM9_ENTRY=0x"<<std::setw(8)<<h.arm9.entryAddress<<" ARM9_LOAD=0x"<<std::setw(8)<<h.arm9.loadAddress<<" ARM9_ROM_OFFSET=0x"<<std::setw(8)<<h.arm9.romOffset<<" ARM7_ENTRY=0x"<<std::setw(8)<<h.arm7.entryAddress<<" ARM7_LOAD=0x"<<std::setw(8)<<h.arm7.loadAddress<<" ARM7_ROM_OFFSET=0x"<<std::setw(8)<<h.arm7.romOffset<<"\n";
   if(frameCount_>=120&&top.first==0&&bottom.first==0){
    if(da&(1u<<7))out<<"STALL_SUMMARY=Force Blank still set in DISPCNT_A\n";

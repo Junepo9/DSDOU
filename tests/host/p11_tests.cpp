@@ -211,3 +211,25 @@ TEST_CASE("P11 ARM9 executes exact MCR p15 c6 region-zero opcode without Undefin
  REQUIRE(c.currentPc()==0x02000004u);uint32_t value=0;
  REQUIRE(c.readCp15(6u<<12,value)==cpu::CpuControlStatus::Ok);REQUIRE(value==0x02012001u);
 }
+
+
+TEST_CASE("P11 bus abort preserves faulting PC opcode access and address across exception entry","[p11][cpu][abort-origin]"){
+ auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x2000,ram));
+ constexpr uint32_t ldr=0xE5901000u,str=0xE5801000u;
+ REQUIRE(bus.write32(0x2000,ldr,memory::CpuArm7));REQUIRE(bus.write32(0x2004,str,memory::CpuArm7));
+ cpu::Arm7State readCpu;readCpu.r[15]=0x2000;readCpu.r[0]=0x08000000u;
+ auto readAbort=cpu::interp::stepArm(readCpu,bus,memory::CpuArm7);
+ REQUIRE(readAbort.status==cpu::interp::StepStatus::Abort);REQUIRE(readAbort.abortOriginPc==0x2000u);
+ REQUIRE(readAbort.raw==ldr);REQUIRE(readAbort.accessType==memory::BusAccessType::Read);REQUIRE(readAbort.faultAddress==0x08000000u);
+ REQUIRE(readAbort.hasBusFault);REQUIRE(readAbort.pc==0x10u);REQUIRE(readCpu.currentPc()==0x10u);
+ cpu::Arm7State writeCpu;writeCpu.r[15]=0x2004;writeCpu.r[0]=0x08000004u;
+ auto writeAbort=cpu::interp::stepArm(writeCpu,bus,memory::CpuArm7);
+ REQUIRE(writeAbort.status==cpu::interp::StepStatus::Abort);REQUIRE(writeAbort.abortOriginPc==0x2004u);
+ REQUIRE(writeAbort.raw==str);REQUIRE(writeAbort.accessType==memory::BusAccessType::Write);REQUIRE(writeAbort.faultAddress==0x08000004u);
+ REQUIRE(writeAbort.hasBusFault);REQUIRE(writeAbort.pc==0x10u);REQUIRE(writeCpu.currentPc()==0x10u);
+ cpu::Arm7State fetchCpu;fetchCpu.r[15]=0x08000000u;
+ auto fetchAbort=cpu::interp::stepArm(fetchCpu,bus,memory::CpuArm7);
+ REQUIRE(fetchAbort.status==cpu::interp::StepStatus::Abort);REQUIRE(fetchAbort.abortOriginPc==0x08000000u);
+ REQUIRE(fetchAbort.accessType==memory::BusAccessType::Fetch);REQUIRE(fetchAbort.faultAddress==0x08000000u);
+ REQUIRE(fetchAbort.hasBusFault);REQUIRE(fetchAbort.pc==0x0Cu);REQUIRE(fetchCpu.currentPc()==0x0Cu);
+}
