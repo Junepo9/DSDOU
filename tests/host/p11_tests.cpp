@@ -50,3 +50,43 @@ TEST_CASE("P11 Thumb NEG executes on ARM7 and preserves Thumb state","[p11][cpu]
  cpu::Arm7State c;c.setThumbMode(true);c.r[15]=0x2000;c.r[3]=2;c.r[4]=2;REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[3]==0xFFFFFFFEu);REQUIRE(c.cpsr.t());REQUIRE(c.currentPc()==0x2002);
 }
+
+TEST_CASE("P11 IPCSYNC exchanges flags and raises the remote synchronization IRQ","[p11][ipc][sync]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ REQUIRE(map.arm7Bus().write16(0x04000180u,1u<<14,memory::CpuArm7));
+ REQUIRE(map.arm9Bus().write16(0x04000180u,(0xAu<<8)|(1u<<13),memory::CpuArm9));
+ uint16_t sync7=0,sync9=0;
+ REQUIRE(map.arm7Bus().read16(0x04000180u,sync7,memory::CpuArm7));
+ REQUIRE((sync7&15u)==0xAu);REQUIRE((sync7&(1u<<14))!=0);
+ REQUIRE((map.irqController().readIf(interrupts::CpuId::Arm7)&(1u<<16))!=0);
+ REQUIRE(map.arm7Bus().write16(0x04000180u,0x500u,memory::CpuArm7));
+ REQUIRE(map.arm9Bus().read16(0x04000180u,sync9,memory::CpuArm9));
+ REQUIRE((sync9&15u)==5u);
+}
+TEST_CASE("P11 IPC FIFO transfers words between CPUs and reports status and edge IRQs","[p11][ipc][fifo]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ REQUIRE(map.arm9Bus().write16(0x04000184u,0x8004u,memory::CpuArm9));
+ REQUIRE(map.arm7Bus().write16(0x04000184u,0x8400u,memory::CpuArm7));
+ uint16_t a9=0,a7=0;
+ REQUIRE(map.arm9Bus().read16(0x04000184u,a9,memory::CpuArm9));
+ REQUIRE((a9&1u)!=0);REQUIRE((a9&(1u<<15))!=0);
+ REQUIRE(map.arm9Bus().write32(0x04000188u,0x12345678u,memory::CpuArm9));
+ REQUIRE(map.arm7Bus().read16(0x04000184u,a7,memory::CpuArm7));
+ REQUIRE((a7&(1u<<8))==0);REQUIRE((map.irqController().readIf(interrupts::CpuId::Arm7)&(1u<<18))!=0);
+ uint32_t received=0;REQUIRE(map.arm7Bus().read32(0x04100000u,received,memory::CpuArm7));
+ REQUIRE(received==0x12345678u);
+ REQUIRE(map.arm7Bus().read16(0x04000184u,a7,memory::CpuArm7));
+ REQUIRE((a7&(1u<<8))!=0);
+ REQUIRE((map.irqController().readIf(interrupts::CpuId::Arm9)&(1u<<17))!=0);
+}
+TEST_CASE("P11 IPC FIFO full and empty accesses set an acknowledgeable error flag","[p11][ipc][errors]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ REQUIRE(map.arm9Bus().write16(0x04000184u,0x8000u,memory::CpuArm9));
+ for(uint32_t i=0;i<16;++i)REQUIRE(map.arm9Bus().write32(0x04000188u,i+1u,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write32(0x04000188u,0xFFFFFFFFu,memory::CpuArm9));
+ uint16_t control=0;REQUIRE(map.arm9Bus().read16(0x04000184u,control,memory::CpuArm9));
+ REQUIRE((control&(1u<<1))!=0);REQUIRE((control&(1u<<14))!=0);
+ REQUIRE(map.arm9Bus().write16(0x04000184u,0xC000u,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().read16(0x04000184u,control,memory::CpuArm9));
+ REQUIRE((control&(1u<<14))==0);
+}
