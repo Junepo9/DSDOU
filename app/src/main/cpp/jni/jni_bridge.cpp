@@ -5,6 +5,7 @@
 #include <android/native_window_jni.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <string>

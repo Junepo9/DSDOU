@@ -5,6 +5,7 @@
 #include "cpu/arm9/arm9_state.h"
 #include "cpu/arm7/arm7_state.h"
 #include "cpu/interpreter/interpreter.h"
+#include "cpu/interpreter/arm_decode.h"
 #include "cpu/interpreter/thumb_decode.h"
 #include "gpu/software_renderer.h"
 #include "app/src/main/cpp/core/emulator.h"
