@@ -106,7 +106,8 @@ bool runP4HardwareSmoke(){
  if(copied0!=0x11223344||copied1!=0x55667788||eventCopy!=0xA1B2C3D4)return false;
  std::array<uint32_t,16> regs{};
  regs[0]=0;regs[1]=1;
- if(bios::BiosHle::execute(0x04,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
+ if(!bus.write32(bios::BiosHle::irqCheckAddress(interrupts::CpuId::Arm9),1u,memory::CpuArm9)||
+    bios::BiosHle::execute(0x04,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
  regs[0]=100;regs[1]=7;
  if(bios::BiosHle::execute(0x09,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||regs[0]!=14||regs[1]!=2)return false;
  // Synthetic ARM SWI CpuSet enters SVC and is handled by the separate HLE dispatcher.

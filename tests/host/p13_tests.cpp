@@ -48,8 +48,15 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, u
     };
     for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
         put32(image, 0x8000 + i * 4, armCode[i]);
-    put16(image, 0x8000 + 0x40, uint16_t(0xDF00u | swi)); // Thumb BIOS SWI
-    put16(image, 0x8000 + 0x42, 0xE7FEu); // B .
+    if (swi == 0x04) {
+        put16(image, 0x8000 + 0x40, 0x2001u); // MOVS r0, #1 (discard old flags)
+        put16(image, 0x8000 + 0x42, 0x2101u); // MOVS r1, #1 (VBlank mask)
+        put16(image, 0x8000 + 0x44, 0xDF04u); // Thumb SWI IntrWait
+        put16(image, 0x8000 + 0x46, 0xE7FEu); // B .
+    } else {
+        put16(image, 0x8000 + 0x40, uint16_t(0xDF00u | swi)); // Thumb BIOS SWI
+        put16(image, 0x8000 + 0x42, 0xE7FEu); // B .
+    }
 
     const uint32_t handlerCode[] = {
         0xE92D400Fu, // STMFD sp!, {r0-r3,lr}
@@ -164,6 +171,23 @@ TEST_CASE("P13 Thumb VBlankIntrWait wakes ARM7 without an installed IRQ handler"
     emulator.shutdown();
 }
 
+TEST_CASE("P13 Thumb IntrWait dispatches through BIOS flags and resumes ARM7", "[p13][irq][bios][thumb]") {
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x04);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
+    REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    REQUIRE(emulator.debugArm7Instructions() > 100u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
 TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq][bios][halt]") {
     auto image = makeArm7ThumbVblankWaitImage(false, 0x06);
     dsdou::Emulator emulator;
@@ -175,7 +199,7 @@ TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq]
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
     REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
-    REQUIRE(diagnostics.find("ARM7 IRQ IE=0x00000001 IME=0x00000000") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM7_IRQ IE=0x00000001 IME=0x00000000") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
