@@ -256,7 +256,7 @@ TEST_CASE("P12 ARM9 executes exact MCR and MRC p15 c3 write-buffer control with 
  auto ram=std::make_shared<memory::RamRegion>(64);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x02000000u,ram));
  constexpr uint32_t mcr=0xEE030F10u,mrc=0xEE131F10u;
  REQUIRE(bus.write32(0x02000000u,mcr,memory::CpuArm9));REQUIRE(bus.write32(0x02000004u,mrc,memory::CpuArm9));
- cpu::Arm9State c;c.r[15]=0x02000000u;c.r[0]=0xA5u;
+ cpu::Arm9State c;c.r[15]=0x02000000u;c.r[0]=0xFFFFFFA5u;
  REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  c.r[1]=0;REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm9).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[1]==0xA5u);
@@ -265,6 +265,9 @@ TEST_CASE("P12 ARM9 executes exact MCR and MRC p15 c3 write-buffer control with 
 }
 TEST_CASE("P12 ARM946E-S common startup CP15 selectors are accepted and retained","[p12][cpu][cp15]"){
  cpu::Arm9State c;uint32_t value=0;
+ REQUIRE(c.writeCp15(1u<<12,0x0000D085u)==cpu::CpuControlStatus::Ok);
+ REQUIRE(c.readCp15(1u<<12,value)==cpu::CpuControlStatus::Ok);
+ REQUIRE(value==((0x0000D085u&0x000FF087u)|0x78u));
  struct RegisterCase{uint32_t selector,value,mask;};
  const RegisterCase retained[]={
   {(2u<<12),0xA50000FFu,0xFFu},{(2u<<12)|1u,0xA500005Au,0xFFu},
@@ -297,11 +300,13 @@ TEST_CASE("P12 ARM7 IRQ registers accept halfword accesses and remain CPU-local"
  auto& bus7=map.arm7Bus();auto& bus9=map.arm9Bus();uint32_t value=0;uint16_t half=0;
  REQUIRE(bus7.write16(0x04000208u,1u,memory::CpuArm7));
  REQUIRE(bus7.read16(0x04000208u,half,memory::CpuArm7));REQUIRE(half==1u);
+ REQUIRE(bus7.write32(0x04000210u,0xABCD0000u,memory::CpuArm7));
  REQUIRE(bus7.write16(0x04000210u,1u<<3,memory::CpuArm7));
- map.irqController().raise(interrupts::CpuId::Arm7,1u<<3);
+ REQUIRE(bus7.read32(0x04000210u,value,memory::CpuArm7));REQUIRE(value==0xABCD0008u);
+ map.irqController().raise(interrupts::CpuId::Arm7,(1u<<3)|(1u<<20));
  REQUIRE(bus7.read16(0x04000214u,half,memory::CpuArm7));REQUIRE(half==(1u<<3));
  REQUIRE(bus7.write16(0x04000214u,1u<<3,memory::CpuArm7));
- REQUIRE(bus7.read32(0x04000214u,value,memory::CpuArm7));REQUIRE(value==0);
+ REQUIRE(bus7.read32(0x04000214u,value,memory::CpuArm7));REQUIRE(value==(1u<<20));
  REQUIRE(bus9.read32(0x04000208u,value,memory::CpuArm9));REQUIRE(value==0);
  REQUIRE(bus9.read32(0x04000210u,value,memory::CpuArm9));REQUIRE(value==0);
 }
