@@ -16,6 +16,8 @@ struct HleResult {
 
 class BiosHle {
 public:
+    static constexpr uint32_t irqCheckAddress(interrupts::CpuId cpu) { return cpu == interrupts::CpuId::Arm7 ? 0x0380FFF8u : 0x027C3FF8u; }
+    static constexpr uint32_t irqHandlerAddress(interrupts::CpuId cpu) { return cpu == interrupts::CpuId::Arm7 ? 0x0380FFFCu : 0x027C3FFCu; }
     static HleResult pollInterruptWait(uint32_t mask, interrupts::IrqController& irq, interrupts::CpuId cpu);
     static HleResult execute(uint8_t swi, std::array<uint32_t, 16>& registers,
                              memory::MemoryBus& bus, memory::AccessKind access,
@@ -23,9 +25,9 @@ public:
 private:
     static HleResult cpuSet(std::array<uint32_t,16>&, memory::MemoryBus&,
                             memory::AccessKind, bool fast);
-    static HleResult waitInterrupt(std::array<uint32_t,16>&,
-                                   interrupts::IrqController&, interrupts::CpuId,
-                                   bool vblank);
+    static HleResult waitInterrupt(std::array<uint32_t,16>&, memory::MemoryBus&,
+                                   memory::AccessKind, interrupts::IrqController&,
+                                   interrupts::CpuId, bool vblank);
 };
 
 } // namespace dsdou::bios

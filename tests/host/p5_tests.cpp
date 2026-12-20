@@ -228,8 +228,9 @@ TEST_CASE("P5 synthetic ARM homebrew configures BG0, waits for VBlank, and rende
     REQUIRE(emulator.startImage(image.data(),image.size()));
     REQUIRE(emulator.runFrame()==1);
     REQUIRE(emulator.debugCompletedFrames()==1);
-    REQUIRE(emulator.debugArm9Mode()==cpu::ProcessorMode::Irq);
-    REQUIRE((emulator.debugArm9If()&1u)!=0);
+    REQUIRE(emulator.debugArm9Mode()==cpu::ProcessorMode::Supervisor);
+    REQUIRE((emulator.debugArm9If()&1u)==0);
+    REQUIRE(emulator.debugArm9Pc()!=0x18u);
     REQUIRE(emulator.debugArm9Instructions()>0);
     REQUIRE(emulator.debugArm7Instructions()>0);
     REQUIRE(emulator.framebuffer().pixels.size()==256u*192u);

@@ -1,6 +1,11 @@
-# DSDOU architecture (P11)
+# DSDOU architecture (P13)
 
-## Current milestone: P10 Android runtime
+## Current milestone: P13 homebrew startup, BIOS SWI and IRQ execution
+
+P0–P12 remain complete and closed. P13 adds valid ARM9/ARM7 banked stack profiles, Thumb BIOS SWI dispatch, BIOS IRQ handler/HLE wake behavior, ARM9 DTCM BIOS bookkeeping, and original abort-state diagnostics. Latest implementation verification is [CI run #638](https://github.com/Junepo9/DSDOU/actions/runs/50632637670): 4,463 assertions in 250 test cases, plus the Android arm64 debug APK build. Physical Android 10 validation remains pending user observation.
+
+## Historical P10–P12 architecture
+
 
 P9's dual-engine 2D composition and ARM9 3D geometry/rendering foundation is complete within its documented subset and was verified by [CI run #534](https://github.com/Junepo9/DSDOU/actions/runs/50495823133): 3,737 assertions in 202 test cases, plus the Android arm64 APK build. P10 builds on that baseline with SAF ROM import, asynchronous Android runtime controls, lifecycle-safe SurfaceView/AAudio wiring, and app-private backup persistence. The P10 runtime is implemented in slices and CI-verified. Latest checkpoint: [CI run #552](https://github.com/Junepo9/DSDOU/actions/runs/50503895545), commit `69430851ffe365cb28098013a6e6ad93cd9bcb46`, 3,780 assertions in 209 test cases (RNG seed 2465715912), Android arm64 APK passed. Physical Android 10 device validation remains pending user observation.
 
@@ -716,3 +721,52 @@ The ARM7 and ARM9 MMIO registries both expose IME, IE, and IF at offsets 0x208, 
 Android keeps the SurfaceView behind its Activity window and uses the platform's normal transparent-region/hole-punch composition. The SurfaceView and parent root backgrounds are transparent; the view does not use on-top or media-overlay z-order, preserving sibling control overlays. SurfaceHolder RGBA_8888 configuration precedes surface callbacks; JNI sets ANativeWindow buffers to 256x384 RGBA_8888 and retains stride-aware copying. Test Pattern pauses guest frame presentation before posting. Diagnostics add the Android view/window properties needed to distinguish a valid native buffer post from a visible composed Surface.
 
 References: [ARM946E-S CP15 register map](https://support.arm.com/documentation/ddi0201/d/programmer-s-model/cp15-register-map-summary), [GBATEK NDS interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm), [Android SurfaceView composition](https://developer.android.com/reference/android/view/SurfaceView), [Android NDK ANativeWindow](https://developer.android.com/ndk/reference/group/a-native-window#anativewindow_setbuffersgeometry).
+
+
+## P13 homebrew CPU startup and BIOS interrupt execution
+
+### Banked stack initialization
+
+The direct-entry homebrew profile starts in Supervisor mode and keeps the existing valid descending-stack top values:
+
+| CPU | Mode | Reset SP | Mapped region |
+|---|---|---:|---|
+| ARM9 | Supervisor | 0x02400000 | Main RAM end boundary |
+| ARM9 | System/User | 0x023FF000 | Main RAM |
+| ARM9 | IRQ | 0x023FE000 | Main RAM |
+| ARM7 | Supervisor | 0x03810000 | Private WRAM end boundary |
+| ARM7 | System/User | 0x0380F000 | Private WRAM |
+| ARM7 | IRQ | 0x0380E000 | Private WRAM |
+
+Supervisor SP remains one-past-the-end as expected for a full-descending stack: Thumb PUSH decrements SP before storing. The separate System/User and IRQ banked SPs prevent a mode switch or IRQ handler from inheriting an unmapped/zero stack. P13 tests execute PUSH {r4,r5,r6,lr} in both Supervisor and System modes on ARM9 and ARM7; the synthetic IRQ-handler test pushes/pops on the IRQ bank.
+
+### Abort provenance
+
+Before Data Abort exception entry changes the processor mode and T bit, the interpreter snapshots the origin CPSR and SP alongside the faulting PC/opcode and MemoryBus fault metadata. Diagnostics expose *_ABORT_ORIGIN_CPSR, *_ABORT_ORIGIN_MODE, *_ABORT_ORIGIN_THUMB, and *_ABORT_ORIGIN_SP. This distinguishes the guest's faulting execution state from the post-abort Abort-mode CPSR.
+
+### BIOS SWI and IRQ state machine
+
+Thumb SWI 8bit_Imm and ARM SWI 24bit_Imm enter the same BIOS HLE dispatch path. Implemented wait functions:
+
+- IntrWait (SWI 4) and VBlankIntrWait (SWI 5) use CPU-local BIOS IRQ check flags, clear stale flags/IF when discard is requested, set IME, and wait for the selected BIOS flags.
+- Halt (SWI 6) wakes when IE & IF is nonzero; it does not force IME and does not use the IntrWait flag mask.
+- A handled HLE SWI returns through the saved SVC state without being classified as an unhandled exception.
+
+IRQ dispatch checks the BIOS handler pointer before fetching the IRQ vector. ARM7's pointer is at 0x0380FFFC; ARM9's pointer is at DTCM+0x3FFC. ARM7 handlers enter ARM state; ARM9 handler pointer bit 0 selects ARM/Thumb. If no handler exists, the HLE stub acknowledges enabled pending IF bits using W1C, ORs those bits into BIOS IRQ check flags, and returns from IRQ. If a handler exists, the CPU executes it on its initialized IRQ stack; IntrWait resumes only after the handler has updated the BIOS check flags. While the guest handler is active in IRQ mode, the wait-state scheduler does not re-enter the same IRQ on every dispatch step.
+
+ARM9 reset DTCM is 0x027C0000 (CP15 reset region value 0x027C001A). The 16 KiB DTCM overlay is routed over the ARM9 main-RAM window at this default base so the BIOS check flags at DTCM+0x3FF8 and handler pointer at DTCM+0x3FFC resolve to DTCM backing storage. Dynamic relocation after guest CP15 DTCM reprogramming is not yet modeled.
+
+### P13 regression coverage and review
+
+P13 adds synthetic Catch2 coverage for:
+- ARM9/ARM7 Supervisor and System Thumb PUSH on reset-provided stacks.
+- A Thumb PUSH Data Abort at the unmapped address used by the Android report, asserting the original Thumb CPSR and SP.
+- ARM9 DTCM BIOS IRQ check/handler pointer backing.
+- Thumb SWI 4, 5, and 6 wake semantics.
+- ARM7 VBlankIntrWait with no handler (HLE acknowledge/return).
+- ARM7 VBlankIntrWait with a guest IRQ handler that uses the IRQ stack, acknowledges IF, sets BIOS check flags, and returns.
+- No-handler IRQ no longer traps at the branch-to-self vector.
+
+Adversarial review checked the distinction between IntrWait and Halt, guest-handler re-entry while a wait is pending, mask-zero IntrWait behavior, write-one-to-clear IF, ARM7 versus ARM9 handler instruction state, Thumb/ARM SWI origin, and all stack banks used by these paths. The P5/P6 test cases retain their coverage but now assert correct IRQ acknowledgement/return rather than the former vector trap.
+
+Hardware references: [GBATEK DS memory maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm), [GBATEK DS interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm), [GBATEK BIOS Halt functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm), [ARM7TDMI exception entry](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/entering-an-exception), [ARM7TDMI exception return summary](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/exception-entry-and-exit-summary), and [ARM7TDMI Thumb instruction summary](https://support.arm.com/documentation/ddi0029/g/introduction/instruction-set-summary/thumb-instruction-summary).

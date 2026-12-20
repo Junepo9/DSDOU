@@ -12,38 +12,80 @@
 namespace dsdou {
 namespace {
 template<class CpuState>
+bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind access,
+                  interrupts::CpuId id, interrupts::IrqController& irq) {
+ uint32_t handler=0;
+ const bool hasHandler=bus.read32(bios::BiosHle::irqHandlerAddress(id),handler,access)&&handler!=0;
+ if(state.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered)return false;
+ if(hasHandler){
+  if(id==interrupts::CpuId::Arm7){state.setThumbMode(false);state.writePc(handler&~3u);}
+  else{state.setThumbMode((handler&1u)!=0);state.writePc(handler&~1u);}
+  return true;
+ }
+ const uint32_t pending=irq.pendingEnabled(id);
+ irq.writeIf(id,pending);
+ uint32_t flags=0;
+ const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
+ if(bus.read32(checkAddress,flags,access))bus.write32(checkAddress,flags|pending,access);
+ return state.returnFromIrq()==cpu::ExceptionReturnStatus::Returned;
+}
+template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
  auto&irq=map.irqController();
  if(halted)return 1;
- if(waiting){
-  const bool ready=waitMask?(irq.readIf(id)&waitMask)!=0:irq.pendingEnabled(id)!=0;
-  if(!ready)return 1;
-  waiting=false;waitMask=0;
-  if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+ if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
+  if(waitForHalt){
+   if(irq.pendingEnabled(id)==0)return 1;
+   waiting=false;waitForHalt=false;waitMask=0;
+   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+  }else{
+  uint32_t flags=0;
+  const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
+  if(!bus.read32(checkAddress,flags,access)){halted=true;return 1;}
+  const uint32_t ready=flags&waitMask;
+  if(ready){
+   if(!bus.write32(checkAddress,flags&~ready,access)){halted=true;return 1;}
+   waiting=false;waitMask=0;
+   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+  }else{
+   if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+   return 1;
+  }
+  }
  }
- if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{state.enterException(cpu::ExceptionKind::Irq);}))return 3;
+ if(halted)return 1;
+ if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+ if(halted)return 1;
  ++instructions;
  const auto step=cpu::interp::stepArm(state,bus,access);
- if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Exception||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
-  const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Exception?"SWI/Exception":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
+ if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
+  const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
   std::ostringstream fault;fault<<kind<<" at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<(state.cpsr.t()?" (Thumb)":" (ARM)");lastFault=fault.str();cpuFault=lastFault;
  }
- if(step.status==cpu::interp::StepStatus::Abort){exceptionVector=state.currentPc();abortOrigin.valid=step.hasBusFault;abortOrigin.pc=step.abortOriginPc;abortOrigin.opcode=step.raw;abortOrigin.address=step.faultAddress;abortOrigin.exceptionVector=exceptionVector;switch(step.accessType){case memory::BusAccessType::Fetch:abortOrigin.accessType="fetch";break;case memory::BusAccessType::Read:abortOrigin.accessType="read";break;case memory::BusAccessType::Write:abortOrigin.accessType="write";break;default:abortOrigin.accessType="unknown";break;}halted=true;return std::max(1u,step.cycles);}
+ if(step.status==cpu::interp::StepStatus::Abort){
+  exceptionVector=state.currentPc();abortOrigin.valid=step.hasBusFault;abortOrigin.pc=step.abortOriginPc;abortOrigin.opcode=step.raw;abortOrigin.address=step.faultAddress;abortOrigin.exceptionVector=exceptionVector;abortOrigin.cpsr=step.originCpsr;abortOrigin.sp=step.originSp;
+  switch(step.accessType){case memory::BusAccessType::Fetch:abortOrigin.accessType="fetch";break;case memory::BusAccessType::Read:abortOrigin.accessType="read";break;case memory::BusAccessType::Write:abortOrigin.accessType="write";break;default:abortOrigin.accessType="unknown";break;}
+  halted=true;return std::max(1u,step.cycles);
+ }
  if(step.status==cpu::interp::StepStatus::Exception){
-  const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
+  const uint32_t originCpsr=state.getCpsr();
+  const uint8_t swi=(originCpsr&(1u<<5))?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
-  exceptionVector=state.currentPc();
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
-   waiting=true;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
+   waiting=true;waitForHalt=swi==0x06;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
    state.banked.spsr_svc&=~(1u<<7);
+   exceptionVector=0;
    return std::max(1u,step.cycles);
   }
   if(hle.status==bios::HleStatus::Handled||hle.status==bios::HleStatus::DivideByZero){
+   waitForHalt=false;
    if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
+   exceptionVector=0;
    return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
   }
+  std::ostringstream fault;fault<<"SWI/Exception at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<((originCpsr&(1u<<5))?" (Thumb)":" (ARM)");lastFault=fault.str();cpuFault=lastFault;
   exceptionVector=state.currentPc();halted=true;return 3; // Unsupported SWI fails closed at its vector.
  }
  if(step.status==cpu::interp::StepStatus::Unimplemented){if(state.enterException(cpu::ExceptionKind::UndefinedInstruction)==cpu::ExceptionEntryStatus::Entered){exceptionVector=state.currentPc();halted=true;return 3;}halted=true;return 1;}
@@ -66,7 +108,7 @@ void Emulator::shutdown(){
  if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup())
   lastError_="Could not flush cartridge save during shutdown.";
  scheduler_.reset();machine_.reset();frameCount_=0;lastBackupFlushFrame_=0;
- waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
  arm9Instructions_=arm7Instructions_=0;framebuffer_=gpu::Framebuffer{};initialized_=false;
 }
 bool Emulator::start(const std::string&path){
@@ -112,7 +154,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
  romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
- waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
  arm9Instructions_=arm7Instructions_=0;running_=true;paused_=false;lastError_.clear();
  return true;
 }
@@ -152,8 +194,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,waitForHaltArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,waitForHaltArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_);}
   );
  }
  if(map.displayTiming().completedFrames()<target){
@@ -210,7 +252,17 @@ std::string Emulator::debugDiagnostics()const{
   out<<"IPC_ARM7_SYNC=0x"<<std::setw(4)<<m.ipc().readSync(interrupts::CpuId::Arm7)<<" IPC_ARM7_FIFO_CONTROL=0x"<<std::setw(4)<<m.ipc().readFifoControl(interrupts::CpuId::Arm7)<<" IPC_ARM7_SEND_DEPTH="<<std::dec<<m.ipc().sendDepth(interrupts::CpuId::Arm7)<<" RECV_DEPTH="<<m.ipc().receiveDepth(interrupts::CpuId::Arm7)<<std::hex<<"\n";
   out<<"ARM9_LAST_FAULT="<<(lastFaultArm9_.empty()?"none":lastFaultArm9_)<<" ARM9_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm9_<<"\n";
   out<<"ARM7_LAST_FAULT="<<(lastFaultArm7_.empty()?"none":lastFaultArm7_)<<" ARM7_EXCEPTION_VECTOR=0x"<<std::setw(8)<<exceptionVectorArm7_<<"\n";
-  auto abortFields=[&](const char*name,const AbortOriginDiagnostic&origin){out<<name<<"_ABORT_ORIGIN_PC=0x"<<std::setw(8)<<origin.pc<<" "<<name<<"_ABORT_ORIGIN_OPCODE=0x"<<std::setw(8)<<origin.opcode<<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")<<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address<<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector<<"\n";};
+  auto abortFields=[&](const char*name,const AbortOriginDiagnostic&origin){
+   out<<name<<"_ABORT_ORIGIN_PC=0x"<<std::setw(8)<<origin.pc
+      <<" "<<name<<"_ABORT_ORIGIN_OPCODE=0x"<<std::setw(8)<<origin.opcode
+      <<" "<<name<<"_ABORT_ORIGIN_CPSR=0x"<<std::setw(8)<<origin.cpsr
+      <<" "<<name<<"_ABORT_ORIGIN_MODE=0x"<<std::setw(2)<<(origin.cpsr&0x1Fu)
+      <<" "<<name<<"_ABORT_ORIGIN_THUMB="<<((origin.cpsr>>5)&1u)
+      <<" "<<name<<"_ABORT_ORIGIN_SP=0x"<<std::setw(8)<<origin.sp
+      <<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")
+      <<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address
+      <<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector
+      <<std::endl;};
   abortFields("ARM9",abortArm9_);abortFields("ARM7",abortArm7_);
   out<<"ARM9_ENTRY=0x"<<std::setw(8)<<h.arm9.entryAddress<<" ARM9_LOAD=0x"<<std::setw(8)<<h.arm9.loadAddress<<" ARM9_ROM_OFFSET=0x"<<std::setw(8)<<h.arm9.romOffset<<" ARM7_ENTRY=0x"<<std::setw(8)<<h.arm7.entryAddress<<" ARM7_LOAD=0x"<<std::setw(8)<<h.arm7.loadAddress<<" ARM7_ROM_OFFSET=0x"<<std::setw(8)<<h.arm7.romOffset<<"\n";
   if(frameCount_>=120&&top.first==0&&bottom.first==0){

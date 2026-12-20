@@ -9,7 +9,7 @@
 #include "loader/homebrew_loader.h"
 #include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
-struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0;std::string accessType="none";};
+struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0;std::string accessType="none";};
 class Emulator final {
 public:
  Emulator()=default;~Emulator();
@@ -50,7 +50,7 @@ private:
  std::string saveDirectory_="files/dsdou/saves";
  uint16_t inputKeys_=0,inputExtKeys_=0,inputTouchX_=0x800,inputTouchY_=0x800;
  bool inputTouchDown_=false;
- bool waitArm9_=false,waitArm7_=false,haltArm9_=false,haltArm7_=false;
+ bool waitArm9_=false,waitArm7_=false,waitForHaltArm9_=false,waitForHaltArm7_=false,haltArm9_=false,haltArm7_=false;
  uint32_t waitMaskArm9_=0,waitMaskArm7_=0;
  uint64_t arm9Instructions_=0,arm7Instructions_=0;
 };

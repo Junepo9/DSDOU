@@ -106,7 +106,8 @@ bool runP4HardwareSmoke(){
  if(copied0!=0x11223344||copied1!=0x55667788||eventCopy!=0xA1B2C3D4)return false;
  std::array<uint32_t,16> regs{};
  regs[0]=0;regs[1]=1;
- if(bios::BiosHle::execute(0x04,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
+ if(!bus.write32(bios::BiosHle::irqCheckAddress(interrupts::CpuId::Arm9),1u,memory::CpuArm9)||
+    bios::BiosHle::execute(0x04,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled)return false;
  regs[0]=100;regs[1]=7;
  if(bios::BiosHle::execute(0x09,regs,bus,memory::CpuArm9,map.irqController()).status!=bios::HleStatus::Handled||regs[0]!=14||regs[1]!=2)return false;
  // Synthetic ARM SWI CpuSet enters SVC and is handled by the separate HLE dispatcher.
@@ -137,7 +138,7 @@ bool runP5DisplaySmoke(){
  const auto image=testdata::makeSyntheticP5HomebrewImage();
  if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1)return false;
  if(emulator.debugArm9Instructions()==0||emulator.debugArm7Instructions()==0||
-    emulator.debugArm9Mode()!=cpu::ProcessorMode::Irq||(emulator.debugArm9If()&1u)==0)return false;
+    emulator.debugArm9Mode()!=cpu::ProcessorMode::Supervisor||(emulator.debugArm9If()&1u)!=0||emulator.debugArm9Pc()==0x18u)return false;
  for(uint32_t pixel:emulator.framebuffer().pixels)if(pixel!=0xFFFF0000u)return false;
  return true;
 }
@@ -155,7 +156,7 @@ bool runP6DisplayInputSmoke(){
  if(!emulator.startImage(image.data(),image.size())||emulator.runFrame()!=1)return false;
  uint32_t keyReadback=0;
  if(!emulator.debugReadArm9Memory32(0x02000100u,keyReadback)||keyReadback!=0xEEu)return false;
- if(emulator.debugArm9Mode()!=cpu::ProcessorMode::Irq||(emulator.debugArm9If()&1u)==0)return false;
+ if(emulator.debugArm9Mode()!=cpu::ProcessorMode::Supervisor||(emulator.debugArm9If()&1u)!=0||emulator.debugArm9Pc()==0x18u)return false;
  const auto&frame=emulator.framebuffer();
  if(frame.width!=256||frame.height!=192||frame.pixels.size()!=256u*192u||frame.bottomPixels.size()!=256u*192u)return false;
  for(uint32_t pixel:frame.pixels)if(pixel!=0xFF00FF00u)return false;
