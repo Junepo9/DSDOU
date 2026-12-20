@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         AlertDialog.Builder(this).setTitle("Diagnostics")
             .setItems(arrayOf("Copy diagnostics", "Share diagnostics")) { _, which ->
                 worker.execute {
-                    val snapshot = if (latestDiagnostics.isNotBlank()) latestDiagnostics else emulator.nativeDiagnostics()
+                    val snapshot = emulator.nativeDiagnostics()
                     saveDiagnostics(snapshot)
                     runOnUiThread {
                         if (which == 0) {
