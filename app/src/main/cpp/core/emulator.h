@@ -30,10 +30,13 @@ public:
  cpu::ProcessorMode debugArm9Mode()const;
  uint32_t debugArm9If()const;
  bool debugReadArm9Memory32(uint32_t address,uint32_t& value)const;
+ std::string debugDiagnostics()const;
 private:
  mutable std::mutex mutex_;
  bool initialized_=false,running_=false,paused_=false;
  std::string lastError_;
+ std::string lastFault_;
+ std::string romSha256_;
  uint64_t lastBackupFlushFrame_=0;
  bool failStartLocked(std::string message);
  std::unique_ptr<loader::HomebrewMachine> machine_;

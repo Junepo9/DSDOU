@@ -6,11 +6,14 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <sstream>
+#include <iomanip>
+#include <utility>
 namespace dsdou {
 namespace {
 template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&halted,uint64_t&instructions,std::string&lastFault){
  auto&irq=map.irqController();
  if(halted)return 1;
  if(waiting){
@@ -22,6 +25,10 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{state.enterException(cpu::ExceptionKind::Irq);}))return 3;
  ++instructions;
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Exception||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
+  const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Exception?"SWI/Exception":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
+  std::ostringstream fault;fault<<kind<<" at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<(state.cpsr.t()?" (Thumb)":" (ARM)");lastFault=fault.str();
+ }
  if(step.status==cpu::interp::StepStatus::Abort)return std::max(1u,step.cycles);
  if(step.status==cpu::interp::StepStatus::Exception){
   const uint8_t swi=state.cpsr.t()?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
@@ -101,6 +108,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   lastError_="Could not flush the previous cartridge save before replacing it.";return false;
  }
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
+ romSha256_=rom::sha256Hex(image,size);lastFault_.clear();
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
@@ -143,8 +151,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,haltArm9_,arm9Instructions_,lastFault_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,haltArm7_,arm7Instructions_,lastFault_);}
   );
  }
  if(map.displayTiming().completedFrames()<target){
@@ -177,6 +185,42 @@ uint64_t Emulator::debugCompletedFrames()const{std::lock_guard<std::mutex>lock(m
 bool Emulator::debugReadArm9Memory32(uint32_t address,uint32_t&value)const{
  std::lock_guard<std::mutex>lock(mutex_);
  return machine_&&machine_->memoryMap&&machine_->memoryMap->arm9Bus().read32(address,value,memory::CpuArm9);
+}
+
+std::string Emulator::debugDiagnostics()const{
+ std::lock_guard<std::mutex>lock(mutex_);
+ std::ostringstream out;out<<std::hex<<std::uppercase<<std::setfill('0');
+ out<<"DSDOU diagnostics\n";
+ out<<"running="<<(running_?"true":"false")<<" paused="<<(paused_?"true":"false")<<" frame="<<frameCount_<<" scheduler_ticks="<<(scheduler_?scheduler_->now():0)<<"\n";
+ auto stats=[&](const std::vector<uint32_t>&v){uint64_t n=0,h=1469598103934665603ull;for(uint32_t p:v){if((p&0x00FFFFFFu)!=0)++n;for(unsigned b=0;b<4;++b){h^=uint8_t(p>>(b*8));h*=1099511628211ull;}}return std::pair<uint64_t,uint64_t>{n,h};};
+ const auto top=stats(framebuffer_.pixels),bottom=stats(framebuffer_.bottomPixels);
+ out<<"top_nonblack="<<std::dec<<top.first<<" bottom_nonblack="<<bottom.first<<std::hex<<" top_left=0x"<<std::setw(8)<<(framebuffer_.pixels.empty()?0u:framebuffer_.pixels.front())<<" bottom_left=0x"<<std::setw(8)<<(framebuffer_.bottomPixels.empty()?0u:framebuffer_.bottomPixels.front())<<" framebuffer_hash=0x"<<std::setw(16)<<(top.second^(bottom.second+0x9E3779B97F4A7C15ull))<<"\n";
+ if(machine_&&machine_->memoryMap){
+  auto&m=*machine_->memoryMap;const auto&h=machine_->header;
+  out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
+  out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()<<" instructions="<<std::dec<<arm7Instructions_<<" halted="<<haltArm7_<<" waiting="<<waitArm7_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
+  uint32_t da=0,db=0,ma=0,mb=0;
+  m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
+  m.arm9Bus().read32(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read32(0x0400106Cu,mb,memory::CpuArm9);
+  out<<"DISPCNT_A=0x"<<std::setw(8)<<da<<" DISPCNT_B=0x"<<std::setw(8)<<db<<" FORCE_BLANK_A="<<((da>>7)&1u)<<" FORCE_BLANK_B="<<((db>>7)&1u)<<" MASTER_BRIGHT_A=0x"<<std::setw(8)<<ma<<" MASTER_BRIGHT_B=0x"<<std::setw(8)<<mb<<"\n";
+  auto&irq=m.irqController();
+  for(auto id:{interrupts::CpuId::Arm9,interrupts::CpuId::Arm7}){const char*name=id==interrupts::CpuId::Arm9?"ARM9":"ARM7";out<<name<<"_IRQ IE=0x"<<std::setw(8)<<irq.readIe(id)<<" IME=0x"<<std::setw(8)<<irq.readIme(id)<<" IF=0x"<<std::setw(8)<<irq.readIf(id)<<" pending=0x"<<std::setw(8)<<irq.pendingEnabled(id)<<"\n";}
+  out<<"IPC_FIFO=not-modeled IPC_SYNC=not-modeled\n";
+  out<<"ARM9_ENTRY=0x"<<std::setw(8)<<h.arm9.entryAddress<<" ARM9_LOAD=0x"<<std::setw(8)<<h.arm9.loadAddress<<" ARM9_ROM_OFFSET=0x"<<std::setw(8)<<h.arm9.romOffset<<" ARM7_ENTRY=0x"<<std::setw(8)<<h.arm7.entryAddress<<" ARM7_LOAD=0x"<<std::setw(8)<<h.arm7.loadAddress<<" ARM7_ROM_OFFSET=0x"<<std::setw(8)<<h.arm7.romOffset<<"\n";
+  if(frameCount_>=120&&top.first==0&&bottom.first==0){
+   if(da&(1u<<7))out<<"STALL_SUMMARY=Force Blank still set in DISPCNT_A\n";
+   else if(db&(1u<<7))out<<"STALL_SUMMARY=Force Blank still set in DISPCNT_B\n";
+   else if(haltArm9_)out<<"STALL_SUMMARY=ARM9 halted\n";
+   else if(haltArm7_)out<<"STALL_SUMMARY=ARM7 halted\n";
+   else if(waitArm9_)out<<"STALL_SUMMARY=ARM9 waiting for IRQ mask 0x"<<std::setw(8)<<waitMaskArm9_<<"\n";
+   else if(waitArm7_)out<<"STALL_SUMMARY=ARM7 waiting for IRQ mask 0x"<<std::setw(8)<<waitMaskArm7_<<"\n";
+   else if(!lastFault_.empty())out<<"STALL_SUMMARY=Last fault: "<<lastFault_<<"\n";
+   else out<<"STALL_SUMMARY=120+ frames completed but both framebuffer planes are black\n";
+  }else if(frameCount_>=120)out<<"STALL_SUMMARY=framebuffer contains visible pixels\n";
+ }else out<<"CPU=not-loaded\n";
+ out<<"ROM_SHA256="<<(romSha256_.empty()?"unavailable":romSha256_)<<"\n";
+ out<<"LAST_FAULT="<<(lastFault_.empty()?"none":lastFault_)<<"\n";
+ return out.str();
 }
 
 }

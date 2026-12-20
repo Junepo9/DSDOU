@@ -223,3 +223,23 @@ TEST_CASE("P10 legacy FNV save is migrated to canonical SHA-256 filename","[rom]
  {std::ifstream in(canonical,std::ios::binary);char first=0;in.read(&first,1);REQUIRE(uint8_t(first)==0xA5);}
  emulator.shutdown();std::filesystem::remove_all(root);
 }
+
+
+TEST_CASE("P11 diagnostics snapshot reports deterministic guest and framebuffer state","[p11][diagnostics]"){
+ Emulator emulator;
+ REQUIRE(emulator.init());
+ const auto image=dsdou::testdata::makeSyntheticP5HomebrewImage();
+ REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.runFrame()==1u);
+ const auto snapshot=emulator.debugDiagnostics();
+ REQUIRE(snapshot.find("scheduler_ticks=")!=std::string::npos);
+ REQUIRE(snapshot.find("top_nonblack=")!=std::string::npos);
+ REQUIRE(snapshot.find("bottom_nonblack=")!=std::string::npos);
+ REQUIRE(snapshot.find("ARM9 pc=0x")!=std::string::npos);
+ REQUIRE(snapshot.find("ARM7 pc=0x")!=std::string::npos);
+ REQUIRE(snapshot.find("DISPCNT_A=0x")!=std::string::npos);
+ REQUIRE(snapshot.find("ARM9_ENTRY=0x")!=std::string::npos);
+ REQUIRE(snapshot.find("ROM_SHA256="+dsdou::rom::sha256Hex(image.data(),image.size()))!=std::string::npos);
+ REQUIRE(snapshot.find("LAST_FAULT=")!=std::string::npos);
+ emulator.stop();
+}

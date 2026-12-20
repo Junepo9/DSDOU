@@ -70,6 +70,18 @@ Confirm a matching `.sav` file appears. A ROM that never writes save data is not
 
 The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
 
+## P11 runtime diagnostics and presentation test
+
+P11 adds a phone-accessible diagnostic snapshot for Android 10 devices where ADB is unavailable. The Diagnostics panel and Copy / Share action expose the latest snapshot; the app refreshes it approximately every 60 completed frames and stores it at `files/dsdou/diag.txt`. Native logs use `DSDOU` and `DSDOU/ROM`.
+
+The snapshot reports emulated frame/scheduler progress, top and bottom framebuffer non-black pixel counts, corner pixels and a deterministic framebuffer hash; Surface attachment and dimensions; ANativeWindow lock/post counters; ARM9/ARM7 PC, CPSR, mode, Thumb state, instruction count, halt/wait state; persistent last fault PC/opcode; DISPCNT, force-blank and MASTER_BRIGHT; per-CPU IRQ IE/IME/IF/pending masks; canonical ROM SHA-256 and executable entry/load/ROM offsets. IPC FIFO/SYNC are explicitly marked not modeled by this core.
+
+After 120 completed frames with black framebuffer planes, the snapshot emits a stall summary covering force blank, halted/waiting CPUs, last fault, or a generic all-black framebuffer condition. Presentation summaries distinguish a missing Surface, failed lock, failed post, and successful lock/post.
+
+The **Test Pattern** control draws colored top-screen bars and a checkerboard bottom screen through the same ANativeWindow lock/copy/unlock-and-post helper used by normal frame presentation. It tests Android Surface presentation independently of ROM execution; it does not alter emulated CPU, GPU, scheduler, audio or AOT state.
+
+The diagnostic UI is observational. It does not add IPC emulation or alter the guest execution model. A visible Test Pattern confirms the Android presentation path, not that Anguna's CPU/BIOS/graphics initialization is complete.
+
 ## P9 implementation
 
 P9 extends the P6 dual-engine display foundation with affine BG composition, windows, OBJ transforms/windows, color effects, and a clean-room 3D geometry/rendering subset. It remains a research emulator, not a retail-game compatibility claim.

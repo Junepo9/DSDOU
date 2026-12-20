@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 #include "emulator.h"
 #include "audio/audio_backend.h"
 #include "smoke_test.h"
@@ -18,29 +19,20 @@ ANativeWindow* g_window=nullptr;
 std::atomic<uint16_t> g_inputKeys{0},g_inputExtKeys{0},g_inputTouchX{0x800},g_inputTouchY{0x800};
 std::atomic<bool> g_inputTouchDown{false};
 constexpr const char* kLogTag="DSDOU";
-void presentFrame(){
- if(!g_window||!g_emulator)return;
- const auto&frame=g_emulator->framebuffer();
+std::atomic<uint64_t> g_lockOk{0},g_lockFail{0},g_postOk{0},g_postFail{0};
+bool presentPixels(const uint32_t*top,const uint32_t*bottom,uint32_t sourceWidth,uint32_t sourceHeight){
+ if(!g_window)return false;
  ANativeWindow_Buffer buffer{};
- if(ANativeWindow_lock(g_window,&buffer,nullptr)!=0){
-  __android_log_print(ANDROID_LOG_WARN,kLogTag,"ANativeWindow_lock failed");
-  return;
- }
- const uint32_t width=std::min<uint32_t>(frame.width,uint32_t(buffer.width));
- const uint32_t height=std::min<uint32_t>(frame.height*2u,uint32_t(buffer.height));
+ if(ANativeWindow_lock(g_window,&buffer,nullptr)!=0){++g_lockFail;__android_log_print(ANDROID_LOG_WARN,kLogTag,"ANativeWindow_lock failed");return false;}
+ ++g_lockOk;
+ const uint32_t width=std::min<uint32_t>(sourceWidth,uint32_t(buffer.width));
+ const uint32_t height=std::min<uint32_t>(sourceHeight*2u,uint32_t(buffer.height));
  auto*base=static_cast<uint8_t*>(buffer.bits);
- for(uint32_t y=0;y<height;++y){
-  auto*row=base+y*buffer.stride*4;
-  const uint32_t sourceY=y%frame.height;
-  const auto&source=(y<frame.height)?frame.pixels:frame.bottomPixels;
-  for(uint32_t x=0;x<width;++x){
-   const uint32_t p=source[sourceY*frame.width+x];
-   row[x*4+0]=uint8_t(p>>16);row[x*4+1]=uint8_t(p>>8);
-   row[x*4+2]=uint8_t(p);row[x*4+3]=uint8_t(p>>24);
-  }
- }
- ANativeWindow_unlockAndPost(g_window);
+ for(uint32_t y=0;y<height;++y){auto*row=base+y*buffer.stride*4;const uint32_t sy=y%sourceHeight;const uint32_t*src=(y<sourceHeight)?top:bottom;for(uint32_t x=0;x<width;++x){const uint32_t v=src[sy*sourceWidth+x];row[x*4]=uint8_t(v>>16);row[x*4+1]=uint8_t(v>>8);row[x*4+2]=uint8_t(v);row[x*4+3]=uint8_t(v>>24);}}
+ if(ANativeWindow_unlockAndPost(g_window)==0){++g_postOk;return true;}
+ ++g_postFail;__android_log_print(ANDROID_LOG_ERROR,kLogTag,"ANativeWindow_unlockAndPost failed");return false;
 }
+void presentFrame(){if(!g_window||!g_emulator)return;const auto&f=g_emulator->framebuffer();presentPixels(f.pixels.data(),f.bottomPixels.data(),f.width,f.height);}
 jboolean nativeInit(JNIEnv*,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
  if(!g_emulator)g_emulator=std::make_unique<dsdou::Emulator>();
@@ -129,6 +121,31 @@ void nativeSetSurface(JNIEnv*e,jobject,jobject surface){
    __android_log_print(ANDROID_LOG_ERROR,kLogTag,"Could not configure 256x384 RGBA surface");
  }
 }
+jstring nativeDiagnostics(JNIEnv*e,jobject){
+ std::lock_guard<std::mutex>l(g_emulatorMutex);
+ std::string d=g_emulator?g_emulator->debugDiagnostics():"DSDOU diagnostics\nCPU=not-initialized\n";
+ const bool attached=g_window!=nullptr;
+ d+="SURFACE_ATTACHED="+std::string(attached?"true":"false");
+ if(attached)d+=" WIDTH="+std::to_string(ANativeWindow_getWidth(g_window))+" HEIGHT="+std::to_string(ANativeWindow_getHeight(g_window));
+ d+="\nANATIVEWINDOW_LOCK_OK="+std::to_string(g_lockOk.load())+" LOCK_FAIL="+std::to_string(g_lockFail.load())+" POST_OK="+std::to_string(g_postOk.load())+" POST_FAIL="+std::to_string(g_postFail.load())+"\n";
+ if(!attached)d+="PRESENTATION_SUMMARY=Surface not attached\n";
+ else if(g_lockOk.load()==0)d+="PRESENTATION_SUMMARY=Surface never locked\n";
+ else if(g_postOk.load()==0)d+="PRESENTATION_SUMMARY=Surface locked but never posted\n";
+ else d+="PRESENTATION_SUMMARY=Surface lock and post succeeded\n";
+ __android_log_print(ANDROID_LOG_INFO,kLogTag,"%s",d.c_str());
+ __android_log_print(ANDROID_LOG_INFO,"DSDOU/ROM","%s",d.c_str());
+ return e->NewStringUTF(d.c_str());
+}
+jboolean nativeTestPattern(JNIEnv*,jobject){
+ std::lock_guard<std::mutex>l(g_emulatorMutex);
+ if(!g_window)return JNI_FALSE;
+ std::vector<uint32_t>top(256u*192u),bottom(256u*192u);
+ const uint32_t colors[8]={0xFFFF0000u,0xFFFF8000u,0xFFFFFF00u,0xFF00FF00u,0xFF00FFFFu,0xFF0000FFu,0xFFFF00FFu,0xFFFFFFFFu};
+ for(uint32_t y=0;y<192;++y)for(uint32_t x=0;x<256;++x){top[y*256u+x]=colors[x/32u];bottom[y*256u+x]=(((x/16u)^(y/16u))&1u)?0xFF202020u:0xFFFFFFFFu;}
+ const bool ok=presentPixels(top.data(),bottom.data(),256,192);
+ __android_log_print(ok?ANDROID_LOG_INFO:ANDROID_LOG_ERROR,kLogTag,"Test pattern presentation %s",ok?"posted":"failed");
+ return ok?JNI_TRUE:JNI_FALSE;
+}
 jboolean nativeSmokeTest(JNIEnv*,jobject){return dsdou::nativeSmokeTestCore()?JNI_TRUE:JNI_FALSE;}
 JNINativeMethod kMethods[]={
  {const_cast<char*>("nativeInit"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeInit)},
@@ -143,7 +160,9 @@ JNINativeMethod kMethods[]={
  {const_cast<char*>("nativeSetInput"),const_cast<char*>("(IIZII)V"),reinterpret_cast<void*>(nativeSetInput)},
  {const_cast<char*>("nativeRunFrame"),const_cast<char*>("()I"),reinterpret_cast<void*>(nativeRunFrame)},
  {const_cast<char*>("nativeSetSurface"),const_cast<char*>("(Landroid/view/Surface;)V"),reinterpret_cast<void*>(nativeSetSurface)},
- {const_cast<char*>("nativeSmokeTest"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeSmokeTest)}};
+ {const_cast<char*>("nativeSmokeTest"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeSmokeTest)},
+ {const_cast<char*>("nativeDiagnostics"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(nativeDiagnostics)},
+ {const_cast<char*>("nativeTestPattern"),const_cast<char*>("()Z"),reinterpret_cast<void*>(nativeTestPattern)}};
 }
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM*vm,void*){
  JNIEnv*env=nullptr;if(vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK)return JNI_ERR;
