@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "memory/region.h"
 #include "memory/memory_bus.h"
+#include "memory/ds_memory_map.h"
 #include "cpu/arm9/arm9_state.h"
 #include "cpu/arm7/arm7_state.h"
 #include "cpu/interpreter/interpreter.h"
