@@ -44,12 +44,16 @@ void setNz(Cpsr&s,uint32_t v){s.setFlag(1u<<31,(v>>31)!=0);s.setFlag(1u<<30,v==0
 void setAddFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);uint64_t wide=uint64_t(a)+b;s.setFlag(1u<<29,(wide>>32)!=0);s.setFlag(1u<<28,((~(a^b)&(a^v))>>31)!=0);}
 void setSubFlags(Cpsr&s,uint32_t a,uint32_t b,uint32_t v){setNz(s,v);s.setFlag(1u<<29,a>=b);s.setFlag(1u<<28,(((a^b)&(a^v))>>31)!=0);}
 template<class S> StepResult result(S&c,StepStatus s,uint32_t cycles,uint32_t raw){return {s,cycles,c.currentPc(),raw};}
-template<class S> StepResult takeAbort(S&c,ExceptionKind kind,uint32_t raw){
- c.enterException(kind);return result(c,StepStatus::Abort,3,raw);
+template<class S> StepResult takeAbort(S&c,memory::MemoryBus&bus,ExceptionKind kind,uint32_t raw){
+ const uint32_t originPc=c.currentPc();const auto fault=bus.lastFault();
+ c.enterException(kind);
+ StepResult step{StepStatus::Abort,3,c.currentPc(),raw};
+ step.abortOriginPc=originPc;step.faultAddress=fault.address;step.accessType=fault.type;step.busError=fault.error;step.hasBusFault=fault.valid;
+ return step;
 }
 template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();uint16_t op=0;
- if(!bus.fetch16(at,op,kind))return takeAbort(c,ExceptionKind::PrefetchAbort,0);
+ if(!bus.fetch16(at,op,kind))return takeAbort(c,bus,ExceptionKind::PrefetchAbort,0);
  if((op&0xFF00u)==0xDF00u)return result(c,StepStatus::Exception,3,op);
  const auto decoded=decodeThumb(op);if(!decoded.implemented)return result(c,StepStatus::Unimplemented,0,op);
  auto reg=[&](unsigned n)->uint32_t{return n==15?at+4:c.r[n];};
@@ -90,8 +94,13 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
    case 2:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(32-n))&1)!=0;v=a<<n;}else if(n==32){carry=(a&1)!=0;v=0;}else if(n>32){carry=false;v=0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
    case 3:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(n-1))&1)!=0;v=a>>n;}else if(n==32){carry=(a>>31)!=0;v=0;}else if(n>32){carry=false;v=0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
    case 4:{const unsigned n=b&255;bool carry=c.cpsr.c();if(n&&n<32){carry=((a>>(n-1))&1)!=0;v=uint32_t(int32_t(a)>>n);}else if(n>=32){carry=(a>>31)!=0;v=(a&0x80000000)?0xffffffff:0;}else v=a;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,carry);break;}
+   case 5:{const uint32_t ci=c.cpsr.c()?1u:0u;const uint64_t wide=uint64_t(a)+b+ci;v=uint32_t(wide);const int64_t signedWide=int64_t(int32_t(a))+int64_t(int32_t(b))+ci;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,(wide>>32)!=0);c.cpsr.setFlag(1u<<28,signedWide>INT32_MAX||signedWide<INT32_MIN);break;}
+   case 6:{const uint32_t borrow=c.cpsr.c()?0u:1u;const uint64_t sub=uint64_t(b)+borrow;v=a-uint32_t(sub);const int64_t signedWide=int64_t(int32_t(a))-int64_t(int32_t(b))-borrow;c.r[rd]=v;setNz(c.cpsr,v);c.cpsr.setFlag(1u<<29,uint64_t(a)>=sub);c.cpsr.setFlag(1u<<28,signedWide>INT32_MAX||signedWide<INT32_MIN);break;}
+   case 7:{const unsigned n=b&255u;if(n==0){v=a;}else{const unsigned amount=n&31u;v=amount?ror(a,amount):a;c.cpsr.setFlag(1u<<29,(v>>31)!=0);}c.r[rd]=v;setNz(c.cpsr,v);break;}
    case 8:v=a&b;setNz(c.cpsr,v);break;
+   case 9:v=0u-b;c.r[rd]=v;setSubFlags(c.cpsr,0u,b,v);break;
    case 10:v=a-b;setSubFlags(c.cpsr,a,b,v);break;
+   case 11:v=a+b;setAddFlags(c.cpsr,a,b,v);break;
    case 12:v=a|b;c.r[rd]=v;setNz(c.cpsr,v);break;
    case 13:v=a*b;c.r[rd]=v;setNz(c.cpsr,v);break;
    case 14:v=a&~b;c.r[rd]=v;setNz(c.cpsr,v);break;
@@ -130,7 +139,7 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
    case 6:{uint8_t x=0;ok=bus.read8(a,x,kind);v=x;break;}
    case 7:{int16_t x=0;ok=bus.readS16(a,x,kind);v=uint32_t(int32_t(x));break;}
   }
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,op);
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,op);
   if(code>=3)c.r[rd]=v;return advance();
  }
  // Immediate word/byte transfers.
@@ -139,23 +148,23 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
   const unsigned rn=(op>>3)&7,rd=op&7;const uint32_t a=c.r[rn]+(byte?imm:imm*4);uint32_t v=0;bool ok;
   if(load){if(byte){uint8_t x=0;ok=bus.read8(a,x,kind);v=x;}else ok=bus.read32(a,v,kind);}
   else ok=byte?bus.write8(a,uint8_t(c.r[rd]),kind):bus.write32(a,c.r[rd],kind);
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
  }
  // Halfword transfers.
  if((op&0xF000)==0x8000){
   const bool load=(op&0x0800)!=0;const uint32_t a=c.r[(op>>3)&7]+(((op>>6)&31)*2);const unsigned rd=op&7;uint16_t v=0;
   const bool ok=load?bus.read16(a,v,kind):bus.write16(a,uint16_t(c.r[rd]),kind);
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
  }
  // SP-relative transfers and PC-relative LDR.
  if((op&0xF000)==0x9000){
   const bool load=(op&0x0800)!=0;const unsigned rd=(op>>8)&7;const uint32_t a=c.r[13]+((op&255)*4);uint32_t v=0;
   const bool ok=load?bus.read32(a,v,kind):bus.write32(a,c.r[rd],kind);
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,op);if(load)c.r[rd]=v;return advance();
  }
  if((op&0xF800)==0x4800){
   const unsigned rd=(op>>8)&7;const uint32_t a=((at+4)&~3u)+((op&255)*4);uint32_t v=0;
-  if(!bus.read32(a,v,kind))return takeAbort(c,ExceptionKind::DataAbort,op);c.r[rd]=v;return advance();
+  if(!bus.read32(a,v,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,op);c.r[rd]=v;return advance();
  }
  // ADD/SUB SP, #imm7*4.
  if((op&0xFF80)==0xB000||(op&0xFF80)==0xB080){
@@ -172,14 +181,14 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
    uint32_t address=c.r[13]-count*4u;
    for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
     const uint32_t value=reg==15?at+4u:c.r[reg];
-    if(!bus.write32(address,value,kind))return takeAbort(c,ExceptionKind::DataAbort,op);
+    if(!bus.write32(address,value,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,op);
     address+=4;
    }
    c.r[13]-=count*4u;return advance();
   }
   uint32_t address=c.r[13],pc=0;bool loadedPc=false;
   for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
-   uint32_t value=0;if(!bus.read32(address,value,kind))return takeAbort(c,ExceptionKind::DataAbort,op);
+   uint32_t value=0;if(!bus.read32(address,value,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,op);
    if(reg==15){pc=value;loadedPc=true;}else c.r[reg]=value;address+=4;
   }
   c.r[13]=address;
@@ -197,8 +206,8 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
   if(!list)return result(c,StepStatus::Unimplemented,0,op);
   uint32_t address=c.r[rb];unsigned count=0;for(uint32_t x=list;x;x&=x-1)++count;
   for(unsigned reg=0;reg<8;++reg)if(list&(1u<<reg)){
-   if(load){uint32_t value=0;if(!bus.read32(address,value,kind))return takeAbort(c,ExceptionKind::DataAbort,op);c.r[reg]=value;}
-   else if(!bus.write32(address,c.r[reg],kind))return takeAbort(c,ExceptionKind::DataAbort,op);
+   if(load){uint32_t value=0;if(!bus.read32(address,value,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,op);c.r[reg]=value;}
+   else if(!bus.write32(address,c.r[reg],kind))return takeAbort(c,bus,ExceptionKind::DataAbort,op);
    address+=4;
   }
   if(!load||!(list&(1u<<rb)))c.r[rb]=address;
@@ -289,11 +298,11 @@ offset_ready:
  const uint32_t address=pre?(up?base+off:base-off):base;uint32_t value=0;bool ok=false;
  if(load){
   if(byte){uint8_t v=0;ok=bus.read8(address,v,kind);value=v;}else ok=bus.read32(address,value,kind);
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
   if(rd==15){if constexpr(std::is_same_v<S,Arm9State>)c.setThumbMode((value&1u)!=0);c.writePc(value);return result(c,StepStatus::Branch,3,raw);}c.r[rd]=value;
  }else{
   value=rd==15?at+12:c.r[rd];ok=byte?bus.write8(address,uint8_t(value),kind):bus.write32(address,value,kind);
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
  }
  if((!pre||writeback)&&rn!=15)c.r[rn]=up?base+off:base-off;
  c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
@@ -329,7 +338,7 @@ template<class S> void writeSpsr(S&c,uint32_t v,uint32_t mask){
  default:break;
  }}
 template<class S> StepResult executeMultiply(S&c,uint32_t at,uint32_t raw){
- if((raw&0x0F100090u)==0x01000080u){
+ if((raw&0x0F900090u)==0x01000080u){
   if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);
   const unsigned opcode=(raw>>21)&15u,rd=(raw>>16)&15u,rn=(raw>>12)&15u,rs=(raw>>8)&15u,rm=raw&15u;
   const bool x=(raw&(1u<<5))!=0,y=(raw&(1u<<6))!=0;
@@ -418,13 +427,13 @@ template<class S> StepResult executeMultiple(S&c,memory::MemoryBus&bus,memory::A
  bool loadedPc=false;uint32_t pcValue=0;
  for(unsigned reg=0;reg<16;++reg)if(list&(1u<<reg)){
   if(load){
-   uint32_t v=0;if(!bus.read32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);
+   uint32_t v=0;if(!bus.read32(address,v,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
    if(reg==15){pcValue=v;loadedPc=true;}
    else if(user&&!exceptionReturn)writeUserRegister(c,reg,v);
    else c.r[reg]=v;
   }else{
    const uint32_t v=reg==15?at+12u:(user?readUserRegister(c,reg,at):c.r[reg]);
-   if(!bus.write32(address,v,kind))return takeAbort(c,ExceptionKind::DataAbort,raw);
+   if(!bus.write32(address,v,kind))return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
   }
   address+=4;
  }
@@ -450,7 +459,7 @@ template<class S> StepResult executeHalfword(S&c,memory::MemoryBus&bus,memory::A
   bool ok;
   if(op==2){uint32_t lo=0,hi=0;ok=bus.read32(address,lo,kind)&&bus.read32(address+4,hi,kind);if(ok){c.r[rd]=lo;c.r[rd+1]=hi;}}
   else{ok=bus.write32(address,c.r[rd],kind)&&bus.write32(address+4,c.r[rd+1],kind);}
-  if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+  if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
   if(!pre||writeback)c.r[rn]=up?base+offset:base-offset;
   c.r[15]=at+4;return result(c,StepStatus::Ok,3,raw);
  }
@@ -463,7 +472,7 @@ template<class S> StepResult executeHalfword(S&c,memory::MemoryBus&bus,memory::A
   else{int16_t v=0;ok=bus.readS16(address,v,kind);value=uint32_t(int32_t(v));}
   if(ok)c.r[rd]=value;
  }else if(op==1)ok=bus.write16(address,uint16_t(c.r[rd]),kind);
- if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+ if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
  if(!pre||writeback)c.r[rn]=up?base+offset:base-offset;
  c.r[15]=at+4;return result(c,StepStatus::Ok,2,raw);
 }
@@ -497,9 +506,9 @@ template<class S> StepResult executeSwap(S&c,memory::MemoryBus&bus,memory::Acces
  uint32_t old=0;bool ok=false;
  if(byte){uint8_t v=0;ok=bus.read8(c.r[rn],v,kind);old=v;}
  else ok=bus.read32(c.r[rn],old,kind);
- if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+ if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
  ok=byte?bus.write8(c.r[rn],uint8_t(c.r[rm]),kind):bus.write32(c.r[rn],c.r[rm],kind);
- if(!ok)return takeAbort(c,ExceptionKind::DataAbort,raw);
+ if(!ok)return takeAbort(c,bus,ExceptionKind::DataAbort,raw);
  c.r[rd]=old;c.r[15]=at+4;return result(c,StepStatus::Ok,4,raw);
 }
 template<class S> StepResult executePsr(S&c,uint32_t at,uint32_t raw){
@@ -538,7 +547,7 @@ template<class S> StepResult executeCoprocessor(S&c,uint32_t at,uint32_t raw){
 }
 template<class S> StepResult executeOne(S&c,memory::MemoryBus&bus,memory::AccessKind kind){
  const uint32_t at=c.currentPc();if(c.cpsr.t())return stepThumb(c,bus,kind);uint32_t raw=0;
- if(!bus.fetch32(at,raw,kind))return takeAbort(c,ExceptionKind::PrefetchAbort,raw);const auto d=decodeArm(raw);
+ if(!bus.fetch32(at,raw,kind))return takeAbort(c,bus,ExceptionKind::PrefetchAbort,raw);const auto d=decodeArm(raw);
  if((raw>>28)!=15u&&!condition(raw>>28,c.cpsr)){c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);}if((raw>>28)==15u&&d.kind!=ArmKind::Branch)return result(c,StepStatus::Unimplemented,0,raw);
  switch(d.kind){case ArmKind::SoftwareInterrupt:return result(c,StepStatus::Exception,3,raw);case ArmKind::Nop:c.r[15]=at+4;return result(c,StepStatus::Ok,1,raw);case ArmKind::Bx:return executeBx(c,bus,kind,at,raw);case ArmKind::Branch:return executeBranch(c,bus,kind,at,raw);case ArmKind::SingleTransfer:return executeTransfer(c,bus,kind,at,raw);case ArmKind::MultipleTransfer:return executeMultiple(c,bus,kind,at,raw);case ArmKind::HalfwordTransfer:return executeHalfword(c,bus,kind,at,raw);case ArmKind::Multiply:return executeMultiply(c,at,raw);case ArmKind::Arm9Special:return executeArm9Special(c,at,raw);case ArmKind::PsrTransfer:return executePsr(c,at,raw);case ArmKind::Swap:return executeSwap(c,bus,kind,at,raw);case ArmKind::Coprocessor:return executeCoprocessor(c,at,raw);case ArmKind::BlxRegister:if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);else{const uint32_t target=c.r[raw&15];c.r[14]=at+4;c.setThumbMode((target&1u)!=0);c.writePc(target);return result(c,StepStatus::Branch,3,raw);}case ArmKind::DataProcessing:return executeDataProcessing(c,bus,kind,at,raw);default:return result(c,StepStatus::Unimplemented,0,raw);}
 }

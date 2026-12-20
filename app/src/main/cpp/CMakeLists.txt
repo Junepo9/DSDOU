@@ -7,7 +7,7 @@ add_library(dsdou SHARED
  core/memory/region.cpp core/memory/mmio.cpp core/memory/memory_bus.cpp core/memory/ds_memory_map.cpp
  core/rom/nds_header.cpp core/rom/rom_image.cpp core/loader/homebrew_loader.cpp
  core/cpu/interpreter/arm_decode.cpp core/cpu/interpreter/thumb_decode.cpp core/cpu/interpreter/interpreter.cpp
- core/scheduler/deterministic_scheduler.cpp core/display/display_timing.cpp core/gpu/software_renderer.cpp core/gpu/geometry_engine.cpp core/interrupts/irq_controller.cpp core/peripherals/timer_bank.cpp core/peripherals/dma_controller.cpp core/bios/bios_hle.cpp)
+ core/scheduler/deterministic_scheduler.cpp core/display/display_timing.cpp core/gpu/software_renderer.cpp core/gpu/geometry_engine.cpp core/interrupts/irq_controller.cpp core/interrupts/ipc_controller.cpp core/peripherals/timer_bank.cpp core/peripherals/dma_controller.cpp core/bios/bios_hle.cpp)
 target_include_directories(dsdou PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core ${DSDOU_ROOT})
 target_compile_features(dsdou PRIVATE cxx_std_17)
 target_compile_options(dsdou PRIVATE -Wall -Wextra -Wpedantic)

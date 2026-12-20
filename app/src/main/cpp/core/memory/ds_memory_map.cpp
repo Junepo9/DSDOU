@@ -48,6 +48,7 @@ WindowRegion::WindowRegion(uint32_t n,Translate t):Region(n,Read|Write|Execute),
 bool WindowRegion::read(uint32_t o,unsigned w,AccessKind k,uint32_t&v){uint32_t p=0;if(!translate_(o,w,k,false,p))return false;v=p;return true;}
 bool WindowRegion::write(uint32_t o,unsigned w,AccessKind k,uint32_t v){uint32_t p=v;if(!translate_(o,w,k,true,p))return false;return true;}
 DsMemoryMap::DsMemoryMap(){
+ ipc_=std::make_unique<interrupts::IpcController>([this](interrupts::CpuId cpu,uint32_t mask){irq_.raise(cpu,mask);});
   // Nitro hardware powers affine BG matrices on with an identity transform.
   bgAffineParamsA_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
   bgAffineParamsB_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
@@ -129,6 +130,10 @@ DsMemoryMap::DsMemoryMap(){
      const uint16_t masks[3]={0x3FFFu,0x1F1Fu,0x001Fu};
      (*blend)[i]=uint16_t(v&masks[i]);return true;});
   }
+  auto* masterBright=engineB?&masterBrightB_:&masterBrightA_;
+  registry.registerRegister(base+0x6Cu,MmioWidth16,mask,true,false,
+   [masterBright](unsigned,uint32_t,AccessKind,uint32_t&v){v=*masterBright;return true;},
+   [masterBright](unsigned,uint32_t,AccessKind,uint32_t v){*masterBright=uint16_t(v&0xC01Fu);return true;});
   if(!engineB) registry.registerRegister(base+4,MmioWidth16,mask,true,false,
    [this,ds](unsigned,uint32_t,AccessKind,uint32_t&v){
     const auto&timing=displayTiming_;
@@ -220,6 +225,18 @@ DsMemoryMap::DsMemoryMap(){
  };
  registerIrq(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerIrq(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
+ auto registerIpc=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
+  registry.registerRegister(0x180,MmioWidth16,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=ipc_->readSync(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){ipc_->writeSync(cpu,uint16_t(v));return true;});
+  registry.registerRegister(0x184,MmioWidth16,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=ipc_->readFifoControl(cpu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){ipc_->writeFifoControl(cpu,uint16_t(v));return true;});
+  registry.registerRegister(0x188,MmioWidth32,mask,true,false,{},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){ipc_->writeFifoSend(cpu,v);return true;});
+ };
+ registerIpc(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
+ registerIpc(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto registerKeypad=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
   const unsigned index=cpu==interrupts::CpuId::Arm7?1u:0u;
   registry.registerRegister(0x130,uint8_t(MmioWidth8|MmioWidth16),mask,true,false,
@@ -509,7 +526,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);})))return false;
   if(!map(0x04000000,arm9Io_))return false;
   if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,
-   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){return o==0x10&&w==4&&cartridge_->readData32(v);},
+   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){if(o==0&&w==4){v=ipc_->readFifoReceive(interrupts::CpuId::Arm9);return true;}return o==0x10&&w==4&&cartridge_->readData32(v);},
    [](unsigned,uint32_t,AccessKind,uint32_t){return false;})))return false;
   if(!map(0x05000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=palette_->size;if(wr&&w==1)return false;return wr?palette_->write(o,w,CpuArm9,v):palette_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x06000000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x80000u),w,k,wr,v);})))return false;
@@ -534,7 +551,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   if(!map(0x03800000,arm7Wram_))return false;
   if(!map(0x04000000,arm7Io_))return false;
   if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,
-   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){return o==0x10&&w==4&&cartridge_->readData32(v);},
+   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){if(o==0&&w==4){v=ipc_->readFifoReceive(interrupts::CpuId::Arm7);return true;}return o==0x10&&w==4&&cartridge_->readData32(v);},
    [](unsigned,uint32_t,AccessKind,uint32_t){return false;})))return false;
   if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x40000u),w,k,wr,v,true);})))return false;
   if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm7,v);})))return false;

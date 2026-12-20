@@ -1,10 +1,16 @@
 package com.dsdou
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.app.AlertDialog
+import android.widget.ScrollView
+import android.widget.Toast
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.graphics.PixelFormat
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -48,6 +54,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var frameInFlight = false
     private var stateVersion = 0
     private var resumeAfterLifecyclePause = false
+    @Volatile private var latestDiagnostics = ""
+    private lateinit var diagnosticsButton: Button
 
     private var pressedKeys = 0
     private var pressedExtKeys = 0
@@ -79,6 +87,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 try {
                     frame = emulator.nativeRunFrame()
                     error = if (frame == 0) emulator.nativeLastError() else ""
+                    if (frame > 0 && frame % 60 == 0) {
+                        val snapshot = emulator.nativeDiagnostics()
+                        latestDiagnostics = snapshot
+                        val file = File(filesDir, "dsdou/diag.txt")
+                        file.parentFile?.mkdirs()
+                        file.writeText(snapshot)
+                    }
                 } catch (failure: Throwable) {
                     Log.e(TAG, "Native frame call failed", failure)
                     runOnUiThread {
@@ -125,6 +140,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         screen = SurfaceView(this).apply {
+            holder.setFormat(PixelFormat.RGBA_8888)
             holder.addCallback(this@MainActivity)
             setBackgroundColor(android.graphics.Color.BLACK)
             setOnTouchListener { _, event ->
@@ -172,6 +188,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             text = "Stop"
             setOnClickListener { stopEmulation() }
         }
+        val testPatternButton = Button(this).apply {
+            text = "Test Pattern"
+            setOnClickListener { showTestPattern() }
+        }
+        diagnosticsButton = Button(this).apply {
+            text = "Diag"
+            setOnClickListener { showDiagnostics() }
+        }
+        val copyDiagnosticsButton = Button(this).apply {
+            text = "Copy / Share"
+            setOnClickListener { chooseDiagnosticsAction() }
+        }
 
         fun actionRow(vararg buttons: Button): LinearLayout =
             LinearLayout(this).apply {
@@ -206,12 +234,73 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             addView(status, LinearLayout.LayoutParams(-1, -2))
             addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(actionRow(openButton, startButton, pauseResumeButton, stopButton))
+            addView(actionRow(testPatternButton, diagnosticsButton, copyDiagnosticsButton))
             addView(dpadRow)
             addView(faceRow)
             addView(systemRow)
         }
         setContentView(root)
         if (!initialized) Log.e(TAG, "Native initialization failed")
+    }
+
+    private fun saveDiagnostics(snapshot: String) {
+        latestDiagnostics = snapshot
+        val file = File(filesDir, "dsdou/diag.txt")
+        file.parentFile?.mkdirs()
+        file.writeText(snapshot)
+    }
+
+    private fun showDiagnostics() {
+        worker.execute {
+            val snapshot = runCatching { emulator.nativeDiagnostics() }.getOrElse { "Diagnostics unavailable: ${it.message}" }
+            saveDiagnostics(snapshot)
+            runOnUiThread {
+                val body = TextView(this).apply {
+                    text = snapshot
+                    textSize = 12f
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                }
+                val scroll = ScrollView(this).apply { addView(body) }
+                AlertDialog.Builder(this).setTitle("DSDOU diagnostics").setView(scroll)
+                    .setPositiveButton("Close", null).show()
+            }
+        }
+    }
+
+    private fun chooseDiagnosticsAction() {
+        AlertDialog.Builder(this).setTitle("Diagnostics")
+            .setItems(arrayOf("Copy diagnostics", "Share diagnostics")) { _, which ->
+                worker.execute {
+                    val snapshot = emulator.nativeDiagnostics()
+                    saveDiagnostics(snapshot)
+                    runOnUiThread {
+                        if (which == 0) {
+                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("DSDOU diagnostics", snapshot))
+                            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "DSDOU diagnostics")
+                                putExtra(Intent.EXTRA_TEXT, snapshot)
+                            }
+                            startActivity(Intent.createChooser(intent, "Share DSDOU diagnostics"))
+                        }
+                    }
+                }
+            }.show()
+    }
+
+    private fun showTestPattern() {
+        worker.execute {
+            val ok = emulator.nativeTestPattern()
+            val snapshot = emulator.nativeDiagnostics()
+            saveDiagnostics(snapshot)
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Test pattern posted to Surface" else "Surface unavailable; check diagnostics", Toast.LENGTH_LONG).show()
+                showDiagnostics()
+            }
+        }
     }
 
     private fun keyButton(label: String, keyBit: Int? = null, extBit: Int? = null): Button {

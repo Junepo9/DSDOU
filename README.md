@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P10 — CI-verified Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
+**P11 — CI-verified Thumb ALU, ARM9/ARM7 IPC, exception fail-stop diagnostics, and Android runtime foundation with SAF ROM import, dual-screen presentation, lifecycle controls, touch/gamepad input, AAudio lifecycle handling, and app-private backup persistence. Physical-device validation is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -69,6 +69,18 @@ Confirm a matching `.sav` file appears. A ROM that never writes save data is not
 8. Review the captured log for DSDOU errors and AndroidRuntime exceptions. Send the observations and log excerpt for follow-up fixes.
 
 The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
+
+## P11 runtime diagnostics and presentation test
+
+P11 adds a phone-accessible diagnostic snapshot for Android 10 devices where ADB is unavailable. The Diagnostics panel and Copy / Share action expose the latest snapshot; the app refreshes it approximately every 60 completed frames and stores it at `files/dsdou/diag.txt`. Native logs use `DSDOU` and `DSDOU/ROM`.
+
+The snapshot reports emulated frame/scheduler progress, top and bottom framebuffer non-black pixel counts, corner pixels and a deterministic framebuffer hash; Surface attachment and dimensions; ANativeWindow lock/post counters; ARM9/ARM7 PC, CPSR, mode, Thumb state, instruction count, halt/wait state; persistent last fault PC/opcode; DISPCNT, force-blank and MASTER_BRIGHT; per-CPU IRQ IE/IME/IF/pending masks; canonical ROM SHA-256 and executable entry/load/ROM offsets. IPC FIFO/SYNC are explicitly marked not modeled by this core.
+
+After 120 completed frames with black framebuffer planes, the snapshot emits a stall summary covering force blank, halted/waiting CPUs, last fault, or a generic all-black framebuffer condition. Presentation summaries distinguish a missing Surface, failed lock, failed post, and successful lock/post.
+
+The **Test Pattern** control draws colored top-screen bars and a checkerboard bottom screen through the same ANativeWindow lock/copy/unlock-and-post helper used by normal frame presentation. It tests Android Surface presentation independently of ROM execution; it does not alter emulated CPU, GPU, scheduler, audio or AOT state.
+
+The diagnostic UI is observational. It does not add IPC emulation or alter the guest execution model. A visible Test Pattern confirms the Android presentation path, not that Anguna's CPU/BIOS/graphics initialization is complete.
 
 ## P9 implementation
 
@@ -349,3 +361,31 @@ Key hotfix commits:
 
 Run the host compatibility checks with bash scripts/verify-rom-compat.sh --static-only, or run its host build and tests without arguments. The combined project verification remains bash scripts/verify-p10.sh.
 
+
+## P11 CPU, IPC, and diagnostics slice
+
+- Complete Thumb Format 4 register ALU coverage (AND/EOR/LSL/LSR/ASR/ADC/SBC/ROR/TST/NEG/CMP/CMN/ORR/MUL/BIC/MVN), including arithmetic carry/overflow edge tests and the Anguna `0x425B` NEG regression.
+- Model ARM9/ARM7 IPCSYNC, IPCFIFOCNT, IPCFIFOSEND, and IPCFIFORECV: 16-word directional FIFOs, flags, W1C error state, sync nibble exchange, and IF.16/17/18 edge-triggered IRQs.
+- Unhandled Undefined/Abort/unsupported SWI conditions now fail-stop the affected CPU at its exception vector instead of spinning silently; diagnostics preserve separate ARM9/ARM7 last-fault text and vector addresses.
+- MASTER_BRIGHT and DB_MASTER_BRIGHT are readable/writable and applied independently to each output plane. Diagnostics read the documented 16-bit registers.
+- These changes do not add retail BIOS, encryption, IPC beyond the documented subset, or retail compatibility claims.
+
+
+## P11 completion and verification
+
+P11 is implemented on commit [288158a](https://github.com/Junepo9/DSDOU/commit/288158ae43bec913bb165069b22db61b869d458a). It adds the Android SurfaceView composition adjustment, ARM9 CP15 c6 region-register storage/readback, and per-CPU bus-abort origin diagnostics. Abort records and last-fault strings are reset when a new ROM image is successfully installed. The implementation remains fail-stop on unhandled CPU exceptions and does not add MPU permission enforcement.
+
+Final implementation verification: [GitHub Actions run #612](https://github.com/Junepo9/DSDOU/actions/runs/50621731153), on commit `288158ae43bec913bb165069b22db61b869d458a`.
+
+Raw Catch2 output:
+
+```
+RNG seed: 3904444239
+All tests passed (4273 assertions in 239 test cases)
+```
+
+The same run passed the Android arm64 debug APK build and uploaded [dsdou-debug-apk (artifact 17363793190)](https://api.github.com/repos/Junepo9/DSDOU/actions/artifacts/17363793190/zip). Artifact SHA-256: `2cf53d2ce143f6bc4d4aa1254f290ed2265c6d30d7c165b365b8c7d8f4499676`.
+
+P11 diagnostics include `ARM9_ABORT_ORIGIN_PC`, `ARM9_ABORT_ORIGIN_OPCODE`, `ARM9_ABORT_ACCESS_TYPE`, `ARM9_ABORT_ADDRESS`, `ARM9_ABORT_EXCEPTION_VECTOR`, and the matching ARM7 fields. The Android app persists the diagnostic snapshot to `files/dsdou/diag.txt` and exposes copy/share diagnostics. Physical Android 10 visual verification remains a device-side check; successful ANativeWindow lock/post counters alone do not prove that the frame is visible.
+
+P0-P10 regression coverage remains in the host suite. Existing framebuffer golden hashes, deterministic scheduler/audio tests, and `startImage()` versus `start(path)` behavior were preserved. No Nintendo BIOS, firmware, proprietary keys, commercial ROMs, or Nintendo assets are bundled.

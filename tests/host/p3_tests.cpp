@@ -209,7 +209,7 @@ TEST_CASE("Thumb decoder recognizes common 16-bit instruction classes") {
     REQUIRE(cpu::interp::decodeThumb(0x2007).implemented);
     REQUIRE(cpu::interp::decodeThumb(0x2807).implemented);
     REQUIRE(cpu::interp::decodeThumb(0x1882).implemented);
-    REQUIRE_FALSE(cpu::interp::decodeThumb(0x4148).implemented); // ADC is outside the P3 subset
+    REQUIRE(cpu::interp::decodeThumb(0x4148).implemented); // P11 implements the complete Format 4 ALU class
     REQUIRE(cpu::interp::decodeThumb(0x6000).implemented);
     REQUIRE(cpu::interp::decodeThumb(0xD001).implemented);
     REQUIRE(cpu::interp::decodeThumb(0xB400).implemented);

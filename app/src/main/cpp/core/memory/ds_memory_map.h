@@ -2,6 +2,7 @@
 #include "memory_bus.h"
 #include "mmio.h"
 #include "../interrupts/irq_controller.h"
+#include "../interrupts/ipc_controller.h"
 #include "../peripherals/timer_bank.h"
 #include "../peripherals/dma_controller.h"
 #include "../display/display_timing.h"
@@ -31,6 +32,7 @@ public:
  std::shared_ptr<RamRegion> wramBank(unsigned i)const{return i<2?wram_[i]:nullptr;}
  uint8_t wramCnt()const{return wramCnt_;}
  interrupts::IrqController& irqController(){return irq_;}
+ interrupts::IpcController& ipc(){return *ipc_;}
  peripherals::TimerBank& arm9Timers(){return *arm9Timers_;}
  peripherals::TimerBank& arm7Timers(){return *arm7Timers_;}
  peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
@@ -45,6 +47,7 @@ public:
  gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
  const gpu::GeometryEngine& geometryEngine()const{return *geometryEngine_;}
  uint16_t disp3dControl()const{return disp3dControl_;}
+ uint16_t masterBrightness(bool engineB)const{return engineB?masterBrightB_:masterBrightA_;}
  uint32_t clearColor3d()const{return clearColor3d_;}
  uint16_t clearDepth3d()const{return clearDepth3d_;}
  bool readTextureImageByte(uint32_t offset,uint8_t& value)const;
@@ -63,7 +66,7 @@ private:
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
  uint8_t wramCnt_=0;bool ready_=false;
  display::DisplayTiming displayTiming_;
- uint32_t dispcntA_=0,dispcntB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
+ uint32_t dispcntA_=0,dispcntB_=0;uint16_t masterBrightA_=0,masterBrightB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
  std::array<uint16_t,8> bgAffineParamsA_{},bgAffineParamsB_{};
  std::array<uint32_t,4> bgAffineRefsA_{},bgAffineRefsB_{};
@@ -78,6 +81,7 @@ private:
  bool tscSelected_=false;
  std::array<std::shared_ptr<RamRegion>,9> vramBanks_{};
  interrupts::IrqController irq_;
+ std::unique_ptr<interrupts::IpcController> ipc_;
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  std::unique_ptr<p7::Spu> spu_;

@@ -18,4 +18,6 @@ class EmulatorController {
  external fun nativeRunFrame(): Int
  external fun nativeSetSurface(surface: Surface?)
  external fun nativeSmokeTest(): Boolean
+ external fun nativeDiagnostics(): String
+ external fun nativeTestPattern(): Boolean
 }
