@@ -317,6 +317,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun showTestPattern() {
+        if (starting) {
+            status.text = "Wait for ROM startup to finish before posting the test pattern."
+            return
+        }
         // Stop frame presentation first; otherwise the next emulated frame can
         // overwrite the diagnostic pattern before the user can inspect it.
         if (running) pauseEmulation()
