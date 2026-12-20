@@ -12,7 +12,7 @@ ArmDecoded decodeArm(uint32_t x) {
         return {ArmKind::HalfwordTransfer,x};
     if ((x & 0x0FFF0FF0u) == 0x016F0F10u ||
         (x & 0x0F9000F0u) == 0x01000050u) return {ArmKind::Arm9Special,x};
-    if ((x & 0x0FF00090u) == 0x01000080u) return {ArmKind::Multiply,x};
+    if ((x & 0x0F900090u) == 0x01000080u) return {ArmKind::Multiply,x};
     if ((x & 0x0FBF0FFFu) == 0x010F0000u ||
         (x & 0x0DB0FFF0u) == 0x0120F000u ||
         (x & 0x0DB0F000u) == 0x0320F000u) return {ArmKind::PsrTransfer,x};

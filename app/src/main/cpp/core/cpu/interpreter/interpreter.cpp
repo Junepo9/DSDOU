@@ -334,7 +334,7 @@ template<class S> void writeSpsr(S&c,uint32_t v,uint32_t mask){
  default:break;
  }}
 template<class S> StepResult executeMultiply(S&c,uint32_t at,uint32_t raw){
- if((raw&0x0FF00090u)==0x01000080u){
+ if((raw&0x0F900090u)==0x01000080u){
   if constexpr(std::is_same_v<S,Arm7State>)return result(c,StepStatus::Unimplemented,0,raw);
   const unsigned opcode=(raw>>21)&15u,rd=(raw>>16)&15u,rn=(raw>>12)&15u,rs=(raw>>8)&15u,rm=raw&15u;
   const bool x=(raw&(1u<<5))!=0,y=(raw&(1u<<6))!=0;
