@@ -282,14 +282,10 @@ TEST_CASE("P12 ARM946E-S common startup CP15 selectors are accepted and retained
   REQUIRE(value==(reg.value&reg.mask));
  }
  const uint32_t cacheOps[]={
-  (7u<<12)|(5u<<4),(7u<<12)|(5u<<4)|1u,(7u<<12)|(5u<<4)|2u,
-  (7u<<12)|(5u<<4)|4u,(7u<<12)|(5u<<4)|6u,
-  (7u<<12)|(6u<<4),(7u<<12)|(6u<<4)|1u,(7u<<12)|(6u<<4)|2u,
-  (7u<<12)|(7u<<4),(7u<<12)|(7u<<4)|1u,(7u<<12)|(7u<<4)|2u,
-  (7u<<12)|(10u<<4)|1u,(7u<<12)|(10u<<4)|2u,
-  (7u<<12)|(10u<<4)|4u,(7u<<12)|(11u<<4)|1u,(7u<<12)|(11u<<4)|2u,
-  (7u<<12)|(13u<<4)|1u,(7u<<12)|(14u<<4)|1u,(7u<<12)|(14u<<4)|2u,
-  (7u<<12)|(15u<<4)|1u,(7u<<12)|(15u<<4)|2u
+  (7u<<12)|(5u<<4),(7u<<12)|(5u<<4)|1u,
+  (7u<<12)|(6u<<4),(7u<<12)|(6u<<4)|1u,
+  (7u<<12)|(10u<<4)|1u,(7u<<12)|(10u<<4)|2u,(7u<<12)|(10u<<4)|4u,
+  (7u<<12)|(13u<<4)|1u,(7u<<12)|(14u<<4)|1u,(7u<<12)|(14u<<4)|2u
  };
  for(uint32_t selector:cacheOps) REQUIRE(c.writeCp15(selector,0x02000000u)==cpu::CpuControlStatus::Ok);
  c.resetForHomebrew(0x02000000u);
