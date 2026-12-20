@@ -7,6 +7,8 @@
 #include "cpu/interpreter/interpreter.h"
 #include "cpu/interpreter/thumb_decode.h"
 #include "gpu/software_renderer.h"
+#include "core/emulator.h"
+#include "tests/fixtures/synthetic_homebrew.h"
 using namespace dsdou;
 namespace {
 uint16_t alu(unsigned opcode,unsigned rd=3,unsigned rs=4){return uint16_t(0x4000u|(opcode<<6)|(rs<<3)|rd);}
@@ -91,4 +93,49 @@ TEST_CASE("P11 IPC FIFO full and empty accesses set an acknowledgeable error fla
  REQUIRE(map.arm9Bus().write16(0x04000184u,0xC000u,memory::CpuArm9));
  REQUIRE(map.arm9Bus().read16(0x04000184u,control,memory::CpuArm9));
  REQUIRE((control&(1u<<14))==0);
+}
+
+TEST_CASE("P11 master brightness registers read back and transform each engine output","[p11][gpu][master-bright]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ REQUIRE(map.arm9Bus().write32(0x04000000u,1u<<16,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write32(0x04001000u,1u<<16,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write16(0x0400006Cu,0x4010u,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write16(0x0400106Cu,0x8010u,memory::CpuArm9));
+ uint16_t a=0,b=0;REQUIRE(map.arm9Bus().read16(0x0400006Cu,a,memory::CpuArm9));REQUIRE(map.arm9Bus().read16(0x0400106Cu,b,memory::CpuArm9));
+ REQUIRE(a==0x4010u);REQUIRE(b==0x8010u);
+ gpu::Framebuffer frame;gpu::SoftwareRenderer renderer;
+ REQUIRE(renderer.render(map,frame)==gpu::RenderStatus::Rendered);
+ REQUIRE(frame.pixels.front()==0xFFFFFFFFu);
+ REQUIRE(frame.bottomPixels.front()==0xFF000000u);
+}
+TEST_CASE("P11 synthetic ARM7 Thumb NEG plus IPCSYNC handshake permits display register initialization","[p11][integration][homebrew]"){
+ memory::DsMemoryMap map;REQUIRE(map.ready());
+ REQUIRE(map.arm7Bus().write16(0x03800000u,0x425Bu,memory::CpuArm7));
+ cpu::Arm7State arm7;arm7.setThumbMode(true);arm7.r[15]=0x03800000u;arm7.r[3]=1u;
+ REQUIRE(cpu::interp::stepArm(arm7,map.arm7Bus(),memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
+ REQUIRE(arm7.r[3]==0xFFFFFFFFu);
+ REQUIRE(map.arm7Bus().write16(0x04000180u,1u<<14,memory::CpuArm7));
+ REQUIRE(map.arm9Bus().write16(0x04000180u,(0xAu<<8)|(1u<<13),memory::CpuArm9));
+ uint16_t remote=0;REQUIRE(map.arm7Bus().read16(0x04000180u,remote,memory::CpuArm7));REQUIRE((remote&15u)==0xAu);
+ REQUIRE((map.irqController().readIf(interrupts::CpuId::Arm7)&(1u<<16))!=0);
+ REQUIRE(map.arm9Bus().write32(0x04000000u,1u<<16,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write32(0x04001000u,1u<<16,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().write16(0x0400006Cu,0x4010u,memory::CpuArm9));
+ uint32_t dispcntA=0,dispcntB=0;uint16_t master=0;
+ REQUIRE(map.arm9Bus().read32(0x04000000u,dispcntA,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().read32(0x04001000u,dispcntB,memory::CpuArm9));
+ REQUIRE(map.arm9Bus().read16(0x0400006Cu,master,memory::CpuArm9));
+ REQUIRE(dispcntA==(1u<<16));REQUIRE(dispcntB==(1u<<16));REQUIRE(master==0x4010u);
+}
+TEST_CASE("P11 unimplemented ARM instruction fail-stops one CPU and records its exception vector","[p11][cpu][exceptions]"){
+ auto image=testdata::makeSyntheticHomebrewImage();
+ image[0x4000]=0xF0;image[0x4001]=0x00;image[0x4002]=0xF0;image[0x4003]=0xE7; // ARM UDF #0
+ Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.runFrame()>0);
+ const std::string diag=emulator.debugDiagnostics();
+ REQUIRE(diag.find("ARM9_LAST_FAULT=Unimplemented instruction")!=std::string::npos);
+ REQUIRE(diag.find("ARM9_EXCEPTION_VECTOR=0x00000004")!=std::string::npos);
+ REQUIRE(diag.find("ARM7_LAST_FAULT=none")!=std::string::npos);
+ REQUIRE(diag.find("ARM9 pc=0x00000004")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
 }
