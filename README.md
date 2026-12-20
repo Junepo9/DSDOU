@@ -369,3 +369,23 @@ Run the host compatibility checks with bash scripts/verify-rom-compat.sh --stati
 - Unhandled Undefined/Abort/unsupported SWI conditions now fail-stop the affected CPU at its exception vector instead of spinning silently; diagnostics preserve separate ARM9/ARM7 last-fault text and vector addresses.
 - MASTER_BRIGHT and DB_MASTER_BRIGHT are readable/writable and applied independently to each output plane. Diagnostics read the documented 16-bit registers.
 - These changes do not add retail BIOS, encryption, IPC beyond the documented subset, or retail compatibility claims.
+
+
+## P11 completion and verification
+
+P11 is implemented on commit [288158a](https://github.com/Junepo9/DSDOU/commit/288158ae43bec913bb165069b22db61b869d458a). It adds the Android SurfaceView composition adjustment, ARM9 CP15 c6 region-register storage/readback, and per-CPU bus-abort origin diagnostics. Abort records and last-fault strings are reset when a new ROM image is successfully installed. The implementation remains fail-stop on unhandled CPU exceptions and does not add MPU permission enforcement.
+
+Final implementation verification: [GitHub Actions run #612](https://github.com/Junepo9/DSDOU/actions/runs/50621731153), on commit `288158ae43bec913bb165069b22db61b869d458a`.
+
+Raw Catch2 output:
+
+```
+RNG seed: 3904444239
+All tests passed (4273 assertions in 239 test cases)
+```
+
+The same run passed the Android arm64 debug APK build and uploaded [dsdou-debug-apk (artifact 17363793190)](https://api.github.com/repos/Junepo9/DSDOU/actions/artifacts/17363793190/zip). Artifact SHA-256: `2cf53d2ce143f6bc4d4aa1254f290ed2265c6d30d7c165b365b8c7d8f4499676`.
+
+P11 diagnostics include `ARM9_ABORT_ORIGIN_PC`, `ARM9_ABORT_ORIGIN_OPCODE`, `ARM9_ABORT_ACCESS_TYPE`, `ARM9_ABORT_ADDRESS`, `ARM9_ABORT_EXCEPTION_VECTOR`, and the matching ARM7 fields. The Android app persists the diagnostic snapshot to `files/dsdou/diag.txt` and exposes copy/share diagnostics. Physical Android 10 visual verification remains a device-side check; successful ANativeWindow lock/post counters alone do not prove that the frame is visible.
+
+P0-P10 regression coverage remains in the host suite. Existing framebuffer golden hashes, deterministic scheduler/audio tests, and `startImage()` versus `start(path)` behavior were preserved. No Nintendo BIOS, firmware, proprietary keys, commercial ROMs, or Nintendo assets are bundled.

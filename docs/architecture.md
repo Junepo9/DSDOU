@@ -691,3 +691,18 @@ References: [GBATEK DS IPC](https://mgba-emu.github.io/gbatek/#ds-inter-process-
 ARM946E-S CP15 c7,c10,4 (MCR p15,0,Rd,c7,c10,4) is accepted as the documented Drain Write Buffer operation. DSDOU's memory bus commits each guest write synchronously, so this operation is a deterministic synchronization hook; no cache or asynchronous write-buffer state is fabricated.
 
 The ARM9 DSP multiply decode mask is 0x0F900090, which checks the fixed DSP family bits while excluding ordinary ARM data-processing instructions such as conditional MOV with immediate ASR. Catch2 retains the P8 signed-halfword multiply regression family and adds ARM7 conditional MOV/MVN shift coverage.
+
+
+## P11 completion: ARM abort provenance and Android presentation
+
+The P11 implementation records MemoryBus fault address, access kind (fetch/read/write), error, and the pre-exception instruction PC/opcode before the CPU enters its exception vector. The emulator retains independent ARM9/ARM7 abort-origin snapshots and exposes the origin PC, opcode, access type, fault address, and exception vector in runtime diagnostics. Unhandled faults remain fail-stop; this is diagnostic provenance, not a recovery mechanism.
+
+ARM9 CP15 c6 c0-c7 region base/size registers are implemented as deterministic storage with MCR/MRC readback and reset-to-zero behavior. Writes are masked to bits 31:12, 5:1 and 0 (`0xFFFFF03F`). MPU permission enforcement is intentionally not implemented.
+
+The Android SurfaceView no longer paints an opaque black view background and is configured as a media overlay; the existing RGBA_8888 stride-aware ANativeWindow presentation path is retained. Test Pattern diagnostics report posting evidence, but physical device visibility still requires Android 10 visual validation.
+
+New ROM installation clears per-CPU abort-origin records, last-fault strings and exception-vector snapshots so a restarted session cannot inherit stale diagnostics. Catch2 covers read/write/fetch abort provenance and the ROM-restart diagnostic reset.
+
+P11 implementation commit: [288158ae43bec913bb165069b22db61b869d458a](https://github.com/Junepo9/DSDOU/commit/288158ae43bec913bb165069b22db61b869d458a). Verification: [Actions run #612](https://github.com/Junepo9/DSDOU/actions/runs/50621731153), 4,273 assertions in 239 test cases; Android arm64 APK upload passed. Artifact [17363793190](https://api.github.com/repos/Junepo9/DSDOU/actions/artifacts/17363793190/zip), SHA-256 `2cf53d2ce143f6bc4d4aa1254f290ed2265c6d30d7c165b365b8c7d8f4499676`.
+
+P0-P10 regression suites and framebuffer golden hashes, deterministic scheduler/audio behavior, and the distinct `startImage()` / `start(path)` contracts remain preserved.
