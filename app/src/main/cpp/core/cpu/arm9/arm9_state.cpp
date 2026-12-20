@@ -13,6 +13,8 @@ void Arm9State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(
 
 void Arm9State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
  r.fill(0);banked=Arm9Banked{};cpsr.value=0xD3;cp15Control_=0x78;dtcmRegion_=0x027C001A;itcmRegion_=0x00000020;cacheableRegions_.fill(0);writeBufferControl_=0;accessPermissions_.fill(0);cacheLockdown_.fill(0);protectionRegions_.fill(0);
+ banked.user_sp_lr[0]=sp>=0x1000u?sp-0x1000u:sp;
+ banked.irq_sp_lr[0]=sp>=0x2000u?sp-0x2000u:sp;
  r[13]=sp;r[14]=lr;writePc(entry);
 }
 namespace {

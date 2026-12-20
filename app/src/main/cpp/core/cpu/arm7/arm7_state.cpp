@@ -7,6 +7,8 @@ void Arm7State::setCpsr(uint32_t v){auto m=static_cast<ProcessorMode>(v&31u);if(
 
 void Arm7State::resetForHomebrew(uint32_t entry,uint32_t sp,uint32_t lr){
  r.fill(0);banked=Arm7Banked{};cpsr.value=0xD3;
+ banked.user_sp_lr[0]=sp>=0x1000u?sp-0x1000u:sp;
+ banked.irq_sp_lr[0]=sp>=0x2000u?sp-0x2000u:sp;
  r[13]=sp;r[14]=lr;writePc(entry);
 }
 CpuControlStatus Arm7State::readCp15(uint32_t,uint32_t&)const{return CpuControlStatus::NotPresent;}
