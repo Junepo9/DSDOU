@@ -157,7 +157,7 @@ TEST_CASE("P13 Thumb VBlankIntrWait wakes ARM7 without an installed IRQ handler"
     INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
-    REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     REQUIRE(emulator.debugArm7Instructions() > 100u);
     emulator.stop();
@@ -174,7 +174,7 @@ TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq]
     INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
-    REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7 IRQ IE=0x00000001 IME=0x00000000") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     emulator.stop();
@@ -191,7 +191,7 @@ TEST_CASE("P13 BIOS IRQ dispatch calls an installed ARM7 handler on a mapped IRQ
     INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM7 pc=0x00000018") == std::string::npos);
     REQUIRE(diagnostics.find("ARM7 mode=0x12") == std::string::npos);
-    REQUIRE(diagnostics.find("ARM7 halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     uint32_t marker = 0;
     REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));

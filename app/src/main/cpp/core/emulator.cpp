@@ -34,7 +34,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin){
  auto&irq=map.irqController();
  if(halted)return 1;
- if(waiting){
+ if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
   if(waitForHalt){
    if(irq.pendingEnabled(id)==0)return 1;
    waiting=false;waitForHalt=false;waitMask=0;
@@ -154,7 +154,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
  romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
- waitArm9_=waitArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
+ waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
  arm9Instructions_=arm7Instructions_=0;running_=true;paused_=false;lastError_.clear();
  return true;
 }
