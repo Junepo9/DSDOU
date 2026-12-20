@@ -73,6 +73,7 @@ HleResult BiosHle::waitInterrupt(std::array<uint32_t,16>& r, memory::MemoryBus& 
     if (!bus.read32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
     if (discard) {
         flags &= ~mask;
+        irq.writeIf(cpu, mask);
         if (!bus.write32(address, flags, access)) return {HleStatus::InvalidMemory, 0};
     } else if ((flags & mask) != 0) {
         flags &= ~mask;
