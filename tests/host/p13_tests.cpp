@@ -90,11 +90,12 @@ TEST_CASE("P13 Thumb data abort retains origin CPSR and stack pointer", "[p13][c
     cpu.r[15] = 0x2000u;
     cpu.r[0] = 0x0B003CF0u;
     cpu.r[1] = 0x12345678u;
+    cpu.r[13] = 0x0B003D00u;
     const auto step = cpu::interp::stepArm(cpu, bus, memory::CpuArm7);
     REQUIRE(step.status == cpu::interp::StepStatus::Abort);
     REQUIRE((step.originCpsr & (1u << 5)) != 0);
     REQUIRE((step.originCpsr & 0x1Fu) == uint32_t(cpu::ProcessorMode::System));
-    REQUIRE(step.originSp == 0u); // The failing store does not use SP.
+    REQUIRE(step.originSp == 0x0B003D00u);
 }
 
 TEST_CASE("P13 Thumb VBlankIntrWait wakes ARM7 without trapping at IRQ vector", "[p13][irq][bios][thumb]") {
