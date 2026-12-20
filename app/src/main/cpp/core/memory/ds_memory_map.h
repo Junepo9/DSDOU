@@ -2,6 +2,7 @@
 #include "memory_bus.h"
 #include "mmio.h"
 #include "../interrupts/irq_controller.h"
+#include "../interrupts/ipc_controller.h"
 #include "../peripherals/timer_bank.h"
 #include "../peripherals/dma_controller.h"
 #include "../display/display_timing.h"
@@ -31,6 +32,7 @@ public:
  std::shared_ptr<RamRegion> wramBank(unsigned i)const{return i<2?wram_[i]:nullptr;}
  uint8_t wramCnt()const{return wramCnt_;}
  interrupts::IrqController& irqController(){return irq_;}
+ interrupts::IpcController& ipc(){return *ipc_;}
  peripherals::TimerBank& arm9Timers(){return *arm9Timers_;}
  peripherals::TimerBank& arm7Timers(){return *arm7Timers_;}
  peripherals::DmaController& arm9Dma(){return *arm9Dma_;}
@@ -78,6 +80,7 @@ private:
  bool tscSelected_=false;
  std::array<std::shared_ptr<RamRegion>,9> vramBanks_{};
  interrupts::IrqController irq_;
+ std::unique_ptr<interrupts::IpcController> ipc_;
  std::unique_ptr<peripherals::TimerBank> arm9Timers_,arm7Timers_;
  std::unique_ptr<peripherals::DmaController> arm9Dma_,arm7Dma_;
  std::unique_ptr<p7::Spu> spu_;
