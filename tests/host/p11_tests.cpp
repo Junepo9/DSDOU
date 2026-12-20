@@ -47,6 +47,6 @@ TEST_CASE("P11 Anguna fault opcode 0x425B executes as Thumb NEG r3,r3","[p11][cp
 }
 TEST_CASE("P11 Thumb NEG executes on ARM7 and preserves Thumb state","[p11][cpu][thumb][arm7]"){
  auto ram=std::make_shared<memory::RamRegion>(32);memory::MemoryBus bus(memory::AlignmentPolicy::Allow);REQUIRE(bus.map(0x2000,ram));REQUIRE(bus.write16(0x2000,alu(9),memory::CpuArm7));
- cpu::Arm7State c;c.setThumbMode(true);c.r[15]=0x2000;c.r[3]=2;REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
+ cpu::Arm7State c;c.setThumbMode(true);c.r[15]=0x2000;c.r[3]=2;c.r[4]=2;REQUIRE(cpu::interp::stepArm(c,bus,memory::CpuArm7).status==cpu::interp::StepStatus::Ok);
  REQUIRE(c.r[3]==0xFFFFFFFEu);REQUIRE(c.cpsr.t());REQUIRE(c.currentPc()==0x2002);
 }
