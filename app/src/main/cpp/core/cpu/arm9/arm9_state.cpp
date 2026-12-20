@@ -68,27 +68,16 @@ CpuControlStatus Arm9State::writeCp15(uint32_t key,uint32_t value){
   // these documented operations are deterministic no-op hooks. WFI and
   // all other c7 selectors remain explicitly unsupported.
   switch(key){
-  case cp15Key(0,7,5,0):  // Invalidate entire instruction cache
-  case cp15Key(0,7,5,1):  // Invalidate instruction cache line by VA
-  case cp15Key(0,7,5,2):  // Invalidate instruction cache line by set/index
-  case cp15Key(0,7,5,4):  // Flush prefetch buffer
-  case cp15Key(0,7,5,6):  // Flush branch target cache
-  case cp15Key(0,7,6,0):  // Invalidate entire data cache
-  case cp15Key(0,7,6,1):  // Invalidate data cache line by VA
-  case cp15Key(0,7,6,2):  // Invalidate data cache line by set/index
-  case cp15Key(0,7,7,0):  // Invalidate unified cache
-  case cp15Key(0,7,7,1):  // Invalidate unified cache line by VA
-  case cp15Key(0,7,7,2):  // Invalidate unified cache line by set/index
+  case cp15Key(0,7,5,0):  // Flush instruction cache
+  case cp15Key(0,7,5,1):  // Flush instruction cache line by VA
+  case cp15Key(0,7,6,0):  // Flush data cache
+  case cp15Key(0,7,6,1):  // Flush data cache line by VA
   case cp15Key(0,7,10,1): // Clean data cache line by VA
   case cp15Key(0,7,10,2): // Clean data cache line by set/index
   case cp15Key(0,7,10,4): // Drain write buffer (bus writes are synchronous)
-  case cp15Key(0,7,11,1): // Clean unified cache line by VA
-  case cp15Key(0,7,11,2): // Clean unified cache line by set/index
   case cp15Key(0,7,13,1): // Prefetch instruction cache line
-  case cp15Key(0,7,14,1): // Clean and invalidate data cache line by VA
-  case cp15Key(0,7,14,2): // Clean and invalidate data cache line by set/index
-  case cp15Key(0,7,15,1): // Clean and invalidate unified cache line by VA
-  case cp15Key(0,7,15,2): // Clean and invalidate unified cache line by set/index
+  case cp15Key(0,7,14,1): // Clean and flush data cache line by VA
+  case cp15Key(0,7,14,2): // Clean and flush data cache line by set/index
    return CpuControlStatus::Ok;
   default:return CpuControlStatus::NotImplemented;
   }
