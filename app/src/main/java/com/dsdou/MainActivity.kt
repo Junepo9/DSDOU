@@ -140,9 +140,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         screen = SurfaceView(this).apply {
+            // SurfaceView is a separate compositor layer. Keep its view region
+            // transparent and place it above the app window's background.
+            setZOrderMediaOverlay(true)
+            alpha = 1f
             holder.setFormat(PixelFormat.RGBA_8888)
             holder.addCallback(this@MainActivity)
-            setBackgroundColor(android.graphics.Color.BLACK)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -231,6 +234,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             addView(status, LinearLayout.LayoutParams(-1, -2))
             addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(actionRow(openButton, startButton, pauseResumeButton, stopButton))
