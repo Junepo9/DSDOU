@@ -371,10 +371,10 @@ DsMemoryMap::DsMemoryMap(){
 DsMemoryMap::~DsMemoryMap()=default;
 bool DsMemoryMap::enableHomebrewStackCompatibility(){
  if(homebrewCompatStack_)return true;
- auto backing=std::make_shared<RamRegion>(0x10000u);
+ auto backing=std::make_shared<RamRegion>(0x100000u);
  if(!arm9_.map(0x0B000000u,backing))return false;
  homebrewCompatStack_=std::move(backing);
- std::fprintf(stderr,"DSDOU compatibility: mapped 64 KiB ARM9 homebrew stack window at 0x0B000000\n");
+ std::fprintf(stderr,"DSDOU compatibility: mapped 1 MiB ARM9 homebrew stack window at 0x0B000000\n");
  return true;
 }
 bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
