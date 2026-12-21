@@ -1,6 +1,7 @@
 #include "homebrew_loader.h"
 #include "../rom/rom_image.h"
 #include <cstdint>
+#include <algorithm>
 #include <utility>
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -50,6 +51,23 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  HomebrewMachine candidate;
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
  candidate.memoryMap->setSaveDirectory(saveDirectory);
+ bool hasOutOfRangeStackLiteral=false;
+ const uint32_t probeBytes=std::min<uint32_t>(h.arm9.size,0x1000u);
+ for(uint32_t offset=0;offset+4u<=probeBytes;offset+=4u){
+  const uint64_t fileOffset=uint64_t(h.arm9.romOffset)+offset;
+  if(fileOffset+4u>size)break;
+  const uint32_t value=uint32_t(image[fileOffset])|(uint32_t(image[fileOffset+1])<<8)|
+      (uint32_t(image[fileOffset+2])<<16)|(uint32_t(image[fileOffset+3])<<24);
+  if((value&0xFFF00000u)==0x0B000000u&&(value&3u)==0){hasOutOfRangeStackLiteral=true;break;}
+ }
+ if(hasOutOfRangeStackLiteral){
+  if(!candidate.memoryMap->enableHomebrewStackCompatibility())
+   return fail(LoaderError::MemoryMapFailure,"Could not map isolated ARM9 homebrew compatibility stack window");
+  const char*warning="ARM9 homebrew compatibility: detected aligned 0x0B00xxxx stack literal; mapped isolated 1 MiB backing at 0x0B000000.";
+#if defined(__ANDROID__)
+  __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","%s",warning);
+#endif
+ }
  if(!candidate.memoryMap->loadCartridgeImage(image,size)){
   const auto&reason=candidate.memoryMap->cartridgeLoadError();
   return fail(LoaderError::CartridgeLoadFailure,reason.empty()?"cartridge initialization failed without a device sub-reason":reason.c_str());
