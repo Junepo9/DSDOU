@@ -770,3 +770,12 @@ P13 adds synthetic Catch2 coverage for:
 Adversarial review checked the distinction between IntrWait and Halt, guest-handler re-entry while a wait is pending, mask-zero IntrWait behavior, write-one-to-clear IF, ARM7 versus ARM9 handler instruction state, Thumb/ARM SWI origin, and all stack banks used by these paths. The P5/P6 test cases retain their coverage but now assert correct IRQ acknowledgement/return rather than the former vector trap.
 
 Hardware references: [GBATEK DS memory maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm), [GBATEK DS interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm), [GBATEK BIOS Halt functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm), [ARM7TDMI exception entry](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/entering-an-exception), [ARM7TDMI exception return summary](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/exception-entry-and-exit-summary), and [ARM7TDMI Thumb instruction summary](https://support.arm.com/documentation/ddi0029/g/introduction/instruction-set-summary/thumb-instruction-summary).
+
+
+## P14 Android UI and guest wait diagnostics
+
+The Android presentation shell arranges the 256×384 dual-screen SurfaceView inside an aspect-fit viewport. Portrait uses a stacked header/viewport/control deck; landscape places the viewport and header beside the transport/input deck. The root uses a dark ambient gradient, translucent rounded panels, subtle borders/elevation, compact ROM and status text, and frame/FPS telemetry. The SurfaceView remains behind the Activity window with normal hole-punch composition and RGBA_8888 buffers; it is not promoted to on-top/media-overlay z-order. Gamepad buttons retain their original touch listeners when visual styling is applied.
+
+The diagnostics modal is scrollable, bottom-aligned, and exposes Copy/Share. Native snapshots include both CPU state lines plus `ARM9_LAST_BAD_SP_CHANGE` and `ARM7_LAST_BAD_SP_CHANGE`, preserving abort-origin, IRQ, display, framebuffer and Surface presentation fields.
+
+BIOS IntrWait/VBlankIntrWait gives the enabled IRQ dispatcher first opportunity to enter an installed guest handler. Only after dispatch has had that opportunity does the wait path evaluate BIOS check flags or enabled pending IF bits. This ordering prevents direct IF wake from skipping an installed handler, while still permitting a wait to resume when IME is clear. The P13 installed ARM7 handler fixture guards this ordering.

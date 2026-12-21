@@ -43,9 +43,10 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   uint32_t flags=0;
   const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
   if(!bus.read32(checkAddress,flags,access)){halted=true;return 1;}
-  // IntrWait/VBlankIntrWait observe pending IF even when IME is clear;
-  // BIOS check flags remain an additional wake source.
-  const uint32_t ready=(flags|irq.readIf(id))&waitMask;
+  // Dispatch an enabled guest/BIOS handler before considering a direct wake.
+  // With IME clear, enabled IF remains a valid fallback wake source.
+  if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+  const uint32_t ready=(flags|irq.pendingEnabled(id))&waitMask;
   if(ready){
    if(!bus.write32(checkAddress,flags&~ready,access)){halted=true;return 1;}
    irq.writeIf(id,ready);
@@ -250,6 +251,10 @@ std::string Emulator::debugDiagnostics()const{
  if(machine_&&machine_->memoryMap){
   auto&m=*machine_->memoryMap;const auto&h=machine_->header;
   out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
+  out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()
+     <<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()
+     <<" instructions="<<std::dec<<arm7Instructions_<<" halted="<<haltArm7_<<" waiting="<<waitArm7_
+     <<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
   out<<"ARM9_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm9_.empty()?"none":lastSpChangeArm9_)<<"\n";
   out<<"ARM7_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm7_.empty()?"none":lastSpChangeArm7_)<<"\n";
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;

@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P13 — CI-verified ARM9/ARM7 startup stacks, Thumb BIOS SWI dispatch, BIOS IRQ wake/handler execution, ARM9 DTCM IRQ bookkeeping, and abort-origin diagnostics. P0–P12 remain closed. Physical Android 10 retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P14 — CI-verified Android glass UI, aspect-fit dual-screen viewport, BIOS IRQ wait/handler ordering, and expanded ARM9/ARM7 diagnostics. P0–P13 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -434,3 +434,24 @@ APK artifact: [dsdou-debug-apk (artifact 17369225579)](https://api.github.com/re
 Physical Android 10 validation remains pending. Install the P13 APK, verify Test Pattern first, then load the lawful Anguna homebrew image and export files/dsdou/diag.txt. Do not infer physical-screen success from host tests or APK build success.
 
 Hardware references: [GBATEK DS memory maps](https://problemkaputt.de/gbatek-ds-memory-maps.htm), [GBATEK DS interrupts](https://problemkaputt.de/gbatek-ds-interrupts.htm), [GBATEK BIOS Halt/IntrWait functions](https://problemkaputt.de/gbatek-bios-halt-functions.htm), [ARM7TDMI exception entry](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/entering-an-exception), [ARM7TDMI exception return summary](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/exception-entry-and-exit-summary), and [ARM7TDMI Thumb instruction summary](https://support.arm.com/documentation/ddi0029/g/introduction/instruction-set-summary/thumb-instruction-summary).
+
+
+## P14 Android 10 compatibility diagnostics and glass UI
+
+P14 retains the behind-window-hole-punch SurfaceView composition and 256×384 RGBA_8888 native presentation path. The Android shell now uses a dark ambient-gradient layout with translucent rounded panels, a compact ROM/status header, frame/FPS telemetry, an aspect-fit dual-screen viewport, floating touch-control deck, and a compact transport area. Portrait and landscape use different panel arrangements; the viewport keeps the combined-screen 2:3 aspect ratio rather than stretching the SurfaceView. Button styling leaves the existing D-pad and game-button touch handlers installed.
+
+The diagnostics panel is a scrollable bottom-aligned modal with Copy and Share actions. Its exported text remains at `files/dsdou/diag.txt` and includes ARM9/ARM7 PC, CPSR, mode, Thumb state, instruction/wait state, `ARM9_LAST_BAD_SP_CHANGE`, `ARM7_LAST_BAD_SP_CHANGE`, `ARM9_ABORT_ORIGIN_*`, `ARM7_ABORT_ORIGIN_*`, IRQ IE/IME/IF, display registers, nonblack pixel counts, and framebuffer hash.
+
+BIOS IntrWait/VBlankIntrWait dispatches an enabled interrupt handler before considering a direct IE&IF wake. This avoids bypassing an installed guest IRQ handler, while still allowing pending enabled IF bits to wake a wait when IME is clear. Regression coverage is provided by the existing P10 diagnostics snapshot assertion and P13 installed-handler/VBlank wait fixtures.
+
+The visual treatment uses platform-native translucent surfaces and gradients; it does not depend on Android 12+ RenderEffect blur, preserving the Android 10/API 29 minimum. Surface composition, input, AAudio, SAF import, and save lifecycle remain intact.
+
+
+### P14 Android 10 retest
+
+1. Install the `dsdou-debug-apk` artifact from the final P14 Actions run on the Android 10 arm64 phone.
+2. Launch DSDOU, use Pick ROM to import the lawful Anguna homebrew image, and verify the ROM name and READY status in the header.
+3. Tap Start. Confirm the vertically stacked screens preserve their aspect ratio and that the frame/FPS indicator advances.
+4. Tap DIAG and use Copy or Share. Include `ARM9_LAST_BAD_SP_CHANGE`, `ARM7_LAST_BAD_SP_CHANGE`, all `ARM9_ABORT_ORIGIN_*` fields, `ARM7 waiting` / `wait_mask`, ARM7 IRQ `IE` / `IME` / `IF`, `DISPCNT_A`, `MASTER_BRIGHT_A`, `top_nonblack`, and `framebuffer_hash` in the report.
+5. Verify the D-pad, A/B/X/Y, L/R, Select/Start, and bottom-screen touch input; then test Pause, Resume, Stop, Test Pattern, and Copy/Share diagnostics.
+6. Report whether both emulated screens are visibly rendered. A green CI build and successful Surface lock/post counters do not establish physical display visibility.

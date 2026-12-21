@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.app.AlertDialog
 import android.widget.ScrollView
+import android.widget.FrameLayout
+import android.view.Gravity
 import android.widget.Toast
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +16,8 @@ import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -60,6 +64,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var resumeAfterLifecyclePause = false
     @Volatile private var latestDiagnostics = ""
     private lateinit var diagnosticsButton: Button
+    private lateinit var romNameLabel: TextView
+    private lateinit var frameHud: TextView
+    private var lastFpsSampleNanos = 0L
+    private var lastFpsSampleFrame = 0
 
     private var pressedKeys = 0
     private var pressedExtKeys = 0
@@ -82,16 +90,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun glassButton(button: Button, accent: Boolean = false, animateTouch: Boolean = true) {
         val fill = if (accent) Color.rgb(69, 111, 220) else Color.rgb(30, 39, 57)
-        button.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(if (accent) Color.rgb(93, 139, 250) else Color.rgb(48, 61, 84), fill)).apply {
+        val surface = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(if (accent) Color.rgb(93, 139, 250) else Color.rgb(48, 61, 84), fill)).apply {
             cornerRadius = dp(18).toFloat()
             setStroke(dp(1), Color.argb(105, 190, 211, 255))
         }
+        button.background = RippleDrawable(ColorStateList.valueOf(Color.argb(75, 210, 226, 255)), surface, null)
         button.setTextColor(Color.rgb(239, 244, 255)); button.textSize = 12f; button.isAllCaps = false
         button.elevation = dp(3).toFloat(); button.setPadding(dp(8), 0, dp(8), 0)
         if (animateTouch) button.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.88f).setDuration(90).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).setDuration(230).start()
             }; false
         }
     }
@@ -106,6 +116,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 try {
                     frame = emulator.nativeRunFrame()
                     error = if (frame == 0) emulator.nativeLastError() else ""
+                    if (frame > 0 && frame % 30 == 0) {
+                        val now = System.nanoTime()
+                        val fps = if (lastFpsSampleNanos == 0L) 0 else
+                            ((frame - lastFpsSampleFrame) * 1_000_000_000.0 / (now - lastFpsSampleNanos)).toInt()
+                        lastFpsSampleNanos = now
+                        lastFpsSampleFrame = frame
+                        runOnUiThread { frameHud.text = "FRAME $frame · FPS ${if (fps == 0) "—" else fps}" }
+                    }
                     if (frame > 0 && frame % 60 == 0) {
                         val snapshot = emulator.nativeDiagnostics()
                         latestDiagnostics = snapshot
@@ -219,15 +237,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             text = "Diag"
             setOnClickListener { showDiagnostics() }
         }
-        val copyDiagnosticsButton = Button(this).apply {
-            text = "Copy / Share"
-            setOnClickListener { chooseDiagnosticsAction() }
-        }
-
         fun actionRow(vararg buttons: Button): LinearLayout =
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                buttons.forEach { addView(it, LinearLayout.LayoutParams(0, dp(44), 1f)) }
+                buttons.forEach { button ->
+                    val params = LinearLayout.LayoutParams(0, dp(40), 1f)
+                    params.setMargins(dp(3), dp(3), dp(3), dp(3))
+                    addView(button, params)
+                }
+            }
+
+        fun glassPanel(radius: Int = 22): GradientDrawable =
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(220, 39, 52, 76), Color.argb(190, 17, 26, 43))).apply {
+                cornerRadius = dp(radius).toFloat()
+                setStroke(dp(1), Color.argb(105, 190, 211, 255))
+            }
+
+        fun hudText(value: String, size: Float, bold: Boolean = false) =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(Color.rgb(226, 235, 252))
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             }
 
         val dpadRow = LinearLayout(this).apply {
@@ -252,25 +285,106 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             addView(keyButton("Start", keyBit = 3), LinearLayout.LayoutParams(0, dp(42), 1f))
         }
 
-        listOf(openButton, startButton, pauseResumeButton, stopButton, testPatternButton, diagnosticsButton, copyDiagnosticsButton).forEach { glassButton(it, it === startButton || it === openButton) }
-        listOf(dpadRow, faceRow, systemRow).forEach { row -> for (index in 0 until row.childCount) (row.getChildAt(index) as? Button)?.let { glassButton(it, animateTouch = false) } }
-        val root = LinearLayout(this).apply {
+        listOf(openButton, startButton, pauseResumeButton, stopButton, testPatternButton, diagnosticsButton).forEach {
+            glassButton(it, it === startButton || it === openButton, animateTouch = it !== diagnosticsButton)
+        }
+        // Styling does not replace the existing keyButton touch handlers.
+        listOf(dpadRow, faceRow, systemRow).forEach { row ->
+            for (index in 0 until row.childCount) (row.getChildAt(index) as? Button)?.let { glassButton(it, animateTouch = false) }
+        }
+
+        romNameLabel = hudText("NO ROM SELECTED", 10f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        frameHud = hudText("FRAME — · FPS —", 10f, true)
+        val brand = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(7, 12, 24), Color.rgb(16, 25, 43), Color.rgb(8, 14, 27)))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            addView(status, LinearLayout.LayoutParams(-1, -2))
-            addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(hudText("DSDOU", 19f, true))
+            addView(romNameLabel)
+        }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassPanel(20)
+            addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(diagnosticsButton, LinearLayout.LayoutParams(dp(68), dp(40)))
+        }
+        status.setTextColor(Color.rgb(230, 238, 255))
+        status.textSize = 11f
+        status.maxLines = 2
+        status.background = glassPanel(18)
+        val statusLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(frameHud)
+        }
+
+        var fittedWidth = 1
+        var fittedHeight = 1
+        val viewport = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec)
+                val height = MeasureSpec.getSize(heightMeasureSpec)
+                val scale = minOf(width / 256f, height / 384f).coerceAtLeast(0.01f)
+                fittedWidth = (256f * scale).toInt().coerceAtLeast(1)
+                fittedHeight = (384f * scale).toInt().coerceAtLeast(1)
+                screen.measure(MeasureSpec.makeMeasureSpec(fittedWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(fittedHeight, MeasureSpec.EXACTLY))
+                setMeasuredDimension(width, height)
+            }
+            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+                val x = (right - left - fittedWidth) / 2
+                val y = (bottom - top - fittedHeight) / 2
+                screen.layout(x, y, x + fittedWidth, y + fittedHeight)
+            }
+        }.apply {
+            background = glassPanel(24)
+            clipToPadding = false
+            addView(screen)
+            elevation = dp(7).toFloat()
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+        screen.setBackgroundColor(Color.TRANSPARENT)
+        screen.elevation = dp(3).toFloat()
+
+        val leftColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(topBar, LinearLayout.LayoutParams(-1, -2))
+            addView(statusLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7); bottomMargin = dp(7) })
+            addView(viewport, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        val rightColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassPanel(24)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(actionRow(openButton, startButton, pauseResumeButton, stopButton))
-            addView(actionRow(testPatternButton, diagnosticsButton, copyDiagnosticsButton))
+            addView(actionRow(testPatternButton))
             addView(dpadRow)
             addView(faceRow)
             addView(systemRow)
         }
-        status.setTextColor(Color.rgb(230, 238, 255)); status.textSize = 13f
-        status.background = GradientDrawable().apply { setColor(Color.argb(190, 25, 36, 56)); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.argb(95, 166, 194, 240)) }
-        screen.setBackgroundColor(Color.TRANSPARENT); screen.elevation = dp(5).toFloat()
+        val landscape = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+        val root = LinearLayout(this).apply {
+            orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(5, 9, 19), Color.rgb(14, 23, 40), Color.rgb(7, 13, 26)))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            if (landscape) {
+                addView(leftColumn, LinearLayout.LayoutParams(0, -1, 1f))
+                addView(rightColumn, LinearLayout.LayoutParams(dp(202), -1).apply { leftMargin = dp(8) })
+            } else {
+                addView(leftColumn, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(rightColumn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            }
+        }
         setContentView(root)
-        window.statusBarColor = Color.rgb(7, 12, 24); window.navigationBarColor = Color.rgb(7, 12, 24)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.rgb(5, 9, 19)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(dp(10), insets.systemWindowInsetTop + dp(8), dp(10), dp(8))
+            insets
+        }
+        root.requestApplyInsets()
         if (!initialized) Log.e(TAG, "Native initialization failed")
     }
 
@@ -304,39 +418,41 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 saveDiagnostics(detailed)
                 val body = TextView(this).apply {
                     text = detailed
-                    textSize = 12f
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setTextColor(Color.rgb(220, 231, 250))
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                 }
-                val scroll = ScrollView(this).apply { addView(body) }
-                AlertDialog.Builder(this).setTitle("DSDOU diagnostics").setView(scroll)
-                    .setPositiveButton("Close", null).show()
-            }
-        }
-    }
-
-    private fun chooseDiagnosticsAction() {
-        AlertDialog.Builder(this).setTitle("Diagnostics")
-            .setItems(arrayOf("Copy diagnostics", "Share diagnostics")) { _, which ->
-                worker.execute {
-                    val snapshot = emulator.nativeDiagnostics()
-                    runOnUiThread {
-                        val detailed = snapshot + "\n" + surfaceViewDiagnostics()
-                        saveDiagnostics(detailed)
-                        if (which == 0) {
-                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("DSDOU diagnostics", detailed))
-                            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "DSDOU diagnostics")
-                                putExtra(Intent.EXTRA_TEXT, detailed)
-                            }
-                            startActivity(Intent.createChooser(intent, "Share DSDOU diagnostics"))
-                        }
+                val scroll = ScrollView(this).apply {
+                    addView(body)
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(12, 19, 33)); cornerRadius = dp(18).toFloat()
+                        setStroke(dp(1), Color.argb(90, 180, 205, 245))
                     }
                 }
-            }.show()
+                val dialog = AlertDialog.Builder(this).setTitle("LIVE DIAGNOSTICS")
+                    .setView(scroll).setNegativeButton("Close", null)
+                    .setNeutralButton("Copy", null).setPositiveButton("Share", null).create()
+                dialog.setOnShowListener {
+                    dialog.window?.setBackgroundDrawable(ColorDrawable(Color.rgb(9, 15, 27)))
+                    dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.78f).toInt())
+                    dialog.window?.setGravity(Gravity.BOTTOM)
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("DSDOU diagnostics", detailed))
+                        Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                    }
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "DSDOU diagnostics")
+                            putExtra(Intent.EXTRA_TEXT, detailed)
+                        }
+                        startActivity(Intent.createChooser(intent, "Share DSDOU diagnostics"))
+                    }
+                }
+                dialog.show()
+            }
+        }
     }
 
     private fun showTestPattern() {
@@ -401,7 +517,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 runOnUiThread {
                     selectedRom = imported.first
                     selectedRomName = imported.second
-                    status.text = "Selected: $selectedRomName"
+                    romNameLabel.text = selectedRomName.uppercase(Locale.getDefault())
+                    status.text = "READY · Selected: $selectedRomName"
                     Log.i(TAG, "Imported ROM to app-private storage: ${imported.first.name}")
                 }
             } catch (failure: Exception) {
