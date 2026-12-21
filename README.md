@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P15 — CI-verified ARM9/ARM7 instruction and SP-change history, exception-safe SP diagnostics, and ARM7 Halt/IntrWait wake regression coverage. P0–P14 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P16 — ARM7 BIOS wait continuation after guest IRQ handlers switch directly to System/User mode, plus ARM9 cartridge-ROM-vs-loaded-RAM stack-literal diagnostics and synthetic LDR SP/Thumb PUSH coverage. P0–P15 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -69,6 +69,19 @@ Confirm a matching `.sav` file appears. A ROM that never writes save data is not
 8. Review the captured log for DSDOU errors and AndroidRuntime exceptions. Send the observations and log excerpt for follow-up fixes.
 
 The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
+
+## P16 ARM9 literal pool and ARM7 BIOS wait continuation
+
+P16 addresses two device-trace findings without changing the CPU interpreter's PC-relative LDR implementation, ROM section-copy path, scheduler, audio timing, rendering, or save behavior.
+
+- ARM9 diagnostics now compare the words at 0x02000274, 0x02000278, and 0x0200027C against the cartridge backing at the source file offsets computed from the parsed ARM9 romOffset and loadAddress. Each ARM9_STACK_LITERAL[n] line includes the loaded address, source file offset, source ROM word, RAM word, and match flag. For an ARM9 section at file offset 0x200 loaded at 0x02000000, those source offsets are 0x474, 0x478, and 0x47C.
+- Synthetic ARM9 coverage loads 0x023FE000, 0x023FF000, and 0x023FD000 through the same PC-relative ARM LDR SP encodings seen in the device trace, switches the corresponding banked modes, enters Thumb code, and verifies PUSH {r4,r5,r6,lr} writes the expected words to mapped main RAM without Abort.
+- The ARM7 BIOS wait path still enables IME for IntrWait/VBlankIntrWait, polls the BIOS IRQ check word, and acknowledges selected IF flags. After a guest IRQ handler has acknowledged its flags, updated the BIOS check word, and switched directly to System/User mode with CPSR, the wait path now resumes at that handler's current continuation PC rather than attempting an invalid Supervisor-mode SWI return. Normal Supervisor-mode SWI returns retain the existing return path.
+- Halt semantics are unchanged: it wakes from enabled IE & IF independently of IME and does not clear IF itself. Existing P0–P15 tests remain in the host suite.
+
+The P16 CI trace and synthetic fixture do not contain Anguna's ROM. The supplied Android trace alone shows that RAM contained 0x0B003E00/0x0B003F00/0x0B003D00; it does not establish whether the ROM itself contains those values. Do not redirect 0x0B000000 to main RAM: that address range is not a defined DS main-memory region. Use the new ROM/RAM literal probes on the Android 10 retest. If source ROM and loaded RAM both report 0x0B00xxxx, the bad pointer values are in the input ROM's literal pool; if source and RAM differ, the result identifies a loader/mapping discrepancy to investigate.
+
+The diagnostic snapshot also includes Engine A/B BG0–BG3 control words and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization. The register reads follow the DS I/O map: VRAMCNT_A–G at 0x04000240–0x04000246, WRAMCNT at 0x04000247, then VRAMCNT_H/I at 0x04000248/0x04000249.
 
 ## P11 runtime diagnostics and presentation test
 

@@ -23,7 +23,7 @@ uint16_t headerCrc(const uint8_t* bytes, std::size_t size) {
     }
     return crc;
 }
-std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstatInstruction = 0xE3A01008u) {
+std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstatInstruction = 0xE3A01008u, bool handlerReturnsToSystem = false) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8100, 0);
     put32(image, 0x3C, 0x100);
@@ -58,27 +58,52 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, u
         put16(image, 0x8000 + 0x42, 0xE7FEu); // B .
     }
 
-    const uint32_t handlerCode[] = {
-        0xE92D400Fu, // STMFD sp!, {r0-r3,lr}
-        0xE59F002Cu, // LDR r0, [pc, #44] -> BIOS IRQ check bits
-        0xE59F102Cu, // LDR r1, [pc, #44] -> IF
-        0xE5912000u, // LDR r2, [r1]
-        0xE5812000u, // STR r2, [r1] (write-one-to-clear)
-        0xE5903000u, // LDR r3, [r0]
-        0xE1833002u, // ORR r3, r3, r2
-        0xE5803000u, // STR r3, [r0]
-        0xE59F4018u, // LDR r4, [pc, #24] -> marker
-        0xE3A05055u, // MOV r5, #0x55
-        0xE5845000u, // STR r5, [r4]
-        0xE8BD400Fu, // LDMFD sp!, {r0-r3,lr}
-        0xE25EF004u, // SUBS pc, lr, #4
-        0xE1A00000u, // NOP
-        0x0380FFF8u, // ARM7 BIOS IRQ check bits
-        0x04000214u, // IF
-        0x02000100u, // shared marker
-    };
-    for (std::size_t i = 0; i < sizeof(handlerCode) / sizeof(handlerCode[0]); ++i)
-        put32(image, 0x8080 + i * 4, handlerCode[i]);
+    if (handlerReturnsToSystem) {
+        // Emulate Anguna's IRQ tail: acknowledge IF, update BIOS check bits,
+        // then switch directly from IRQ to System mode without exception return.
+        const uint32_t handlerCode[] = {
+            0xE59F0030u, // LDR r0, [pc, #0x30] -> BIOS IRQ check bits
+            0xE59F1030u, // LDR r1, [pc, #0x30] -> IF
+            0xE5912000u, // LDR r2, [r1]
+            0xE5812000u, // STR r2, [r1] (write-one-to-clear)
+            0xE5903000u, // LDR r3, [r0]
+            0xE1833002u, // ORR r3, r3, r2
+            0xE5803000u, // STR r3, [r0]
+            0xE3A0001Fu, // MOV r0, #System
+            0xE129F000u, // MSR CPSR_fc, r0
+            0xE59F1008u, // LDR r1, [pc, #8] -> continuation marker
+            0xE3A02055u, // MOV r2, #0x55
+            0xE5812000u, // STR r2, [r1]
+            0xEAFFFFFEu, // B .
+            0x02000100u, // continuation marker
+            0x0380FFF8u, // ARM7 BIOS IRQ check bits
+            0x04000214u  // IF
+        };
+        for (std::size_t i = 0; i < sizeof(handlerCode) / sizeof(handlerCode[0]); ++i)
+            put32(image, 0x8080 + i * 4, handlerCode[i]);
+    } else {
+        const uint32_t handlerCode[] = {
+            0xE92D400Fu, // STMFD sp!, {r0-r3,lr}
+            0xE59F002Cu, // LDR r0, [pc, #44] -> BIOS IRQ check bits
+            0xE59F102Cu, // LDR r1, [pc, #44] -> IF
+            0xE5912000u, // LDR r2, [r1]
+            0xE5812000u, // STR r2, [r1] (write-one-to-clear)
+            0xE5903000u, // LDR r3, [r0]
+            0xE1833002u, // ORR r3, r3, r2
+            0xE5803000u, // STR r3, [r0]
+            0xE59F4018u, // LDR r4, [pc, #24] -> marker
+            0xE3A05055u, // MOV r5, #0x55
+            0xE5845000u, // STR r5, [r4]
+            0xE8BD400Fu, // LDMFD sp!, {r0-r3,lr}
+            0xE25EF004u, // SUBS pc, lr, #4
+            0xE1A00000u, // NOP
+            0x0380FFF8u, // ARM7 BIOS IRQ check bits
+            0x04000214u, // IF
+            0x02000100u, // shared marker
+        };
+        for (std::size_t i = 0; i < sizeof(handlerCode) / sizeof(handlerCode[0]); ++i)
+            put32(image, 0x8080 + i * 4, handlerCode[i]);
+    }
     put16(image, 0x15E, headerCrc(image.data(), 0x15E));
     return image;
 }
@@ -252,6 +277,83 @@ TEST_CASE("P15 ARM7 Halt wakes and continues with IE=5 IF=5 and IME=0", "[p15][i
     REQUIRE(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000000 IF=0x00000005 pending=0x00000005") != std::string::npos);
     REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     REQUIRE(emulator.debugArm7Instructions() > 100u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+
+TEST_CASE("P16 ARM7 VBlankIntrWait resumes after IRQ handler switches directly to System mode", "[p16][irq][bios][system-return]") {
+    auto image = makeArm7ThumbVblankWaitImage(true, 0x05, 5u, 0xE3A01F4Au, true);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    uint32_t marker = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));
+    CHECK(marker == 0x55u);
+    CHECK(diagnostics.find("halted=0 waiting=0") != std::string::npos);
+    CHECK(diagnostics.find(" mode=0x1F") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000001 IF=0x00000000 pending=0x00000000") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+TEST_CASE("P16 ARM9 literal-pool LDR SP loads the three CRT stack banks and Thumb PUSH succeeds", "[p16][arm9][rom][stack]") {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    // Place ARM9 at the Anguna-style non-retail file offset 0x200.
+    put32(image, 0x20, 0x200);
+    put32(image, 0x24, 0x020000A0u);
+    put32(image, 0x28, 0x02000000u);
+    put32(image, 0x2C, 0x300u);
+
+    // Set values for the later Thumb PUSH {r4,r5,r6,lr}.
+    put32(image, 0x200 + 0x0A0, 0xE3A04044u); // MOV r4, #0x44
+    put32(image, 0x200 + 0x0A4, 0xE3A05055u); // MOV r5, #0x55
+    put32(image, 0x200 + 0x0A8, 0xE3A06066u); // MOV r6, #0x66
+    put32(image, 0x200 + 0x0AC, 0xE3A0E077u); // MOV lr, #0x77
+    put32(image, 0x200 + 0x0BC, 0xE3A00012u); // MOV r0, #IRQ
+    put32(image, 0x200 + 0x0C0, 0xE129F000u); // MSR CPSR_fc, r0
+    put32(image, 0x200 + 0x0C4, 0xE59FD1A8u); // LDR sp, [pc, #0x1A8] -> 0x274
+    put32(image, 0x200 + 0x0C8, 0xE3A00013u); // MOV r0, #Supervisor
+    put32(image, 0x200 + 0x0CC, 0xE129F000u); // MSR CPSR_fc, r0
+    put32(image, 0x200 + 0x0D0, 0xE59FD1A0u); // LDR sp, [pc, #0x1A0] -> 0x278
+    put32(image, 0x200 + 0x0D4, 0xE3A0001Fu); // MOV r0, #System
+    put32(image, 0x200 + 0x0D8, 0xE129F000u); // MSR CPSR_fc, r0
+    put32(image, 0x200 + 0x0DC, 0xE59FD198u); // LDR sp, [pc, #0x198] -> 0x27C
+    put32(image, 0x200 + 0x0E0, 0xE3A0E077u); // MOV lr, #0x77 in the System bank
+    put32(image, 0x200 + 0x0E4, 0xE59F0004u); // LDR r0, [pc, #4] -> Thumb entry | 1
+    put32(image, 0x200 + 0x0E8, 0xE12FFF10u); // BX r0
+    put32(image, 0x200 + 0x0EC, 0xE1A00000u); // NOP
+    put32(image, 0x200 + 0x0F0, 0x02000101u);
+    put32(image, 0x200 + 0x274, 0x023FE000u); // __sp_irq
+    put32(image, 0x200 + 0x278, 0x023FF000u); // __sp_svc
+    put32(image, 0x200 + 0x27C, 0x023FD000u); // __sp_usr
+    put16(image, 0x200 + 0x100, 0xB570u); // Thumb PUSH {r4,r5,r6,lr}
+    put16(image, 0x200 + 0x102, 0xE7FEu); // B .
+
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    uint32_t value = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x023FCFF0u, value));
+    CHECK(value == 0x44u);
+    REQUIRE(emulator.debugReadArm9Memory32(0x023FCFF4u, value));
+    CHECK(value == 0x55u);
+    REQUIRE(emulator.debugReadArm9Memory32(0x023FCFF8u, value));
+    CHECK(value == 0x66u);
+    REQUIRE(emulator.debugReadArm9Memory32(0x023FCFFCu, value));
+    CHECK(value == 0x77u);
+    CHECK(diagnostics.find("ARM9_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_ABORT_ORIGIN_OPCODE=0x00000000") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[0] address=0x02000274 file_offset=0x00000474 ROM=0x023FE000 RAM=0x023FE000 MATCH=1") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[1] address=0x02000278 file_offset=0x00000478 ROM=0x023FF000 RAM=0x023FF000 MATCH=1") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[2] address=0x0200027C file_offset=0x0000047C ROM=0x023FD000 RAM=0x023FD000 MATCH=1") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
 }
