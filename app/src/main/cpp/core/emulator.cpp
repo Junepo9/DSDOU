@@ -9,6 +9,9 @@
 #include <sstream>
 #include <iomanip>
 #include <utility>
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 namespace dsdou {
 namespace {
 template<std::size_t N>
@@ -89,7 +92,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const uint32_t afterSp=state.r[13];
   const bool exceptionEntry=step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception;
   if(!exceptionEntry){
-   const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u);
+   const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u)||(map.homebrewStackCompatibilityEnabled()&&afterSp>=0x0B000000u&&afterSp<=0x0B010000u);
    std::ostringstream trace;
    trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
         <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" thumb="<<((beforeCpsr>>5)&1u)
@@ -305,6 +308,12 @@ std::string Emulator::debugDiagnostics()const{
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
+  uint16_t soundBias=0;
+  m.arm7Bus().read16(0x04000504u,soundBias,memory::CpuArm7);
+  out<<"SOUNDBIAS=0x"<<std::setw(4)<<soundBias<<" ARM9_HOMEBREW_STACK_COMPAT="<<(m.homebrewStackCompatibilityEnabled()?"enabled":"disabled")<<"\n";
+#if defined(__ANDROID__)
+  __android_log_print(ANDROID_LOG_INFO,"DSDOU","SOUNDBIAS=0x%04X ARM9_HOMEBREW_STACK_COMPAT=%s",unsigned(soundBias),m.homebrewStackCompatibilityEnabled()?"enabled":"disabled");
+#endif
   out<<"DISPCNT_A=0x"<<std::setw(8)<<da<<" DISPCNT_B=0x"<<std::setw(8)<<db<<" FORCE_BLANK_A="<<((da>>7)&1u)<<" FORCE_BLANK_B="<<((db>>7)&1u)<<" MASTER_BRIGHT_A=0x"<<std::setw(8)<<ma<<" MASTER_BRIGHT_B=0x"<<std::setw(8)<<mb<<"\n";
   uint16_t bgA[4]{},bgB[4]{};
   for(unsigned i=0;i<4;++i){m.arm9Bus().read16(0x04000008u+i*2u,bgA[i],memory::CpuArm9);m.arm9Bus().read16(0x04001008u+i*2u,bgB[i],memory::CpuArm9);}
