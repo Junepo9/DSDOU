@@ -237,9 +237,9 @@ TEST_CASE("P18 ARM7 Thumb SPICNT poll and SPIDATA halfword transfer complete wit
         0x2080u, // MOVS r0,#0x80
         0x4218u, // TST r3,r0
         0xD1FEu, // BNE . (must not branch: Busy=0)
-        0x2002u, // MOVS r0,#2 -> SPIDATA
+        0x3202u, // ADDS r2,#2 -> SPIDATA
         0x2355u, // MOVS r3,#0x55
-        0x8013u, // STRH r3,[r2,r0] -> SPIDATA
+        0x8013u, // STRH r3,[r2,#0] -> SPIDATA
         0xE7FEu
     };
     for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
