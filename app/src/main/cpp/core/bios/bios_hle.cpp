@@ -217,6 +217,17 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
         }
         return {HleStatus::Handled,uint64_t(units)};
     }
+    case 0x1F: { // NDS7 CustomHalt; NDS9 SWI 1F is CustomPost.
+        if (cpu != interrupts::CpuId::Arm7) return {HleStatus::Unimplemented, 0};
+        const uint8_t mode = uint8_t(r[2]) & 0xC0u;
+        if (mode == 0x80u) // HALTCNT=80h: Halt until any enabled IF bit is pending.
+            return irq.pendingEnabled(cpu) != 0
+                ? HleResult{HleStatus::Handled, 0}
+                : HleResult{HleStatus::Waiting, 0};
+        if (mode == 0xC0u) // HALTCNT=C0h: Sleep; power/lid wake sources are not modeled.
+            return {HleStatus::Handled, 0};
+        return {HleStatus::Unimplemented, 0}; // Reserved HALTCNT modes are not faked.
+    }
     default: return {HleStatus::Unimplemented, 0};
     }
 }
