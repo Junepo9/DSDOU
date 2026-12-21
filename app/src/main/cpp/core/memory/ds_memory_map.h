@@ -41,6 +41,9 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size);
+ bool enableHomebrewStackCompatibility();
+ bool homebrewStackCompatibilityEnabled()const{return bool(homebrewCompatStack_);}
+ uint16_t soundBias()const{return soundBias_;}
  const std::string& cartridgeLoadError()const{return cartridgeLoadError_;}
  void setSaveDirectory(std::filesystem::path path){saveDirectory_=std::move(path);}
  p7::BackupMemory& backup(){return *backup_;}
@@ -59,12 +62,12 @@ public:
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
- std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,arm7Bios_,cartRom_,cartSram_;
+ std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,arm7Bios_,cartRom_,cartSram_,homebrewCompatStack_;
  std::shared_ptr<RamRegion> palette_,vramBgA_,vramBgB_,vramObjA_,vramObjB_,vramLcdc_,oam_,arm7Vram_;
  std::array<std::shared_ptr<RamRegion>,2>wram_;
  MmioRegistry arm9Mmio_{0x2000},arm7Mmio_{0x1000};
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
- uint8_t wramCnt_=0;bool ready_=false;
+ uint8_t wramCnt_=0;uint16_t soundBias_=0x0200u;bool ready_=false;
  display::DisplayTiming displayTiming_;
  uint32_t dispcntA_=0,dispcntB_=0;uint16_t masterBrightA_=0,masterBrightB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;
