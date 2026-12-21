@@ -70,7 +70,7 @@ Confirm a matching `.sav` file appears. A ROM that never writes save data is not
 
 The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
 
-## P17 ARM9 homebrew stack compatibility and ARM7 SoundBias
+## P16 ARM9 literal pool and ARM7 BIOS wait continuation
 
 P16 addresses two device-trace findings without changing the CPU interpreter's PC-relative LDR implementation, ROM section-copy path, scheduler, audio timing, rendering, or save behavior.
 
@@ -78,6 +78,8 @@ P16 addresses two device-trace findings without changing the CPU interpreter's P
 - Synthetic ARM9 coverage loads 0x023FE000, 0x023FF000, and 0x023FD000 through the same PC-relative ARM LDR SP encodings seen in the device trace, switches the corresponding banked modes, enters Thumb code, and verifies PUSH {r4,r5,r6,lr} writes the expected words to mapped main RAM without Abort.
 - The ARM7 BIOS wait path still enables IME for IntrWait/VBlankIntrWait, polls the BIOS IRQ check word, and acknowledges selected IF flags. After a guest IRQ handler has acknowledged its flags, updated the BIOS check word, and switched directly to System/User mode with CPSR, the wait path now resumes at that handler's current continuation PC rather than attempting an invalid Supervisor-mode SWI return. Normal Supervisor-mode SWI returns retain the existing return path.
 - Halt semantics are unchanged: it wakes from enabled IE & IF independently of IME and does not clear IF itself. Existing P0–P15 tests remain in the host suite.
+
+## P17 ARM9 homebrew stack compatibility and ARM7 SoundBias
 
 Anguna's source ROM and loaded RAM both contain 0x0B003E00/0x0B003F00/0x0B003D00. The DS hardware map does not define 0x0B000000 as ordinary RAM; P17 therefore adds a non-hardware compatibility window only when the first 4 KiB of the ARM9 CRT section contains an aligned 0x0B00xxxx literal. The window has a separate 64 KiB backing and does not alias Main RAM or alter the standard GBA Slot ROM/RAM mapping. Android logs and diagnostics identify when this mapping is active.
 
