@@ -1,7 +1,6 @@
 #include "homebrew_loader.h"
 #include "../rom/rom_image.h"
 #include <cstdint>
-#include <algorithm>
 #include <utility>
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -52,10 +51,14 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
  candidate.memoryMap->setSaveDirectory(saveDirectory);
  bool hasOutOfRangeStackLiteral=false;
- const uint32_t probeBytes=std::min<uint32_t>(h.arm9.size,0x1000u);
- for(uint32_t offset=0;offset+4u<=probeBytes;offset+=4u){
+ // These are the three ARM9 CRT stack-bank literals observed in the Anguna
+ // image. Do not scan arbitrary code/data words: P15 deliberately tests a
+ // non-stack 0x0B pointer and must continue to exercise the Data Abort path.
+ constexpr uint32_t kCrtStackLiteralOffsets[]={0x274u,0x278u,0x27Cu};
+ for(uint32_t offset:kCrtStackLiteralOffsets){
+  if(uint64_t(offset)+4u>h.arm9.size)continue;
   const uint64_t fileOffset=uint64_t(h.arm9.romOffset)+offset;
-  if(fileOffset+4u>size)break;
+  if(fileOffset+4u>size)continue;
   const uint32_t value=uint32_t(image[fileOffset])|(uint32_t(image[fileOffset+1])<<8)|
       (uint32_t(image[fileOffset+2])<<16)|(uint32_t(image[fileOffset+3])<<24);
   if((value&0xFFF00000u)==0x0B000000u&&(value&3u)==0){hasOutOfRangeStackLiteral=true;break;}

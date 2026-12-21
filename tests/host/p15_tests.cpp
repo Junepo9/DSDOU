@@ -66,16 +66,19 @@ TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid AR
 namespace {
 std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
-    image.resize(0x8010, 0);
-    put32(image, 0x34, thumb ? 0x03800001u : 0x03800000u);
+    image.resize(0x8018, 0);
+    put32(image, 0x34, 0x03800000u);
     put32(image, 0x38, 0x03800000u);
-    put32(image, 0x3C, thumb ? 8u : 16u);
+    put32(image, 0x3C, thumb ? 0x18u : 16u);
     put32(image, 0x80, uint32_t(image.size()));
     if (thumb) {
-        put16(image, 0x8000, 0x2001u); // MOVS r0,#1
-        put16(image, 0x8002, 0x2103u); // MOVS r1,#3
-        put16(image, 0x8004, 0xDF08u); // SWI SoundBias
-        put16(image, 0x8006, 0xE7FEu); // B .
+        put32(image, 0x8000, 0xE3A00001u); // MOV r0,#1
+        put32(image, 0x8004, 0xE3A01003u); // MOV r1,#3
+        put32(image, 0x8008, 0xE59F2000u); // LDR r2,[pc,#0] -> Thumb entry literal
+        put32(image, 0x800C, 0xE12FFF12u); // BX r2
+        put32(image, 0x8010, 0x03800015u); // Thumb entry | 1
+        put16(image, 0x8014, 0xDF08u); // Thumb SWI SoundBias
+        put16(image, 0x8016, 0xE7FEu); // B .
     } else {
         put32(image, 0x8000, 0xE3A00001u); // MOV r0,#1
         put32(image, 0x8004, 0xE3A01003u); // MOV r1,#3
