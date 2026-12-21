@@ -43,9 +43,12 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   uint32_t flags=0;
   const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
   if(!bus.read32(checkAddress,flags,access)){halted=true;return 1;}
-  const uint32_t ready=flags&waitMask;
+  // IntrWait/VBlankIntrWait observe pending IF even when IME is clear;
+  // BIOS check flags remain an additional wake source.
+  const uint32_t ready=(flags|irq.readIf(id))&waitMask;
   if(ready){
    if(!bus.write32(checkAddress,flags&~ready,access)){halted=true;return 1;}
+   irq.writeIf(id,ready);
    waiting=false;waitMask=0;
    if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
   }else{
