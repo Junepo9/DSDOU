@@ -23,17 +23,17 @@ uint16_t headerCrc(const uint8_t* bytes, std::size_t size) {
     }
     return crc;
 }
-std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05) {
+std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstat = 8) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8100, 0);
     put32(image, 0x3C, 0x100);
     put32(image, 0x80, uint32_t(image.size()));
     const uint32_t armCode[] = {
         0xE59F0024u, // LDR r0, [pc, #36] -> DISPSTAT7
-        0xE3A01008u, // MOV r1, #8 (VBlank IRQ enable)
+        0xE3A01000u | dispstat, // MOV r1, #DISPSTAT IRQ enables
         0xE1C010B0u, // STRH r1, [r0]
         0xE59F001Cu, // LDR r0, [pc, #28] -> IE
-        0xE3A01001u, // MOV r1, #1 (VBlank IRQ)
+        0xE3A01000u | ieMask, // MOV r1, #IE mask
         0xE5801000u, // STR r1, [r0]
         0xE59F0014u, // LDR r0, [pc, #20] -> IRQ handler pointer slot
         0xE59F1014u, // LDR r1, [pc, #20] -> optional guest handler
@@ -220,6 +220,22 @@ TEST_CASE("P13 BIOS IRQ dispatch calls an installed ARM7 handler on a mapped IRQ
     uint32_t marker = 0;
     REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));
     REQUIRE(marker == 0x55u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+
+TEST_CASE("P15 ARM7 Halt wakes and continues with IE=5 IF=5 and IME=0", "[p15][irq][bios][halt]") {
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x06, 5u, 0x28u);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    REQUIRE(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000000 IF=0x00000005 pending=0x00000005") != std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
+    REQUIRE(emulator.debugArm7Instructions() > 100u);
     emulator.stop();
     emulator.shutdown();
 }

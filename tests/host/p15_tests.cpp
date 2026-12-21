@@ -1,0 +1,46 @@
+#include <catch2/catch_test_macros.hpp>
+#include "emulator.h"
+#include "tests/fixtures/synthetic_homebrew.h"
+#include <cstdint>
+#include <vector>
+
+namespace {
+void put32(std::vector<uint8_t>& bytes, std::size_t at, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) bytes[at + i] = uint8_t(value >> (i * 8));
+}
+uint16_t crc16(const uint8_t* data, std::size_t size) {
+    uint16_t crc = 0xFFFF;
+    for (std::size_t i = 0; i < size; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc & 1u) ? uint16_t((crc >> 1) ^ 0xA001u) : uint16_t(crc >> 1);
+    }
+    return crc;
+}
+}
+
+TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid ARM9 SP", "[p15][cpu][diagnostics]") {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    put32(image, 0x4000, 0xE59FD004u); // LDR sp, [pc, #4] -> literal at 0x0200000C
+    put32(image, 0x4004, 0xE92D400Fu); // PUSH {r0-r3,lr}; must abort using the bad SP
+    put32(image, 0x4008, 0xEAFFFFFEu);
+    put32(image, 0x400C, 0x0B003D00u);
+    put32(image, 0x15E, 0);
+    const uint16_t crc = crc16(image.data(), 0x15E);
+    image[0x15E] = uint8_t(crc);
+    image[0x15F] = uint8_t(crc >> 8);
+
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    REQUIRE(diagnostics.find("ARM9_RESET_SP=0x02400000") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_SP_CHANGE_RING") != std::string::npos);
+    REQUIRE(diagnostics.find("pc=0x2000000 opcode=0xE59FD004 old_sp=0x2400000 new_sp=0xB003D00") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_INSTRUCTION_TRACE") != std::string::npos);
+    REQUIRE(diagnostics.find("pc=0x2000004 opcode=0xE92D400F mode=0x13 sp=0xB003D00") != std::string::npos);
+    emulator.stop();
+    emulator.shutdown();
+}
