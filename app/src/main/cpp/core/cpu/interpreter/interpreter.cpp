@@ -192,7 +192,7 @@ template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessK
    if(reg==15){pc=value;loadedPc=true;}else c.r[reg]=value;address+=4;
   }
   c.r[13]=address;
-  if(loadedPc){c.writePc(pc);return result(c,StepStatus::Branch,3,op);}
+  if(loadedPc){if constexpr(std::is_same_v<S,Arm9State>)c.setThumbMode((pc&1u)!=0);c.writePc(pc);return result(c,StepStatus::Branch,3,op);}
   return advance();
  }
  // ADD Rd,PC/SP,#imm8*4.
