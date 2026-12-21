@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun glassButton(button: Button, accent: Boolean = false) {
+    private fun glassButton(button: Button, accent: Boolean = false, animateTouch: Boolean = true) {
         val fill = if (accent) Color.rgb(69, 111, 220) else Color.rgb(30, 39, 57)
         button.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(if (accent) Color.rgb(93, 139, 250) else Color.rgb(48, 61, 84), fill)).apply {
             cornerRadius = dp(18).toFloat()
@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         button.setTextColor(Color.rgb(239, 244, 255)); button.textSize = 12f; button.isAllCaps = false
         button.elevation = dp(3).toFloat(); button.setPadding(dp(8), 0, dp(8), 0)
-        button.setOnTouchListener { view, event ->
+        if (animateTouch) button.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.88f).setDuration(90).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         listOf(openButton, startButton, pauseResumeButton, stopButton, testPatternButton, diagnosticsButton, copyDiagnosticsButton).forEach { glassButton(it, it === startButton || it === openButton) }
-        listOf(dpadRow, faceRow, systemRow).forEach { row -> for (index in 0 until row.childCount) (row.getChildAt(index) as? Button)?.let { glassButton(it) } }
+        listOf(dpadRow, faceRow, systemRow).forEach { row -> for (index in 0 until row.childCount) (row.getChildAt(index) as? Button)?.let { glassButton(it, animateTouch = false) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(7, 12, 24), Color.rgb(16, 25, 43), Color.rgb(8, 14, 27)))
