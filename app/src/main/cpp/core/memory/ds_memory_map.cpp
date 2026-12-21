@@ -110,9 +110,12 @@ DsMemoryMap::DsMemoryMap(){
   auto*hx=engineB?&bghofsB_:&bghofsA_;
   auto*vy=engineB?&bgvofsB_:&bgvofsA_;
   auto*mosaic=engineB?&mosaicB_:&mosaicA_;
-  registry.registerRegister(base,MmioWidth32,mask,true,false,
-   [dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=*dc;return true;},
-   [dc](unsigned,uint32_t,AccessKind,uint32_t v){*dc=v;return true;});
+  registry.registerRegister(base,MmioWidth16|MmioWidth32,mask,true,false,
+   [dc](unsigned width,uint32_t,AccessKind,uint32_t&v){v=width==2?(*dc&0xFFFFu):*dc;return true;},
+   [dc](unsigned width,uint32_t,AccessKind,uint32_t v){*dc=width==2?((*dc&0xFFFF0000u)|(v&0xFFFFu)):v;return true;});
+  registry.registerRegister(base+2,MmioWidth16,mask,true,false,
+   [dc](unsigned,uint32_t,AccessKind,uint32_t&v){v=*dc>>16;return true;},
+   [dc](unsigned,uint32_t,AccessKind,uint32_t v){*dc=(*dc&0xFFFFu)|((v&0xFFFFu)<<16);return true;});
   registry.registerRegister(base+0x4C,MmioWidth16,mask,true,false,
    [mosaic](unsigned,uint32_t,AccessKind,uint32_t&v){v=*mosaic;return true;},
    [mosaic](unsigned,uint32_t,AccessKind,uint32_t v){*mosaic=uint16_t(v);return true;});
@@ -143,9 +146,15 @@ DsMemoryMap::DsMemoryMap(){
   if(!engineB) registry.registerRegister(base+6,MmioWidth16,mask,true,false,
    [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
   for(unsigned i=0;i<4;++i){
-   registry.registerRegister(base+8+i*2,MmioWidth16,mask,true,false,
-    [bc,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*bc)[i];return true;},
-    [bc,i](unsigned,uint32_t,AccessKind,uint32_t v){(*bc)[i]=uint16_t(v);return true;});
+   if((i&1u)==0){
+    registry.registerRegister(base+8+i*2,MmioWidth16|MmioWidth32,mask,true,false,
+     [bc,i](unsigned width,uint32_t,AccessKind,uint32_t&v){v=(*bc)[i];if(width==4)v|=uint32_t((*bc)[i+1])<<16;return true;},
+     [bc,i](unsigned width,uint32_t,AccessKind,uint32_t v){(*bc)[i]=uint16_t(v);if(width==4)(*bc)[i+1]=uint16_t(v>>16);return true;});
+   }else{
+    registry.registerRegister(base+8+i*2,MmioWidth16,mask,true,false,
+     [bc,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*bc)[i];return true;},
+     [bc,i](unsigned,uint32_t,AccessKind,uint32_t v){(*bc)[i]=uint16_t(v);return true;});
+   }
    registry.registerRegister(base+0x10+i*4,MmioWidth16,mask,true,false,
     [hx,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=(*hx)[i];return true;},
     [hx,i](unsigned,uint32_t,AccessKind,uint32_t v){(*hx)[i]=uint16_t(v&0x1FFu);return true;});
@@ -174,6 +183,14 @@ DsMemoryMap::DsMemoryMap(){
  registerDisplay(arm9Mmio_,MmioArm9,0,false);
 
  registerDisplay(arm9Mmio_,MmioArm9,0x1000,true);
+ arm9Mmio_.registerRegister(0x204,MmioWidth8|MmioWidth16|MmioWidth32,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=exmemCnt_;return true;},
+  [this](unsigned width,uint32_t,AccessKind,uint32_t v){
+   const uint32_t mask=width==1?0xFFu:0xFFFFu;
+   exmemCnt_=uint16_t((exmemCnt_&~mask)|(v&mask));return true;});
+ arm9Mmio_.registerRegister(0x205,MmioWidth8,MmioArm9,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=exmemCnt_>>8;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){exmemCnt_=uint16_t((exmemCnt_&0x00FFu)|((v&0xFFu)<<8));return true;});
  arm9Mmio_.registerRegister(0x060,MmioWidth16,MmioArm9,true,false,
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=disp3dControl_;return true;},
   [this](unsigned,uint32_t,AccessKind,uint32_t v){disp3dControl_=uint16_t(v);return true;});
@@ -205,10 +222,30 @@ DsMemoryMap::DsMemoryMap(){
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=displayTiming_.scanline();return true;},{});
 
  auto registerVram=[this](MmioRegistry&registry,uint8_t mask){
-  for(unsigned i=0;i<9;++i){const uint32_t offset=0x240+i+(i>=7?1:0);
-   registry.registerRegister(offset,MmioWidth8,mask,true,false,
-    [this,i](unsigned,uint32_t,AccessKind,uint32_t&v){v=vramControl_[i];return true;},
-    [this,i](unsigned,uint32_t,AccessKind,uint32_t v){return writeVramControl(i,uint8_t(v));});
+  for(uint32_t offset=0x240;offset<=0x249;++offset){
+   registry.registerRegister(offset,MmioWidth8|MmioWidth16|MmioWidth32,mask,true,false,
+    [this,offset](unsigned width,uint32_t,AccessKind,uint32_t&v){
+     v=0;
+     for(unsigned lane=0;lane<width;++lane){
+      const uint32_t address=offset+lane;
+      uint8_t byte=0;
+      if(address==0x247)byte=uint8_t(wramCnt_&3u);
+      else if(address<=0x246)byte=vramControl_[address-0x240];
+      else if(address==0x248||address==0x249)byte=vramControl_[address-0x248+7];
+      v|=uint32_t(byte)<<(lane*8u);
+     }
+     return true;
+    },
+    [this,offset](unsigned width,uint32_t,AccessKind,uint32_t value){
+     for(unsigned lane=0;lane<width;++lane){
+      const uint32_t address=offset+lane;
+      const uint8_t byte=uint8_t(value>>(lane*8u));
+      if(address==0x247)configureWram(uint8_t(byte&3u));
+      else if(address<=0x246){if(!writeVramControl(address-0x240,byte))return false;}
+      else if(address==0x248||address==0x249){if(!writeVramControl(address-0x241,byte))return false;}
+     }
+     return true;
+    });
   }
  };
  registerVram(arm9Mmio_,MmioArm9);
@@ -284,23 +321,47 @@ DsMemoryMap::DsMemoryMap(){
    if(touchDown_)value=uint16_t(value&~(1u<<7));
    v=value;return true;
   },{});
- arm7Mmio_.registerRegister(0x1C0,MmioWidth16,MmioArm7,true,false,
-  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(spiCnt_&~(1u<<7));return true;},
-  [this](unsigned,uint32_t,AccessKind,uint32_t v){
-   const uint16_t next=uint16_t(v&0xCF03u);
-   if((next&(1u<<15))==0||((spiCnt_^next)&(3u<<8))!=0){tscPosition_=0;tscSelected_=false;}
-   spiCnt_=next;return true;
-  });
- arm7Mmio_.registerRegister(0x1C2,MmioWidth8,MmioArm7,true,false,
-  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=spiData_;return true;},
-  [this](unsigned,uint32_t,AccessKind,uint32_t v){
-   if((spiCnt_&(1u<<15))==0)spiData_=0;
-   else if(((spiCnt_>>8)&3u)==2u)spiData_=transferTouch(uint8_t(v));
-   else spiData_=0xFFu;
-   if((spiCnt_&(1u<<11))==0){tscPosition_=0;tscSelected_=false;}
-   if(spiCnt_&(1u<<14))irq_.raise(interrupts::CpuId::Arm7,1u<<23);
-   return true;
-  });
+ auto transferSpi=[this](uint8_t value){
+  if((spiCnt_&(1u<<15))==0)spiData_=0;
+  else if(((spiCnt_>>8)&3u)==2u)spiData_=transferTouch(value);
+  else spiData_=0xFFu;
+  if((spiCnt_&(1u<<11))==0){tscPosition_=0;tscSelected_=false;}
+  if(spiCnt_&(1u<<14))irq_.raise(interrupts::CpuId::Arm7,1u<<23);
+ };
+ for(uint32_t offset=0x1C0;offset<=0x1C3;++offset){
+  arm7Mmio_.registerRegister(offset,MmioWidth8|MmioWidth16|MmioWidth32,MmioArm7,true,false,
+   [this,offset](unsigned width,uint32_t,AccessKind,uint32_t&v){
+    v=0;
+    for(unsigned lane=0;lane<width;++lane){
+     const uint32_t address=offset+lane;
+     uint8_t byte=0;
+     if(address==0x1C0)byte=uint8_t(spiCnt_);
+     else if(address==0x1C1)byte=uint8_t(spiCnt_>>8);
+     else if(address==0x1C2)byte=spiData_;
+     v|=uint32_t(byte)<<(lane*8u);
+    }
+    return true;
+   },
+   [this,offset,transferSpi](unsigned width,uint32_t,AccessKind,uint32_t value){
+    bool dataWritten=false;
+    for(unsigned lane=0;lane<width;++lane){
+     const uint32_t address=offset+lane;
+     const uint8_t byte=uint8_t(value>>(lane*8u));
+     if(address==0x1C0||address==0x1C1){
+      const unsigned shift=(address-0x1C0u)*8u;
+      const uint16_t old=spiCnt_;
+      uint16_t next=uint16_t((old&~(uint16_t(0xFFu<<shift)))|(uint16_t(byte)<<shift));
+      next=uint16_t(next&0xCF03u); // Busy is read-only; unused bits read as zero.
+      if((next&(1u<<15))==0||((old^next)&(3u<<8))!=0){tscPosition_=0;tscSelected_=false;}
+      spiCnt_=next;
+     }else if(address==0x1C2&&!dataWritten){
+      transferSpi(byte);
+      dataWritten=true;
+     }
+    }
+    return true;
+   });
+ }
  auto registerTimers=[](MmioRegistry& registry,uint8_t mask,peripherals::TimerBank* bank){
   for(unsigned i=0;i<4;++i){
    const uint32_t base=0x100+i*4;
@@ -349,9 +410,7 @@ DsMemoryMap::DsMemoryMap(){
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=soundBias_;return true;},
   [this](unsigned,uint32_t,AccessKind,uint32_t v){soundBias_=uint16_t(v);return true;});
 
- arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
- [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
- [this](unsigned,uint32_t,AccessKind,uint32_t v){configureWram(uint8_t(v&3));return true;});
+
  arm7Mmio_.registerRegister(0x240,MmioWidth8,MmioArm7,true,false,
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){
    const uint32_t c=vramControl_[2],d=vramControl_[3];
