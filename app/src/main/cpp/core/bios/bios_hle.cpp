@@ -107,6 +107,10 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
     case 0x06:
         return irq.pendingEnabled(cpu) ? HleResult{HleStatus::Handled, 0}
                                        : HleResult{HleStatus::Waiting, 0};
+    case 0x07: // NDS7 Sleep. Power-state/lid wake behavior is not modeled; resume deterministically.
+        return cpu == interrupts::CpuId::Arm7
+            ? HleResult{HleStatus::Handled, 0}
+            : HleResult{HleStatus::Unimplemented, 0};
     case 0x08: { // NDS7 SoundBias; absent from the NDS9 BIOS.
         if (cpu != interrupts::CpuId::Arm7) return {HleStatus::Unimplemented, 0};
         uint16_t current = 0;

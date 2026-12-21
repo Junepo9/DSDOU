@@ -64,7 +64,7 @@ TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid AR
 
 
 namespace {
-std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb) {
+std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb, uint8_t swi = 0x08u) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8018, 0);
     put32(image, 0x34, 0x03800000u);
@@ -77,12 +77,12 @@ std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb) {
         put32(image, 0x8008, 0xE59F2000u); // LDR r2,[pc,#0] -> Thumb entry literal
         put32(image, 0x800C, 0xE12FFF12u); // BX r2
         put32(image, 0x8010, 0x03800015u); // Thumb entry | 1
-        put16(image, 0x8014, 0xDF08u); // Thumb SWI SoundBias
+        put16(image, 0x8014, uint16_t(0xDF00u | swi)); // Thumb ARM7 BIOS SWI
         put16(image, 0x8016, 0xE7FEu); // B .
     } else {
         put32(image, 0x8000, 0xE3A00001u); // MOV r0,#1
         put32(image, 0x8004, 0xE3A01003u); // MOV r1,#3
-        put32(image, 0x8008, 0xEF080000u); // SWI 08
+        put32(image, 0x8008, 0xEF000000u | (uint32_t(swi) << 16)); // ARM BIOS SWI
         put32(image, 0x800C, 0xEAFFFFFEu); // B .
     }
     put16(image, 0x15E, crc16(image.data(), 0x15E));
@@ -263,4 +263,99 @@ TEST_CASE("P18 ARM7 Thumb SPICNT poll and SPIDATA halfword transfer complete wit
     CHECK(control == 0x8A00u);
     CHECK((control & 0x80u) == 0u);
     CHECK(data == 0u); // touchscreen stub completes immediately with its current receive value
+}
+
+
+TEST_CASE("P19 ARM7 SWI 07 Sleep returns safely in ARM state", "[p19][bios][arm7][arm]") {
+    auto image = makeArm7SoundBiasImage(false, 0x07u);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init()); REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics(); INFO(diagnostics);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("ARM7 pc=0x00000008") == std::string::npos);
+    CHECK(diagnostics.find("halted=0") != std::string::npos);
+    emulator.stop(); emulator.shutdown();
+}
+
+TEST_CASE("P19 ARM7 SWI 07 Sleep returns safely in Thumb state", "[p19][bios][arm7][thumb]") {
+    auto image = makeArm7SoundBiasImage(true, 0x07u);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init()); REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics(); INFO(diagnostics);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("ARM7 pc=0x00000008") == std::string::npos);
+    CHECK(diagnostics.find("halted=0") != std::string::npos);
+    emulator.stop(); emulator.shutdown();
+}
+
+TEST_CASE("P19 ARM9 BLX Thumb PUSH POP PC restores ARM return state and full compat-stack word", "[p19][arm9][interworking][compat]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.enableHomebrewStackCompatibility());
+    auto& bus = map.arm9Bus();
+    REQUIRE(bus.write32(0x0200013Cu, 0xE12FFF33u, dsdou::memory::CpuArm9)); // BLX r3
+    REQUIRE(bus.write16(0x0201C1B0u, 0xB500u, dsdou::memory::CpuArm9)); // PUSH {LR}
+    REQUIRE(bus.write16(0x0201C1B2u, 0xBD00u, dsdou::memory::CpuArm9)); // POP {PC}
+    REQUIRE(bus.write32(0x02000140u, 0xE3A00042u, dsdou::memory::CpuArm9)); // ARM MOV r0,#0x42
+
+    dsdou::cpu::Arm9State cpu;
+    cpu.r[13] = 0x0B003D00u;
+    cpu.r[3] = 0x0201C1B1u;
+    cpu.r[15] = 0x0200013Cu;
+    auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.r[14] == 0x02000140u);
+    CHECK(cpu.currentPc() == 0x0201C1B0u);
+    CHECK(cpu.cpsr.t());
+
+    step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok);
+    CHECK(cpu.r[13] == 0x0B003CFCu);
+    uint32_t savedLr = 0;
+    REQUIRE(bus.read32(0x0B003CFCu, savedLr, dsdou::memory::CpuArm9));
+    CHECK(savedLr == 0x02000140u);
+
+    step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.r[13] == 0x0B003D00u);
+    CHECK(cpu.currentPc() == 0x02000140u);
+    CHECK_FALSE(cpu.cpsr.t());
+
+    step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok);
+    CHECK(cpu.r[0] == 0x42u);
+    CHECK(cpu.currentPc() == 0x02000144u);
+    CHECK_FALSE(cpu.cpsr.t());
+}
+
+TEST_CASE("P19 ARM9 rejects DS7-only SWI 07 while ARM7 accepts it", "[p19][bios][swi-table]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    std::array<uint32_t, 16> registers{};
+    const auto arm7 = dsdou::bios::BiosHle::execute(0x07u, registers, map.arm7Bus(),
+        dsdou::memory::CpuArm7, map.irqController());
+    const auto arm9 = dsdou::bios::BiosHle::execute(0x07u, registers, map.arm9Bus(),
+        dsdou::memory::CpuArm9, map.irqController());
+    CHECK(arm7.status == dsdou::bios::HleStatus::Handled);
+    CHECK(arm9.status == dsdou::bios::HleStatus::Unimplemented);
+}
+
+
+TEST_CASE("P19 ARM7 ARMv4T Thumb POP PC does not interwork on bit zero", "[p19][arm7][interworking]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm7Bus();
+    REQUIRE(bus.write16(0x03800000u, 0xBD00u, dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(0x03801000u, 0x02000141u, dsdou::memory::CpuArm7));
+    dsdou::cpu::Arm7State cpu;
+    cpu.setMode(dsdou::cpu::ProcessorMode::System);
+    cpu.setThumbMode(true);
+    cpu.r[13] = 0x03801000u;
+    cpu.r[15] = 0x03800000u;
+    const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.currentPc() == 0x02000140u);
+    CHECK(cpu.cpsr.t());
 }

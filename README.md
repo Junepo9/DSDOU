@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P17 — isolated ARM9 0x0B00xxxx homebrew stack compatibility and ARM7 DS BIOS SoundBias SWI 08, with CPU-specific SWI availability and synthetic Catch2 coverage. P0–P16 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P19 — ARM7 DS BIOS Sleep SWI 07 and ARM9 ARMv5TE Thumb POP-PC interworking fix, with synthetic Catch2 coverage. P0–P18 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -498,3 +498,12 @@ ARM7 SPICNT/SPIDATA now accept byte, halfword, and aligned word accesses. SPICNT
 The common ARM9 display registry also accepts halfword access to DISPCNT and word access spanning adjacent BGxCNT registers. EXMEMCNT is modeled as a 16-bit value with byte/halfword/word access at its aligned base; a word write affects its low halfword and reserved upper lanes are ignored. These are width-compatibility shims, not claims of full hardware timing or complete I/O coverage.
 
 Synthetic Catch2 regressions execute the observed ARM9 Thumb STR r2,[r3] at 0x04000240 and ARM7 Thumb SPICNT poll / SPIDATA STRH sequence at 0x037FA7C4, then verify lane readback and no Data Abort. Existing P0–P17 behavior, deterministic scheduler/audio behavior, framebuffer fixtures, and legal boundaries remain regression requirements.
+
+
+## P19 ARM7 Sleep SWI and ARM9 POP-PC interworking
+
+P19 corrects two device-trace blockers while preserving P0–P18. GBATEK's Nintendo DS numbering is distinct from GBA numbering: NDS7 SWI 07 is Sleep (ARM7 only), not CustomHalt; NDS7 CustomHalt is SWI 1F, while NDS9 SWI 1F is CustomPost. SWI 07 now returns through the saved SVC state on ARM7 in ARM and Thumb callers. The current deterministic Sleep compatibility behavior is an immediate return because the emulator does not yet model DS lid/power-state transitions or sleep wake sources. ARM9 rejects this ARM7-only SWI explicitly. SWI 08 remains ARM7-only SoundBias; SWI 09 is Div; SWI 0B CpuSet; SWI 0C CpuFastSet; SWI 0D Sqrt; SWI 10 BitUnPack; SWI 11 LZ77 normal 8-bit decompression. Other documented but unimplemented NDS SWIs remain explicit Unimplemented results.
+
+The ARM9 interpreter now applies ARMv5TE interworking semantics when Thumb POP {PC} loads the return address: bit 0 selects the new T state before the PC is aligned. ARMv5TE Thumb POP can therefore return from Thumb code to an ARM caller when the saved LR is even. ARM7 is ARMv4T; its Thumb POP {PC} intentionally remains in Thumb state and ignores bit 0 for state selection. ARM BLX register already writes LR=PC+4 for an ARM caller and branches according to target bit 0; P19 synthetic tests verify BLX r3 at 0x0200013C -> Thumb PUSH {LR}/POP {PC} on the separate 0x0B000000 compatibility stack -> exact ARM return at 0x02000140. The test also executes the ARM caller instruction to catch accidental Thumb decoding.
+
+P19 tests cover ARM and Thumb SWI 07 dispatch, DS7/DS9 availability, ARM9 full-width compatibility-stack LR storage, ARMv5TE POP-PC interworking, and ARMv4T POP-PC state retention. No Nintendo BIOS, firmware, commercial ROM, or copyrighted code is included.

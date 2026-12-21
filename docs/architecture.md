@@ -793,9 +793,9 @@ The trace ring is intentionally bounded and records the most recent 64 instructi
 
 ARM9 images whose CRT stack-literal slot at ARM9 section offset 0x274, 0x278, or 0x27C contains an aligned 0x0B00xxxx pointer receive a narrowly scoped compatibility mapping at 0x0B000000–0x0B0FFFFF. It is backed by a separate 1 MiB RAM region, enabled by the loader before section execution, and does not alias Main RAM or change the defined GBA Slot ROM/RAM windows. The loader emits a compatibility warning; normal images leave this address range unmapped.
 
-The BIOS HLE dispatch remains CPU-aware. DS7 SWI 08 is SoundBias (r0 selects bias 0x000 or 0x200; r1 is the delay count per bias step) and writes the ARM7-visible 16-bit SOUNDBIAS register at 0x04000504, preserving its upper six bits. The deterministic HLE applies the final bias immediately and returns `abs(old_bias-new_bias) * r1` guest scheduler ticks rather than sleeping or modeling each intermediate hardware write. DS9 does not expose SWI 08 and returns Unimplemented. SWI 0D remains Sqrt on both DS7 and DS9. Other unsupported CPU/SWI pairs remain explicit Unimplemented faults.
+The BIOS HLE dispatch remains CPU-aware. DS7 SWI 07 is Sleep (ARM7 only) and currently uses an immediate-return compatibility stub because DS power/lid wake sources are not modeled; DS9 SWI 07 remains unsupported. DS7 SWI 08 is SoundBias (r0 selects bias 0x000 or 0x200; r1 is the delay count per bias step) and writes the ARM7-visible 16-bit SOUNDBIAS register at 0x04000504, preserving its upper six bits. The deterministic HLE applies the final bias immediately and returns `abs(old_bias-new_bias) * r1` guest scheduler ticks rather than sleeping or modeling each intermediate hardware write. DS9 does not expose SWI 08 and returns Unimplemented. SWI 0D remains Sqrt on both DS7 and DS9. Other unsupported CPU/SWI pairs remain explicit Unimplemented faults.
 
-Implemented common DS7/DS9 entries in this subset are 03 WaitByLoop, 04 IntrWait, 05 VBlankIntrWait, 06 Halt, 09 Div, 0B CpuSet, 0C CpuFastSet, 0D Sqrt, 10 BitUnPack, and 11 LZ77 normal 8-bit decompression. DS7-only SWI 08 SoundBias is handled separately. This is an implemented-subset table, not a claim that all BIOS functions are available.
+Implemented common DS7/DS9 entries in this subset are 03 WaitByLoop, 04 IntrWait, 05 VBlankIntrWait, 06 Halt, 09 Div, 0B CpuSet, 0C CpuFastSet, 0D Sqrt, 10 BitUnPack, and 11 LZ77 normal 8-bit decompression. DS7-only SWI 07 Sleep (immediate-return power-state stub) and SWI 08 SoundBias are handled separately. This is an implemented-subset table, not a claim that all BIOS functions are available.
 
 
 ## P18 MMIO width compatibility
@@ -807,3 +807,46 @@ The MMIO registry remains strict about alignment, CPU ownership, and registered 
 - ARM9 DISPCNT supports halfword and word access; BGxCNT accepts a word spanning adjacent 16-bit BG control registers. EXMEMCNT supports byte/halfword access and an aligned word at 0x04000204, with reserved upper lanes ignored.
 
 These are targeted device handlers, not a global relaxation of MMIO validation. Unregistered registers, invalid alignment, wrong-CPU access, and unsupported access kinds continue to fail or follow their existing explicit unmodeled-access policy. The P18 Catch2 CPU tests reproduce the Anguna faulting instruction forms without Nintendo BIOS, firmware, or commercial ROM data.
+
+
+## P19 DS BIOS SWI numbering and ARM interworking correction
+
+### NDS BIOS SWI table audit
+
+NDS numbering is not GBA numbering. GBATEK's DS7/DS9 summary distinguishes CPU availability; the currently implemented subset is marked below. Valid entries not yet modeled continue to return explicit `Unimplemented` results.
+
+| NDS SWI | DS7 function | DS9 function | DSDOU status |
+|---|---|---|---|
+| 00 | SoftReset | SoftReset | Limited / unimplemented |
+| 03 | WaitByLoop | WaitByLoop | Implemented |
+| 04 | IntrWait | IntrWait | Implemented subset |
+| 05 | VBlankIntrWait | VBlankIntrWait | Implemented subset |
+| 06 | Halt | Halt | Implemented subset |
+| 07 | Sleep | Not available | DS7 immediate-return compatibility stub |
+| 08 | SoundBias | Not available | DS7 implemented |
+| 09 | Div | Div | Implemented |
+| 0B | CpuSet | CpuSet | Implemented |
+| 0C | CpuFastSet | CpuFastSet | Implemented |
+| 0D | Sqrt | Sqrt | Implemented |
+| 0E | GetCRC16 | GetCRC16 | Unimplemented |
+| 0F | IsDebugger | IsDebugger | Unimplemented |
+| 10 | BitUnPack | BitUnPack | Implemented |
+| 11 | LZ77 normal 8-bit output | LZ77 normal 8-bit output | Implemented |
+| 12 | LZ77 callback 16-bit output | LZ77 callback 16-bit output | Unimplemented |
+| 13 | Huffman callback output | Huffman callback output | Unimplemented |
+| 14 | RL callback 16-bit output | RL callback 16-bit output | Unimplemented |
+| 15 | RL callback 16-bit output | RL callback 16-bit output | Unimplemented |
+| 16 | Invalid | Diff8bitUnFilter | DS9 unimplemented |
+| 18 | Invalid | Diff16bitUnFilter | DS9 unimplemented |
+| 1A–1D | DS7 sine/pitch/volume/boot-proc helpers | Not available | Unimplemented |
+| 1F | CustomHalt | CustomPost | Unimplemented |
+
+SWI 07 must not be called CustomHalt: it is NDS7 Sleep. NDS7 CustomHalt is 1F; NDS9 1F is CustomPost. The P19 SWI 07 stub returns deterministically instead of pausing host/emulated CPUs because lid, power-button, and full DS sleep/wake state are outside the current hardware model. This is a deliberate compatibility ceiling, not a claim of accurate sleep emulation. SWI 06 Halt remains a separate IE & IF wait path. DS7/DS9 invalid-number behavior is not generalized into fake success; unsupported functions remain explicit faults.
+
+### ARMv5TE / ARMv4T interworking
+
+ARM9 is ARM946E-S / ARMv5TE. ARM-state `BLX Rm` sets LR to the caller's next ARM instruction address (`PC+4`) with bit 0 clear, and branches according to target bit 0. A Thumb `PUSH {LR}` stores that full 32-bit LR. Thumb `POP {PC}` on ARMv5TE performs an interworking branch: the loaded value's bit 0 becomes CPSR.T, then the target is aligned for the selected instruction set. The interpreter now sets the ARM9 T bit from the popped value before aligning/writing PC. This makes an even saved LR return to ARM state rather than continuing to decode ARM caller bytes as Thumb.
+
+ARM7 is ARM7TDMI / ARMv4T. Thumb `POP {PC}` on ARMv4T does not perform interworking; bit 0 is ignored and execution remains Thumb. The interpreter therefore applies the T-bit update only to ARM9. `BX` and ARM9 `BLX` continue to use their existing target-bit interworking behavior.
+
+The synthetic regression starts at ARM PC 0x0200013C with `BLX r3`, targets Thumb code at 0x0201C1B0, pushes LR to compatibility RAM 0x0B003CFC, then pops PC. It asserts the saved word is exactly 0x02000140, the return PC is exactly 0x02000140 with CPSR.T clear, and the ARM caller instruction at that address executes. A separate ARM7 test verifies ARMv4T POP-PC leaves T set.
