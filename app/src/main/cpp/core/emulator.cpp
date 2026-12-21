@@ -57,7 +57,15 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    if(!bus.write32(checkAddress,flags&~ready,access)){halted=true;return 1;}
    irq.writeIf(id,ready);
    waiting=false;waitMask=0;
-   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+   if(state.cpsr.mode()==cpu::ProcessorMode::Supervisor){
+    if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+   }else if(state.cpsr.mode()!=cpu::ProcessorMode::System&&state.cpsr.mode()!=cpu::ProcessorMode::User){
+    halted=true;return 1;
+   }
+   // A guest IRQ handler may restore the interrupted execution mode by
+   // writing CPSR directly (for example MSR CPSR_fc, r0 -> System). In that
+   // case the current PC is already the post-handler continuation; an SVC
+   // return would be invalid because the CPU is no longer in Supervisor mode.
   }else{
    if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
    return 1;
@@ -298,6 +306,17 @@ std::string Emulator::debugDiagnostics()const{
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
   out<<"DISPCNT_A=0x"<<std::setw(8)<<da<<" DISPCNT_B=0x"<<std::setw(8)<<db<<" FORCE_BLANK_A="<<((da>>7)&1u)<<" FORCE_BLANK_B="<<((db>>7)&1u)<<" MASTER_BRIGHT_A=0x"<<std::setw(8)<<ma<<" MASTER_BRIGHT_B=0x"<<std::setw(8)<<mb<<"\n";
+  uint16_t bgA[4]{},bgB[4]{};
+  for(unsigned i=0;i<4;++i){m.arm9Bus().read16(0x04000008u+i*2u,bgA[i],memory::CpuArm9);m.arm9Bus().read16(0x04001008u+i*2u,bgB[i],memory::CpuArm9);}
+  out<<"BG0CNT_A=0x"<<std::setw(4)<<bgA[0]<<" BG1CNT_A=0x"<<std::setw(4)<<bgA[1]<<" BG2CNT_A=0x"<<std::setw(4)<<bgA[2]<<" BG3CNT_A=0x"<<std::setw(4)<<bgA[3]
+     <<" BG0CNT_B=0x"<<std::setw(4)<<bgB[0]<<" BG1CNT_B=0x"<<std::setw(4)<<bgB[1]<<" BG2CNT_B=0x"<<std::setw(4)<<bgB[2]<<" BG3CNT_B=0x"<<std::setw(4)<<bgB[3]<<"\n";
+  uint8_t vramCnt[9]{};
+  for(unsigned i=0;i<9;++i)m.arm9Bus().read8(0x04000240u+i,vramCnt[i],memory::CpuArm9);
+  out<<"VRAMCNT_A=0x"<<std::setw(2)<<unsigned(vramCnt[0])<<" VRAMCNT_B=0x"<<std::setw(2)<<unsigned(vramCnt[1])
+     <<" VRAMCNT_C=0x"<<std::setw(2)<<unsigned(vramCnt[2])<<" VRAMCNT_D=0x"<<std::setw(2)<<unsigned(vramCnt[3])
+     <<" VRAMCNT_E=0x"<<std::setw(2)<<unsigned(vramCnt[4])<<" VRAMCNT_F=0x"<<std::setw(2)<<unsigned(vramCnt[5])
+     <<" VRAMCNT_G=0x"<<std::setw(2)<<unsigned(vramCnt[6])<<" VRAMCNT_H=0x"<<std::setw(2)<<unsigned(vramCnt[7])
+     <<" VRAMCNT_I=0x"<<std::setw(2)<<unsigned(vramCnt[8])<<"\n";
   auto&irq=m.irqController();
   for(auto id:{interrupts::CpuId::Arm9,interrupts::CpuId::Arm7}){const char*name=id==interrupts::CpuId::Arm9?"ARM9":"ARM7";out<<name<<"_IRQ IE=0x"<<std::setw(8)<<irq.readIe(id)<<" IME=0x"<<std::setw(8)<<irq.readIme(id)<<" IF=0x"<<std::setw(8)<<irq.readIf(id)<<" pending=0x"<<std::setw(8)<<irq.pendingEnabled(id)<<"\n";}
   out<<"IPC_ARM9_SYNC=0x"<<std::setw(4)<<m.ipc().readSync(interrupts::CpuId::Arm9)<<" IPC_ARM9_FIFO_CONTROL=0x"<<std::setw(4)<<m.ipc().readFifoControl(interrupts::CpuId::Arm9)<<" IPC_ARM9_SEND_DEPTH="<<std::dec<<m.ipc().sendDepth(interrupts::CpuId::Arm9)<<" RECV_DEPTH="<<m.ipc().receiveDepth(interrupts::CpuId::Arm9)<<std::hex<<"\n";
@@ -317,6 +336,21 @@ std::string Emulator::debugDiagnostics()const{
       <<std::endl;};
   abortFields("ARM9",abortArm9_);abortFields("ARM7",abortArm7_);
   out<<"ARM9_ENTRY=0x"<<std::setw(8)<<h.arm9.entryAddress<<" ARM9_LOAD=0x"<<std::setw(8)<<h.arm9.loadAddress<<" ARM9_ROM_OFFSET=0x"<<std::setw(8)<<h.arm9.romOffset<<" ARM7_ENTRY=0x"<<std::setw(8)<<h.arm7.entryAddress<<" ARM7_LOAD=0x"<<std::setw(8)<<h.arm7.loadAddress<<" ARM7_ROM_OFFSET=0x"<<std::setw(8)<<h.arm7.romOffset<<"\n";
+  const uint32_t stackLiteralAddresses[3]={0x02000274u,0x02000278u,0x0200027Cu};
+  for(unsigned i=0;i<3;++i){
+   const uint32_t address=stackLiteralAddresses[i];
+   uint32_t ramValue=0,romValue=0;
+   const uint64_t sectionEnd=uint64_t(h.arm9.loadAddress)+h.arm9.size;
+   const bool inSection=address>=h.arm9.loadAddress&&uint64_t(address)+4u<=sectionEnd;
+   const uint64_t fileOffset=inSection?uint64_t(h.arm9.romOffset)+(address-h.arm9.loadAddress):UINT64_MAX;
+   const bool ramOk=inSection&&m.arm9Bus().read32(address,ramValue,memory::CpuArm9);
+   const bool romOk=inSection&&fileOffset<0x02000000ull&&m.arm9Bus().read32(0x08000000u+uint32_t(fileOffset),romValue,memory::CpuArm9);
+   out<<"ARM9_STACK_LITERAL["<<std::dec<<i<<"] address=0x"<<std::hex<<std::setw(8)<<address;
+   if(inSection)out<<" file_offset=0x"<<std::setw(8)<<fileOffset;
+   if(romOk)out<<" ROM=0x"<<std::setw(8)<<romValue;else out<<" ROM=unreadable";
+   if(ramOk)out<<" RAM=0x"<<std::setw(8)<<ramValue;else out<<" RAM=unreadable";
+   out<<" MATCH="<<(romOk&&ramOk&&romValue==ramValue?1:0)<<"\n";
+  }
   if(frameCount_>=120&&top.first==0&&bottom.first==0){
    if(da&(1u<<7))out<<"STALL_SUMMARY=Force Blank still set in DISPCNT_A\n";
    else if(db&(1u<<7))out<<"STALL_SUMMARY=Force Blank still set in DISPCNT_B\n";

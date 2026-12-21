@@ -323,10 +323,11 @@ TEST_CASE("P16 ARM9 literal-pool LDR SP loads the three CRT stack banks and Thum
     put32(image, 0x200 + 0x0D4, 0xE3A0001Fu); // MOV r0, #System
     put32(image, 0x200 + 0x0D8, 0xE129F000u); // MSR CPSR_fc, r0
     put32(image, 0x200 + 0x0DC, 0xE59FD198u); // LDR sp, [pc, #0x198] -> 0x27C
-    put32(image, 0x200 + 0x0E0, 0xE59F0004u); // LDR r0, [pc, #4] -> Thumb entry | 1
-    put32(image, 0x200 + 0x0E4, 0xE12FFF10u); // BX r0
-    put32(image, 0x200 + 0x0E8, 0xE1A00000u); // NOP
-    put32(image, 0x200 + 0x0EC, 0x02000101u);
+    put32(image, 0x200 + 0x0E0, 0xE3A0E077u); // MOV lr, #0x77 in the System bank
+    put32(image, 0x200 + 0x0E4, 0xE59F0004u); // LDR r0, [pc, #4] -> Thumb entry | 1
+    put32(image, 0x200 + 0x0E8, 0xE12FFF10u); // BX r0
+    put32(image, 0x200 + 0x0EC, 0xE1A00000u); // NOP
+    put32(image, 0x200 + 0x0F0, 0x02000101u);
     put32(image, 0x200 + 0x274, 0x023FE000u); // __sp_irq
     put32(image, 0x200 + 0x278, 0x023FF000u); // __sp_svc
     put32(image, 0x200 + 0x27C, 0x023FD000u); // __sp_usr
@@ -350,6 +351,9 @@ TEST_CASE("P16 ARM9 literal-pool LDR SP loads the three CRT stack banks and Thum
     CHECK(value == 0x77u);
     CHECK(diagnostics.find("ARM9_LAST_FAULT=none") != std::string::npos);
     CHECK(diagnostics.find("ARM9_ABORT_ORIGIN_OPCODE=0x00000000") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[0] address=0x02000274 file_offset=0x00000474 ROM=0x023FE000 RAM=0x023FE000 MATCH=1") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[1] address=0x02000278 file_offset=0x00000478 ROM=0x023FF000 RAM=0x023FF000 MATCH=1") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_STACK_LITERAL[2] address=0x0200027C file_offset=0x0000047C ROM=0x023FD000 RAM=0x023FD000 MATCH=1") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
 }
