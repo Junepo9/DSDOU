@@ -78,10 +78,9 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   pushDiagnosticRing(history.instructions,history.instructionNext,history.instructionCount,trace.str());
  }
  if(state.r[13]!=beforeSp){
-  const uint32_t afterSp=state.r[13],afterCpsr=state.getCpsr();
-  const bool exceptionBankSwitch=(step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception)
-      &&((beforeCpsr^afterCpsr)&0x1Fu)!=0;
-  if(!exceptionBankSwitch){
+  const uint32_t afterSp=state.r[13];
+  const bool exceptionEntry=step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception;
+  if(!exceptionEntry){
    const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u);
    std::ostringstream trace;
    trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
@@ -89,7 +88,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
         <<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp;
    const std::string event=trace.str();
    pushDiagnosticRing(history.spChanges,history.spChangeNext,history.spChangeCount,event);
-   if(!mapped)history.lastBadSpChange=event;
+   if(!mapped&&history.lastBadSpChange.empty())history.lastBadSpChange=event;
   }
  }
  if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
