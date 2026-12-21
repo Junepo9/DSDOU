@@ -159,3 +159,25 @@ TEST_CASE("P17 DS9 rejects ARM7-only SoundBias while DS7 SWI 0D Sqrt remains ava
     CHECK(arm7.status == dsdou::bios::HleStatus::Handled);
     CHECK(registers[0] == 65535u);
 }
+
+
+TEST_CASE("P17 SoundBias HLE preserves upper register bits and accounts for r1 delay steps", "[p17][bios][sound][delay]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm7Bus();
+    REQUIRE(bus.write16(0x04000504u, 0xA120u, dsdou::memory::CpuArm7));
+    std::array<uint32_t, 16> registers{};
+    registers[0] = 0u; registers[1] = 5u;
+    auto result = dsdou::bios::BiosHle::execute(0x08u, registers, bus, dsdou::memory::CpuArm7, map.irqController());
+    REQUIRE(result.status == dsdou::bios::HleStatus::Handled);
+    CHECK(result.guestCycles == uint64_t(0x120u * 5u));
+    uint16_t bias = 0;
+    REQUIRE(bus.read16(0x04000504u, bias, dsdou::memory::CpuArm7));
+    CHECK(bias == 0xA000u);
+    registers[0] = 1u; registers[1] = 2u;
+    result = dsdou::bios::BiosHle::execute(0x08u, registers, bus, dsdou::memory::CpuArm7, map.irqController());
+    REQUIRE(result.status == dsdou::bios::HleStatus::Handled);
+    CHECK(result.guestCycles == uint64_t(0x200u * 2u));
+    REQUIRE(bus.read16(0x04000504u, bias, dsdou::memory::CpuArm7));
+    CHECK(bias == 0xA200u);
+}
