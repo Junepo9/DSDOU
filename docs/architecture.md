@@ -839,9 +839,9 @@ NDS numbering is not GBA numbering. GBATEK's DS7/DS9 summary distinguishes CPU a
 | 16 | Invalid | Diff8bitUnFilter | DS9 unimplemented |
 | 18 | Invalid | Diff16bitUnFilter | DS9 unimplemented |
 | 1A–1D | DS7 sine/pitch/volume/boot-proc helpers | Not available | Unimplemented |
-| 1F | CustomHalt | CustomPost | Unimplemented |
+| 1F | CustomHalt | CustomPost | DS7 subset: r2=80h IE/IF Halt; C0h Sleep stub |
 
-SWI 07 must not be called CustomHalt: it is NDS7 Sleep. NDS7 CustomHalt is 1F; NDS9 1F is CustomPost. The P19 SWI 07 stub returns deterministically instead of pausing host/emulated CPUs because lid, power-button, and full DS sleep/wake state are outside the current hardware model. This is a deliberate compatibility ceiling, not a claim of accurate sleep emulation. SWI 06 Halt remains a separate IE & IF wait path. GBATEK lists DS7 SWIs 01, 02, 0A, 16–19, and 1E as invalid; DS9 lists 01, 02, 07, 08, 0A, 17, and 19–1E as invalid. DS7/DS9 invalid-number behavior is not generalized into fake success; unsupported functions remain explicit faults.
+SWI 07 must not be called CustomHalt: it is NDS7 Sleep. NDS7 CustomHalt is 1F; NDS9 1F is CustomPost. The P19 SWI 07 stub returns deterministically instead of pausing host/emulated CPUs because lid, power-button, and full DS sleep/wake state are outside the current hardware model. This is a deliberate compatibility ceiling, not a claim of accurate sleep emulation. SWI 06 Halt remains a separate IE & IF wait path. DS7 CustomHalt (SWI 1F) uses the low byte of r2: 80h enters the same IE & IF wait/wake path independent of IME; C0h is the Sleep mode and currently returns immediately because sleep wake sources are not modeled. Reserved modes fail closed. NDS9 SWI 1F is CustomPost and remains unsupported. GBATEK lists DS7 SWIs 01, 02, 0A, 16–19, and 1E as invalid; DS9 lists 01, 02, 07, 08, 0A, 17, and 19–1E as invalid. DS7/DS9 invalid-number behavior is not generalized into fake success; unsupported functions remain explicit faults.
 
 ### ARMv5TE / ARMv4T interworking
 
