@@ -1,5 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include "emulator.h"
+#include "bios/bios_hle.h"
+#include "cpu/interpreter/interpreter.h"
+#include "loader/homebrew_loader.h"
+#include "memory/ds_memory_map.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include <cstdint>
 #include <vector>
@@ -56,4 +60,96 @@ TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid AR
     REQUIRE(diagnostics.find("pc=0x2000020 opcode=0xB570 mode=0x13 sp=0xB003D00 thumb=1") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
+}
+
+
+namespace {
+std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb) {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    image.resize(0x8010, 0);
+    put32(image, 0x34, thumb ? 0x03800001u : 0x03800000u);
+    put32(image, 0x38, 0x03800000u);
+    put32(image, 0x3C, thumb ? 8u : 16u);
+    put32(image, 0x80, uint32_t(image.size()));
+    if (thumb) {
+        put16(image, 0x8000, 0x2001u); // MOVS r0,#1
+        put16(image, 0x8002, 0x2103u); // MOVS r1,#3
+        put16(image, 0x8004, 0xDF08u); // SWI SoundBias
+        put16(image, 0x8006, 0xE7FEu); // B .
+    } else {
+        put32(image, 0x8000, 0xE3A00001u); // MOV r0,#1
+        put32(image, 0x8004, 0xE3A01003u); // MOV r1,#3
+        put32(image, 0x8008, 0xEF080000u); // SWI 08
+        put32(image, 0x800C, 0xEAFFFFFEu); // B .
+    }
+    put16(image, 0x15E, crc16(image.data(), 0x15E));
+    return image;
+}
+}
+
+TEST_CASE("P17 loader detects 0B00 stack literals and ARM9 Thumb PUSH/POP use isolated backing", "[p17][arm9][stack][compat]") {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    put32(image, 0x20, 0x200); put32(image, 0x24, 0x020000A0u);
+    put32(image, 0x28, 0x02000000u); put32(image, 0x2C, 0x300u);
+    put32(image, 0x200 + 0x274, 0x0B003E00u);
+    put32(image, 0x200 + 0x278, 0x0B003F00u);
+    put32(image, 0x200 + 0x27C, 0x0B003D00u);
+    dsdou::loader::HomebrewMachine machine;
+    REQUIRE(dsdou::loader::loadHomebrewImage(image.data(), image.size(), machine));
+    auto& bus = machine.arm9Bus();
+    REQUIRE(bus.write16(0x02000000u, 0xB570u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write16(0x02000002u, 0xBD70u, dsdou::memory::CpuArm9));
+    auto& cpu = machine.arm9;
+    cpu.setThumbMode(true); cpu.r[15] = 0x02000000u; cpu.r[13] = 0x0B003D00u;
+    cpu.r[4] = 0x44444444u; cpu.r[5] = 0x55555555u; cpu.r[6] = 0x66666666u; cpu.r[14] = 0x02000020u;
+    const auto push = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(push.status == dsdou::cpu::interp::StepStatus::Ok);
+    CHECK(cpu.r[13] == 0x0B003CF0u);
+    uint32_t value = 0;
+    REQUIRE(bus.read32(0x0B003CF0u, value, dsdou::memory::CpuArm9)); CHECK(value == 0x44444444u);
+    REQUIRE(bus.read32(0x0B003CF4u, value, dsdou::memory::CpuArm9)); CHECK(value == 0x55555555u);
+    REQUIRE(bus.read32(0x0B003CF8u, value, dsdou::memory::CpuArm9)); CHECK(value == 0x66666666u);
+    REQUIRE(bus.read32(0x0B003CFCu, value, dsdou::memory::CpuArm9)); CHECK(value == 0x02000020u);
+    cpu.r[4] = cpu.r[5] = cpu.r[6] = 0; cpu.r[15] = 0x02000002u;
+    const auto pop = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(pop.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.r[4] == 0x44444444u); CHECK(cpu.r[5] == 0x55555555u); CHECK(cpu.r[6] == 0x66666666u);
+    CHECK(cpu.r[13] == 0x0B003D00u); CHECK(cpu.currentPc() == 0x02000020u);
+}
+
+TEST_CASE("P17 ARM7 ARM SWI 08 executes SoundBias and exposes SOUNDBIAS readback", "[p17][bios][arm7][arm]") {
+    auto image = makeArm7SoundBiasImage(false);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init()); REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics(); INFO(diagnostics);
+    CHECK(diagnostics.find("SOUNDBIAS=0x0200") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("ARM7 pc=0x00000008") == std::string::npos);
+    emulator.stop(); emulator.shutdown();
+}
+
+TEST_CASE("P17 ARM7 Thumb SWI 08 executes SoundBias and continues", "[p17][bios][arm7][thumb]") {
+    auto image = makeArm7SoundBiasImage(true);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init()); REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics(); INFO(diagnostics);
+    CHECK(diagnostics.find("SOUNDBIAS=0x0200") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("halted=0") != std::string::npos);
+    emulator.stop(); emulator.shutdown();
+}
+
+TEST_CASE("P17 DS9 rejects ARM7-only SoundBias while DS7 SWI 0D Sqrt remains available", "[p17][bios][swi-table]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    std::array<uint32_t, 16> registers{};
+    registers[0] = 0xFFFFFFFEu;
+    auto arm9 = dsdou::bios::BiosHle::execute(0x08u, registers, map.arm9Bus(), dsdou::memory::CpuArm9, map.irqController());
+    CHECK(arm9.status == dsdou::bios::HleStatus::Unimplemented);
+    registers[0] = 0xFFFFFFFEu;
+    auto arm7 = dsdou::bios::BiosHle::execute(0x0Du, registers, map.arm7Bus(), dsdou::memory::CpuArm7, map.irqController());
+    CHECK(arm7.status == dsdou::bios::HleStatus::Handled);
+    CHECK(registers[0] == 65535u);
 }
