@@ -81,7 +81,7 @@ P16 addresses two device-trace findings without changing the CPU interpreter's P
 
 ## P17 ARM9 homebrew stack compatibility and ARM7 SoundBias
 
-Anguna's source ROM and loaded RAM both contain 0x0B003E00/0x0B003F00/0x0B003D00. The DS hardware map does not define 0x0B000000 as ordinary RAM; P17 therefore adds a non-hardware compatibility window only when the first 4 KiB of the ARM9 CRT section contains an aligned 0x0B00xxxx literal. The window has a separate 1 MiB backing and does not alias Main RAM or alter the standard GBA Slot ROM/RAM mapping. Android logs and diagnostics identify when this mapping is active.
+Anguna's source ROM and loaded RAM both contain 0x0B003E00/0x0B003F00/0x0B003D00. The DS hardware map does not define 0x0B000000 as ordinary RAM; P17 therefore adds a non-hardware compatibility window only when one of the CRT stack-bank literal slots at ARM9 section offsets 0x274, 0x278, or 0x27C contains an aligned 0x0B00xxxx pointer. The window has a separate 1 MiB backing and does not alias Main RAM or alter the standard GBA Slot ROM/RAM mapping. Android logs and diagnostics identify when this mapping is active.
 
 The diagnostic snapshot also includes SOUNDBIAS readback, ARM9 compatibility-stack enablement, Engine A/B BG0–BG3 control words, and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization. The register reads follow the DS I/O map: VRAMCNT_A–G at 0x04000240–0x04000246, WRAMCNT at 0x04000247, then VRAMCNT_H/I at 0x04000248/0x04000249.
 
