@@ -39,6 +39,7 @@ private:
  std::string lastFault_,lastFaultArm9_,lastFaultArm7_;
  uint32_t exceptionVectorArm9_=0,exceptionVectorArm7_=0;
  AbortOriginDiagnostic abortArm9_{},abortArm7_{};
+  std::string lastSpChangeArm9_,lastSpChangeArm7_;
  std::string romSha256_;
  uint64_t lastBackupFlushFrame_=0;
  bool failStartLocked(std::string message);
