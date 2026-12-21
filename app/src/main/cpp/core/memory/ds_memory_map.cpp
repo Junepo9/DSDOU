@@ -347,7 +347,7 @@ DsMemoryMap::DsMemoryMap(){
   [this](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000500u,2,v);});
  arm7Mmio_.registerRegister(0x504,MmioWidth16,MmioArm7,true,false,
   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=soundBias_;return true;},
-  [this](unsigned,uint32_t,AccessKind,uint32_t v){soundBias_=uint16_t((soundBias_&0xFC00u)|(v&0x03FFu));return true;});
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){soundBias_=uint16_t(v);return true;});
 
  arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
