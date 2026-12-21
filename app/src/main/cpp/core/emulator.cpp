@@ -11,6 +11,12 @@
 #include <utility>
 namespace dsdou {
 namespace {
+template<std::size_t N>
+void pushDiagnosticRing(std::array<std::string,N>& entries,std::size_t& next,std::size_t& count,std::string value){
+ entries[next]=std::move(value);
+ next=(next+1)%N;
+ if(count<N)++count;
+}
 template<class CpuState>
 bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind access,
                   interrupts::CpuId id, interrupts::IrqController& irq) {
@@ -31,7 +37,7 @@ bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind ac
 }
 template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
- interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin,std::string&spChange){
+ interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin,CpuDiagnosticHistory&history){
  auto&irq=map.irqController();
  if(halted)return 1;
  if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
@@ -64,10 +70,27 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  ++instructions;
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13];
  const auto step=cpu::interp::stepArm(state,bus,access);
+ {
+  std::ostringstream trace;
+  trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
+       <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" sp=0x"<<beforeSp
+       <<" thumb="<<((beforeCpsr>>5)&1u);
+  pushDiagnosticRing(history.instructions,history.instructionNext,history.instructionCount,trace.str());
+ }
  if(state.r[13]!=beforeSp){
-  const uint32_t afterSp=state.r[13];
-  const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u);
-  if(!mapped){std::ostringstream trace;trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw<<" cpsr=0x"<<beforeCpsr<<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp;spChange=trace.str();}
+  const uint32_t afterSp=state.r[13],afterCpsr=state.getCpsr();
+  const bool exceptionBankSwitch=(step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception)
+      &&((beforeCpsr^afterCpsr)&0x1Fu)!=0;
+  if(!exceptionBankSwitch){
+   const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u);
+   std::ostringstream trace;
+   trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
+        <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" thumb="<<((beforeCpsr>>5)&1u)
+        <<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp;
+   const std::string event=trace.str();
+   pushDiagnosticRing(history.spChanges,history.spChangeNext,history.spChangeCount,event);
+   if(!mapped)history.lastBadSpChange=event;
+  }
  }
  if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
   const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
@@ -119,7 +142,7 @@ void Emulator::shutdown(){
   lastError_="Could not flush cartridge save during shutdown.";
  scheduler_.reset();machine_.reset();frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
- arm9Instructions_=arm7Instructions_=0;lastSpChangeArm9_.clear();lastSpChangeArm7_.clear();framebuffer_=gpu::Framebuffer{};initialized_=false;
+ arm9Instructions_=arm7Instructions_=0;arm9History_={};arm7History_={};framebuffer_=gpu::Framebuffer{};initialized_=false;
 }
 bool Emulator::start(const std::string&path){
  if(path.empty()){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM path is empty.");}
@@ -161,7 +184,8 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
   lastError_="Could not flush the previous cartridge save before replacing it.";return false;
  }
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
- romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};lastSpChangeArm9_.clear();lastSpChangeArm7_.clear();
+ romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};
+ arm9History_={};arm7History_={};arm9History_.resetSp=machine_->arm9.r[13];arm7History_.resetSp=machine_->arm7.r[13];
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
@@ -204,8 +228,8 @@ std::uint32_t Emulator::runFrame(){
  uint64_t pairs=0;
  while(map.displayTiming().completedFrames()<target&&pairs++<kMaxPairsPerFrame){
   scheduler_->stepInstructionPair(
-   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,waitForHaltArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_,lastSpChangeArm9_);},
-   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,waitForHaltArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_,lastSpChangeArm7_);}
+   [&]{return executeCpu(machine_->arm9,map.arm9Bus(),memory::CpuArm9,interrupts::CpuId::Arm9,map,waitArm9_,waitMaskArm9_,waitForHaltArm9_,haltArm9_,arm9Instructions_,lastFault_,lastFaultArm9_,exceptionVectorArm9_,abortArm9_,arm9History_);},
+   [&]{return executeCpu(machine_->arm7,map.arm7Bus(),memory::CpuArm7,interrupts::CpuId::Arm7,map,waitArm7_,waitMaskArm7_,waitForHaltArm7_,haltArm7_,arm7Instructions_,lastFault_,lastFaultArm7_,exceptionVectorArm7_,abortArm7_,arm7History_);}
   );
  }
  if(map.displayTiming().completedFrames()<target){
@@ -250,13 +274,27 @@ std::string Emulator::debugDiagnostics()const{
  out<<"top_nonblack="<<std::dec<<top.first<<" bottom_nonblack="<<bottom.first<<std::hex<<" top_left=0x"<<std::setw(8)<<(framebuffer_.pixels.empty()?0u:framebuffer_.pixels.front())<<" bottom_left=0x"<<std::setw(8)<<(framebuffer_.bottomPixels.empty()?0u:framebuffer_.bottomPixels.front())<<" framebuffer_hash=0x"<<std::setw(16)<<(top.second^(bottom.second+0x9E3779B97F4A7C15ull))<<"\n";
  if(machine_&&machine_->memoryMap){
   auto&m=*machine_->memoryMap;const auto&h=machine_->header;
-  out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
+  out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_for_halt="<<waitForHaltArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
   out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()
      <<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()
      <<" instructions="<<std::dec<<arm7Instructions_<<" halted="<<haltArm7_<<" waiting="<<waitArm7_
-     <<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
-  out<<"ARM9_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm9_.empty()?"none":lastSpChangeArm9_)<<"\n";
-  out<<"ARM7_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm7_.empty()?"none":lastSpChangeArm7_)<<"\n";
+     <<" wait_for_halt="<<waitForHaltArm7_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
+  out<<"ARM9_LAST_BAD_SP_CHANGE="<<(arm9History_.lastBadSpChange.empty()?"none":arm9History_.lastBadSpChange)<<"\n";
+  out<<"ARM7_LAST_BAD_SP_CHANGE="<<(arm7History_.lastBadSpChange.empty()?"none":arm7History_.lastBadSpChange)<<"\n";
+  auto emitHistory=[&](const char*name,const CpuDiagnosticHistory&history){
+   out<<name<<"_RESET_SP=0x"<<std::setw(8)<<history.resetSp<<"\n";
+   out<<name<<"_SP_CHANGE_RING count="<<std::dec<<history.spChangeCount<<"\n"<<std::hex;
+   for(std::size_t i=0;i<history.spChangeCount;++i){
+    const std::size_t index=(history.spChangeNext+history.spChanges.size()-history.spChangeCount+i)%history.spChanges.size();
+    out<<name<<"_SP_CHANGE["<<std::dec<<i<<"]="<<history.spChanges[index]<<"\n"<<std::hex;
+   }
+   out<<name<<"_INSTRUCTION_TRACE count="<<std::dec<<history.instructionCount<<"\n"<<std::hex;
+   for(std::size_t i=0;i<history.instructionCount;++i){
+    const std::size_t index=(history.instructionNext+history.instructions.size()-history.instructionCount+i)%history.instructions.size();
+    out<<name<<"_TRACE["<<std::dec<<i<<"]="<<history.instructions[index]<<"\n"<<std::hex;
+   }
+  };
+  emitHistory("ARM9",arm9History_);emitHistory("ARM7",arm7History_);
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);

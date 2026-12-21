@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P14 — CI-verified Android glass UI, aspect-fit dual-screen viewport, BIOS IRQ wait/handler ordering, and expanded ARM9/ARM7 diagnostics. P0–P13 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P15 — CI-verified ARM9/ARM7 instruction and SP-change history, exception-safe SP diagnostics, and ARM7 Halt/IntrWait wake regression coverage. P0–P14 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -455,3 +455,14 @@ The visual treatment uses platform-native translucent surfaces and gradients; it
 4. Tap DIAG and use Copy or Share. Include `ARM9_LAST_BAD_SP_CHANGE`, `ARM7_LAST_BAD_SP_CHANGE`, all `ARM9_ABORT_ORIGIN_*` fields, `ARM7 waiting` / `wait_mask`, ARM7 IRQ `IE` / `IME` / `IF`, `DISPCNT_A`, `MASTER_BRIGHT_A`, `top_nonblack`, and `framebuffer_hash` in the report.
 5. Verify the D-pad, A/B/X/Y, L/R, Select/Start, and bottom-screen touch input; then test Pause, Resume, Stop, Test Pattern, and Copy/Share diagnostics.
 6. Report whether both emulated screens are visibly rendered. A green CI build and successful Surface lock/post counters do not establish physical display visibility.
+
+
+### P15 CPU/BIOS diagnostics
+
+- The loader's ARM9 homebrew reset SP is recorded separately from guest SP writes.
+- Each CPU retains the last 16 guest-visible SP changes and the last 64 executed instructions (PC, opcode, pre-instruction mode, SP, and Thumb state). Both rings are included in the diagnostics text and exported `diag.txt`.
+- Exception-entry banked-SP changes are excluded from the guest SP-change ring. A bad guest SP event remains visible as `ARM9_LAST_BAD_SP_CHANGE` / `ARM7_LAST_BAD_SP_CHANGE` and is not overwritten by Abort-mode stack selection.
+- ARM7 Halt wakes on `IE & IF` regardless of IME; Halt does not acknowledge IF. IntrWait sets IME and acknowledges the selected interrupt through the BIOS wait flags and IF W1C path.
+- Synthetic Catch2 cases cover an ARM9 LDR-to-SP followed by an aborting PUSH, ARM7 Halt with IE=5/IF=5/IME=0, and ARM7 IntrWait with the same enabled interrupt mask.
+
+**Important:** The synthetic SP test verifies that the diagnostic identifies the guest instruction which loads an invalid SP. It does not establish which instruction in the user's Anguna image loads `0x0B003D00`; the next device trace is required before changing loader, CPU, or memory-map behavior.

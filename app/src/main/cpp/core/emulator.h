@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -10,6 +11,13 @@
 #include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
 struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0;std::string accessType="none";};
+struct CpuDiagnosticHistory {
+ std::array<std::string,16> spChanges{};
+ std::array<std::string,64> instructions{};
+ std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0;
+ uint32_t resetSp=0;
+ std::string lastBadSpChange;
+};
 class Emulator final {
 public:
  Emulator()=default;~Emulator();
@@ -39,7 +47,7 @@ private:
  std::string lastFault_,lastFaultArm9_,lastFaultArm7_;
  uint32_t exceptionVectorArm9_=0,exceptionVectorArm7_=0;
  AbortOriginDiagnostic abortArm9_{},abortArm7_{};
-  std::string lastSpChangeArm9_,lastSpChangeArm7_;
+  CpuDiagnosticHistory arm9History_{},arm7History_{};
  std::string romSha256_;
  uint64_t lastBackupFlushFrame_=0;
  bool failStartLocked(std::string message);

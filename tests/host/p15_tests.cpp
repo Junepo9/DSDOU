@@ -37,8 +37,9 @@ TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid AR
     const auto diagnostics = emulator.debugDiagnostics();
     INFO(diagnostics);
     REQUIRE(diagnostics.find("ARM9_RESET_SP=0x02400000") != std::string::npos);
-    REQUIRE(diagnostics.find("ARM9_SP_CHANGE_RING") != std::string::npos);
-    REQUIRE(diagnostics.find("pc=0x2000000 opcode=0xE59FD004 old_sp=0x2400000 new_sp=0xB003D00") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_SP_CHANGE_RING count=1") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_LAST_BAD_SP_CHANGE=pc=0x2000000 opcode=0xE59FD004") != std::string::npos);
+    REQUIRE(diagnostics.find("pc=0x2000000 opcode=0xE59FD004 mode=0x13 thumb=0 old_sp=0x2400000 new_sp=0xB003D00") != std::string::npos);
     REQUIRE(diagnostics.find("ARM9_INSTRUCTION_TRACE") != std::string::npos);
     REQUIRE(diagnostics.find("pc=0x2000004 opcode=0xE92D400F mode=0x13 sp=0xB003D00") != std::string::npos);
     emulator.stop();

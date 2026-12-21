@@ -205,6 +205,22 @@ TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq]
     emulator.shutdown();
 }
 
+TEST_CASE("P15 ARM7 IntrWait with IE=5 resumes and keeps BIOS IME enabled", "[p15][irq][bios][intrwait]") {
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x04, 5u, 0x28u);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    REQUIRE(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000001") != std::string::npos);
+    REQUIRE(diagnostics.find("halted=0 waiting=0") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    REQUIRE(emulator.debugArm7Instructions() > 100u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
 TEST_CASE("P13 BIOS IRQ dispatch calls an installed ARM7 handler on a mapped IRQ stack", "[p13][irq][bios][handler]") {
     auto image = makeArm7ThumbVblankWaitImage(true);
     dsdou::Emulator emulator;

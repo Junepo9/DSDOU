@@ -1,8 +1,8 @@
-# DSDOU architecture (P13)
+# DSDOU architecture (P15)
 
-## Current milestone: P13 homebrew startup, BIOS SWI and IRQ execution
+## Current milestone: P15 CPU history and BIOS wait diagnostics
 
-P0–P12 remain complete and closed. P13 adds valid ARM9/ARM7 banked stack profiles, Thumb BIOS SWI dispatch, BIOS IRQ handler/HLE wake behavior, ARM9 DTCM BIOS bookkeeping, and original abort-state diagnostics. Latest implementation verification is [CI run #638](https://github.com/Junepo9/DSDOU/actions/runs/50632637670): 4,463 assertions in 250 test cases, plus the Android arm64 debug APK build. Physical Android 10 validation remains pending user observation.
+P0–P14 remain complete and closed. P15 adds bounded ARM9/ARM7 instruction traces and SP-change rings, records the reset SP separately, and suppresses exception-entry banked-SP changes from guest SP diagnostics. It also adds synthetic coverage for ARM7 Halt wake with IE=5/IF=5/IME=0 and IntrWait with IME enabled. Physical Android 10 Anguna validation remains pending the next user retest.
 
 ## Historical P10–P12 architecture
 
@@ -779,3 +779,12 @@ The Android presentation shell arranges the 256×384 dual-screen SurfaceView ins
 The diagnostics modal is scrollable, bottom-aligned, and exposes Copy/Share. Native snapshots include both CPU state lines plus `ARM9_LAST_BAD_SP_CHANGE` and `ARM7_LAST_BAD_SP_CHANGE`, preserving abort-origin, IRQ, display, framebuffer and Surface presentation fields.
 
 BIOS IntrWait/VBlankIntrWait gives the enabled IRQ dispatcher first opportunity to enter an installed guest handler. Only after dispatch has had that opportunity does the wait path evaluate BIOS check flags or enabled pending IF bits. This ordering prevents direct IF wake from skipping an installed handler, while still permitting a wait to resume when IME is clear. The P13 installed ARM7 handler fixture guards this ordering.
+
+
+## P15 CPU diagnostic history and BIOS wait semantics
+
+Each CPU keeps a 16-entry ring of guest-visible SP changes and a 64-entry ring of executed instructions. The instruction records contain the pre-instruction PC, opcode, mode, SP, and Thumb state. Diagnostics print entries in chronological order, plus the ARM9/ARM7 reset SP and the most recent invalid SP change. Abort/SWI exception-entry bank switching is intentionally excluded from the SP-write ring so the Abort-mode banked SP cannot replace the guest instruction that loaded an invalid stack pointer.
+
+The ARM7 BIOS Halt path uses the documented `IE & IF` wake condition independent of IME and preserves IF on return. IntrWait force-enables IME, waits for its selected BIOS interrupt flags, and acknowledges the selected IF bits using write-one-to-clear semantics. These are distinct BIOS contracts; a synthetic Halt test verifies IE=5, IF=5, IME=0, while a separate IntrWait test verifies IME is enabled and ARM7 resumes.
+
+The trace ring is intentionally bounded and records the most recent 64 instructions, not a complete execution log. The SP-change ring preserves the first observed invalid SP-setting instruction as the most recent bad-SP event. The actual Anguna SP origin remains undetermined until the device diagnostic is collected.
