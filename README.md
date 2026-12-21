@@ -81,7 +81,7 @@ P16 addresses two device-trace findings without changing the CPU interpreter's P
 
 The P16 CI trace and synthetic fixture do not contain Anguna's ROM. The supplied Android trace alone shows that RAM contained 0x0B003E00/0x0B003F00/0x0B003D00; it does not establish whether the ROM itself contains those values. Do not redirect 0x0B000000 to main RAM: that address range is not a defined DS main-memory region. Use the new ROM/RAM literal probes on the Android 10 retest. If source ROM and loaded RAM both report 0x0B00xxxx, the bad pointer values are in the input ROM's literal pool; if source and RAM differ, the result identifies a loader/mapping discrepancy to investigate.
 
-The diagnostic snapshot also includes Engine A/B BG0–BG3 control words and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization.
+The diagnostic snapshot also includes Engine A/B BG0–BG3 control words and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization. The register reads follow the DS I/O map: VRAMCNT_A–G at 0x04000240–0x04000246, WRAMCNT at 0x04000247, then VRAMCNT_H/I at 0x04000248/0x04000249.
 
 ## P11 runtime diagnostics and presentation test
 
