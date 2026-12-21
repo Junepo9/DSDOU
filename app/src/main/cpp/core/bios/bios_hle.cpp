@@ -107,6 +107,19 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
     case 0x06:
         return irq.pendingEnabled(cpu) ? HleResult{HleStatus::Handled, 0}
                                        : HleResult{HleStatus::Waiting, 0};
+    case 0x08: { // NDS7 SoundBias; absent from the NDS9 BIOS.
+        if (cpu != interrupts::CpuId::Arm7) return {HleStatus::Unimplemented, 0};
+        uint16_t current = 0;
+        if (!bus.read16(0x04000504u, current, access)) return {HleStatus::InvalidMemory, 0};
+        const uint16_t target = r[0] == 0 ? 0u : 0x0200u;
+        const uint16_t next = uint16_t((current & 0xFC00u) | target);
+        if (!bus.write16(0x04000504u, next, access)) return {HleStatus::InvalidMemory, 0};
+        const uint64_t oldBias = current & 0x03FFu;
+        const uint64_t distance = oldBias > target ? oldBias - target : target - oldBias;
+        // r1 is the deterministic delay count per bias step. The final register
+        // value is applied immediately; guest scheduler time accounts for the delay.
+        return {HleStatus::Handled, std::min<uint64_t>(distance * uint64_t(r[1]), UINT32_MAX)};
+    }
     case 0x09: {
         const int32_t numerator = static_cast<int32_t>(r[0]);
         const int32_t denominator = static_cast<int32_t>(r[1]);
