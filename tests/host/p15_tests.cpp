@@ -341,3 +341,21 @@ TEST_CASE("P19 ARM9 rejects DS7-only SWI 07 while ARM7 accepts it", "[p19][bios]
     CHECK(arm7.status == dsdou::bios::HleStatus::Handled);
     CHECK(arm9.status == dsdou::bios::HleStatus::Unimplemented);
 }
+
+
+TEST_CASE("P19 ARM7 ARMv4T Thumb POP PC does not interwork on bit zero", "[p19][arm7][interworking]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm7Bus();
+    REQUIRE(bus.write16(0x03800000u, 0xBD00u, dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(0x03801000u, 0x02000141u, dsdou::memory::CpuArm7));
+    dsdou::cpu::Arm7State cpu;
+    cpu.setMode(dsdou::cpu::ProcessorMode::System);
+    cpu.setThumbMode(true);
+    cpu.r[13] = 0x03801000u;
+    cpu.r[15] = 0x03800000u;
+    const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.currentPc() == 0x02000140u);
+    CHECK(cpu.cpsr.t());
+}
