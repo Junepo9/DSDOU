@@ -311,7 +311,10 @@ std::string Emulator::debugDiagnostics()const{
   out<<"BG0CNT_A=0x"<<std::setw(4)<<bgA[0]<<" BG1CNT_A=0x"<<std::setw(4)<<bgA[1]<<" BG2CNT_A=0x"<<std::setw(4)<<bgA[2]<<" BG3CNT_A=0x"<<std::setw(4)<<bgA[3]
      <<" BG0CNT_B=0x"<<std::setw(4)<<bgB[0]<<" BG1CNT_B=0x"<<std::setw(4)<<bgB[1]<<" BG2CNT_B=0x"<<std::setw(4)<<bgB[2]<<" BG3CNT_B=0x"<<std::setw(4)<<bgB[3]<<"\n";
   uint8_t vramCnt[9]{};
-  for(unsigned i=0;i<9;++i)m.arm9Bus().read8(0x04000240u+i,vramCnt[i],memory::CpuArm9);
+  for(unsigned i=0;i<9;++i){
+   const uint32_t address=0x04000240u+i+(i>=7u?1u:0u);
+   m.arm9Bus().read8(address,vramCnt[i],memory::CpuArm9);
+  }
   out<<"VRAMCNT_A=0x"<<std::setw(2)<<unsigned(vramCnt[0])<<" VRAMCNT_B=0x"<<std::setw(2)<<unsigned(vramCnt[1])
      <<" VRAMCNT_C=0x"<<std::setw(2)<<unsigned(vramCnt[2])<<" VRAMCNT_D=0x"<<std::setw(2)<<unsigned(vramCnt[3])
      <<" VRAMCNT_E=0x"<<std::setw(2)<<unsigned(vramCnt[4])<<" VRAMCNT_F=0x"<<std::setw(2)<<unsigned(vramCnt[5])

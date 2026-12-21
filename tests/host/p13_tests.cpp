@@ -294,8 +294,8 @@ TEST_CASE("P16 ARM7 VBlankIntrWait resumes after IRQ handler switches directly t
     REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));
     CHECK(marker == 0x55u);
     CHECK(diagnostics.find("halted=0 waiting=0") != std::string::npos);
-    CHECK(diagnostics.find("ARM7 mode=0x1F") != std::string::npos);
-    CHECK(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000001") != std::string::npos);
+    CHECK(diagnostics.find(" mode=0x1F") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000001 IF=0x00000000 pending=0x00000000") != std::string::npos);
     CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
