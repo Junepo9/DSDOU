@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P16 — ARM7 BIOS wait continuation after guest IRQ handlers switch directly to System/User mode, plus ARM9 cartridge-ROM-vs-loaded-RAM stack-literal diagnostics and synthetic LDR SP/Thumb PUSH coverage. P0–P15 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P17 — isolated ARM9 0x0B00xxxx homebrew stack compatibility and ARM7 DS BIOS SoundBias SWI 08, with CPU-specific SWI availability and synthetic Catch2 coverage. P0–P16 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -70,7 +70,7 @@ Confirm a matching `.sav` file appears. A ROM that never writes save data is not
 
 The repository's synthetic Catch2/JNI smoke fixture is test data, not a downloadable ROM and not a substitute for a user-supplied homebrew image.
 
-## P16 ARM9 literal pool and ARM7 BIOS wait continuation
+## P17 ARM9 homebrew stack compatibility and ARM7 SoundBias
 
 P16 addresses two device-trace findings without changing the CPU interpreter's PC-relative LDR implementation, ROM section-copy path, scheduler, audio timing, rendering, or save behavior.
 
@@ -79,9 +79,15 @@ P16 addresses two device-trace findings without changing the CPU interpreter's P
 - The ARM7 BIOS wait path still enables IME for IntrWait/VBlankIntrWait, polls the BIOS IRQ check word, and acknowledges selected IF flags. After a guest IRQ handler has acknowledged its flags, updated the BIOS check word, and switched directly to System/User mode with CPSR, the wait path now resumes at that handler's current continuation PC rather than attempting an invalid Supervisor-mode SWI return. Normal Supervisor-mode SWI returns retain the existing return path.
 - Halt semantics are unchanged: it wakes from enabled IE & IF independently of IME and does not clear IF itself. Existing P0–P15 tests remain in the host suite.
 
-The P16 CI trace and synthetic fixture do not contain Anguna's ROM. The supplied Android trace alone shows that RAM contained 0x0B003E00/0x0B003F00/0x0B003D00; it does not establish whether the ROM itself contains those values. Do not redirect 0x0B000000 to main RAM: that address range is not a defined DS main-memory region. Use the new ROM/RAM literal probes on the Android 10 retest. If source ROM and loaded RAM both report 0x0B00xxxx, the bad pointer values are in the input ROM's literal pool; if source and RAM differ, the result identifies a loader/mapping discrepancy to investigate.
+Anguna's source ROM and loaded RAM both contain 0x0B003E00/0x0B003F00/0x0B003D00. The DS hardware map does not define 0x0B000000 as ordinary RAM; P17 therefore adds a non-hardware compatibility window only when the first 4 KiB of the ARM9 CRT section contains an aligned 0x0B00xxxx literal. The window has a separate 64 KiB backing and does not alias Main RAM or alter the standard GBA Slot ROM/RAM mapping. Android logs and diagnostics identify when this mapping is active.
 
-The diagnostic snapshot also includes Engine A/B BG0–BG3 control words and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization. The register reads follow the DS I/O map: VRAMCNT_A–G at 0x04000240–0x04000246, WRAMCNT at 0x04000247, then VRAMCNT_H/I at 0x04000248/0x04000249.
+The diagnostic snapshot also includes SOUNDBIAS readback, ARM9 compatibility-stack enablement, Engine A/B BG0–BG3 control words, and VRAMCNT A–I so the retest can show whether execution proceeds from the main ARM9 PUSH into display/VRAM initialization. The register reads follow the DS I/O map: VRAMCNT_A–G at 0x04000240–0x04000246, WRAMCNT at 0x04000247, then VRAMCNT_H/I at 0x04000248/0x04000249.
+
+### P17 BIOS compatibility details
+
+- DS7 SWI 08 is SoundBias: r0 selects 0x000 or 0x200, r1 supplies the deterministic delay count per bias step, and the HLE updates ARM7-visible SOUNDBIAS at 0x04000504 while preserving its upper six bits. The compatibility model applies the final value immediately and accounts for `abs(old_bias-new_bias) * r1` guest scheduler cycles; it does not emulate per-step hardware writes or host sleeps.
+- SWI 0D remains Sqrt on DS7 and DS9. DS9 SWI 08 is explicitly Unimplemented; unsupported CPU/SWI combinations remain fail-closed.
+- The synthetic P17 stack test verifies Thumb PUSH/POP to separate 0x0B000000 compatibility RAM. Scheduler event order, audio generation, framebuffer golden hashes, and `startImage`/`start(path)` semantics remain unchanged.
 
 ## P11 runtime diagnostics and presentation test
 
