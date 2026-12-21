@@ -117,7 +117,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
-   waiting=true;waitForHalt=swi==0x06;waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
+   waiting=true;waitForHalt=swi==0x06||(swi==0x1F&&(state.r[2]&0xC0u)==0x80u);waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
    state.banked.spsr_svc&=~(1u<<7);
    exceptionVector=0;
    return std::max(1u,step.cycles);
