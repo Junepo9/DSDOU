@@ -63,7 +63,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  if(hasOutOfRangeStackLiteral){
   if(!candidate.memoryMap->enableHomebrewStackCompatibility())
    return fail(LoaderError::MemoryMapFailure,"Could not map isolated ARM9 homebrew compatibility stack window");
-  const char*warning="ARM9 homebrew compatibility: detected aligned 0x0B00xxxx stack literal; mapped isolated 64 KiB backing at 0x0B000000.";
+  const char*warning="ARM9 homebrew compatibility: detected aligned 0x0B00xxxx stack literal; mapped isolated 1 MiB backing at 0x0B000000.";
 #if defined(__ANDROID__)
   __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","%s",warning);
 #endif
