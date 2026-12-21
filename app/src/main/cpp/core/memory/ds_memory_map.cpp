@@ -370,6 +370,7 @@ DsMemoryMap::DsMemoryMap(){
 }
 DsMemoryMap::~DsMemoryMap()=default;
 bool DsMemoryMap::enableHomebrewStackCompatibility(){
+ if(!ready_)return false;
  if(homebrewCompatStack_)return true;
  auto backing=std::make_shared<RamRegion>(0x100000u);
  if(!arm9_.map(0x0B000000u,backing))return false;
