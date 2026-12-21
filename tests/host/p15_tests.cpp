@@ -88,6 +88,11 @@ std::vector<uint8_t> makeArm7SoundBiasImage(bool thumb) {
 }
 
 TEST_CASE("P17 loader detects 0B00 stack literals and ARM9 Thumb PUSH/POP use isolated backing", "[p17][arm9][stack][compat]") {
+    auto standardImage = dsdou::testdata::makeSyntheticHomebrewImage();
+    dsdou::loader::HomebrewMachine standardMachine;
+    REQUIRE(dsdou::loader::loadHomebrewImage(standardImage.data(), standardImage.size(), standardMachine));
+    uint32_t untouched = 0;
+    CHECK_FALSE(standardMachine.arm9Bus().read32(0x0B003D00u, untouched, dsdou::memory::CpuArm9));
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     put32(image, 0x20, 0x200); put32(image, 0x24, 0x020000A0u);
     put32(image, 0x28, 0x02000000u); put32(image, 0x2C, 0x300u);
