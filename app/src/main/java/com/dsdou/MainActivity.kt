@@ -13,6 +13,7 @@ import android.util.Log
 import android.graphics.PixelFormat
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -79,6 +80,21 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun glassButton(button: Button, accent: Boolean = false) {
+        val fill = if (accent) Color.rgb(69, 111, 220) else Color.rgb(30, 39, 57)
+        button.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(if (accent) Color.rgb(93, 139, 250) else Color.rgb(48, 61, 84), fill)).apply {
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), Color.argb(105, 190, 211, 255))
+        }
+        button.setTextColor(Color.rgb(239, 244, 255)); button.textSize = 12f; button.isAllCaps = false
+        button.elevation = dp(3).toFloat(); button.setPadding(dp(8), 0, dp(8), 0)
+        button.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.88f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150).start()
+            }; false
+        }
+    }
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running || frameInFlight) return
@@ -236,9 +252,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             addView(keyButton("Start", keyBit = 3), LinearLayout.LayoutParams(0, dp(42), 1f))
         }
 
+        listOf(openButton, startButton, pauseResumeButton, stopButton, testPatternButton, diagnosticsButton, copyDiagnosticsButton).forEach { glassButton(it, it === startButton || it === openButton) }
+        listOf(dpadRow, faceRow, systemRow).forEach { row -> for (index in 0 until row.childCount) (row.getChildAt(index) as? Button)?.let { glassButton(it) } }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(7, 12, 24), Color.rgb(16, 25, 43), Color.rgb(8, 14, 27)))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             addView(status, LinearLayout.LayoutParams(-1, -2))
             addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(actionRow(openButton, startButton, pauseResumeButton, stopButton))
@@ -247,7 +266,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             addView(faceRow)
             addView(systemRow)
         }
+        status.setTextColor(Color.rgb(230, 238, 255)); status.textSize = 13f
+        status.background = GradientDrawable().apply { setColor(Color.argb(190, 25, 36, 56)); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.argb(95, 166, 194, 240)) }
+        screen.setBackgroundColor(Color.TRANSPARENT); screen.elevation = dp(5).toFloat()
         setContentView(root)
+        window.statusBarColor = Color.rgb(7, 12, 24); window.navigationBarColor = Color.rgb(7, 12, 24)
         if (!initialized) Log.e(TAG, "Native initialization failed")
     }
 
