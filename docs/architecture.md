@@ -796,3 +796,14 @@ ARM9 images whose CRT stack-literal slot at ARM9 section offset 0x274, 0x278, or
 The BIOS HLE dispatch remains CPU-aware. DS7 SWI 08 is SoundBias (r0 selects bias 0x000 or 0x200; r1 is the delay count per bias step) and writes the ARM7-visible 16-bit SOUNDBIAS register at 0x04000504, preserving its upper six bits. The deterministic HLE applies the final bias immediately and returns `abs(old_bias-new_bias) * r1` guest scheduler ticks rather than sleeping or modeling each intermediate hardware write. DS9 does not expose SWI 08 and returns Unimplemented. SWI 0D remains Sqrt on both DS7 and DS9. Other unsupported CPU/SWI pairs remain explicit Unimplemented faults.
 
 Implemented common DS7/DS9 entries in this subset are 03 WaitByLoop, 04 IntrWait, 05 VBlankIntrWait, 06 Halt, 09 Div, 0B CpuSet, 0C CpuFastSet, 0D Sqrt, 10 BitUnPack, and 11 LZ77 normal 8-bit decompression. DS7-only SWI 08 SoundBias is handled separately. This is an implemented-subset table, not a claim that all BIOS functions are available.
+
+
+## P18 MMIO width compatibility
+
+The MMIO registry remains strict about alignment, CPU ownership, and registered offsets. Device-specific handlers now split only documented adjacent-register windows into little-endian lanes:
+
+- ARM9 0x04000240–0x04000249: VRAMCNT_A–G, WRAMCNT, VRAMCNT_H/I. 8-bit register state and existing VRAM routing validation are preserved for each lane; word/halfword reads merge bytes.
+- ARM7 0x040001C0–0x040001C3: SPICNT and SPIDATA. Busy is read-only and always clear in this immediate-completion model; SPIDATA consumes the low byte of a halfword transfer, with the high byte reserved/zero.
+- ARM9 DISPCNT supports halfword and word access; BGxCNT accepts a word spanning adjacent 16-bit BG control registers. EXMEMCNT supports byte/halfword access and an aligned word at 0x04000204, with reserved upper lanes ignored.
+
+These are targeted device handlers, not a global relaxation of MMIO validation. Unregistered registers, invalid alignment, wrong-CPU access, and unsupported access kinds continue to fail or follow their existing explicit unmodeled-access policy. The P18 Catch2 CPU tests reproduce the Anguna faulting instruction forms without Nintendo BIOS, firmware, or commercial ROM data.

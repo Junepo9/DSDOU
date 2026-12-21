@@ -189,3 +189,78 @@ TEST_CASE("P17 SoundBias HLE preserves upper register bits and accounts for r1 d
     REQUIRE(bus.read16(0x04000504u, bias, dsdou::memory::CpuArm7));
     CHECK(bias == 0xA200u);
 }
+
+
+TEST_CASE("P18 ARM9 Thumb STR word splits VRAMCNT lanes and updates WRAMCNT", "[p18][mmio][vram]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm9Bus();
+    REQUIRE(bus.write16(0x02000000u, 0x601Au, dsdou::memory::CpuArm9)); // STR r2,[r3]
+    dsdou::cpu::Arm9State cpu;
+    cpu.setThumbMode(true);
+    cpu.r[15] = 0x02000000u;
+    cpu.r[2] = 0x80808180u;
+    cpu.r[3] = 0x04000240u;
+    const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok);
+    uint32_t value = 0;
+    REQUIRE(bus.read32(0x04000240u, value, dsdou::memory::CpuArm9));
+    CHECK(value == 0x80808180u);
+    CHECK(map.wramCnt() == 0u);
+
+    REQUIRE(bus.write32(0x04000244u, 0x03808080u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read32(0x04000244u, value, dsdou::memory::CpuArm9));
+    CHECK(value == 0x03808080u);
+    CHECK(map.wramCnt() == 3u);
+    REQUIRE(bus.write32(0x04000248u, 0x00008180u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read32(0x04000248u, value, dsdou::memory::CpuArm9));
+    CHECK(value == 0x00008180u);
+
+    REQUIRE(bus.write32(0x04000000u, 0x12345678u, dsdou::memory::CpuArm9));
+    uint16_t half = 0;
+    REQUIRE(bus.read16(0x04000000u, half, dsdou::memory::CpuArm9)); CHECK(half == 0x5678u);
+    REQUIRE(bus.read16(0x04000002u, half, dsdou::memory::CpuArm9)); CHECK(half == 0x1234u);
+    REQUIRE(bus.write32(0x04000008u, 0xABCD1234u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read32(0x04000008u, value, dsdou::memory::CpuArm9)); CHECK(value == 0xABCD1234u);
+    REQUIRE(bus.write32(0x04000204u, 0xBEEFCAFEu, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read16(0x04000204u, half, dsdou::memory::CpuArm9)); CHECK(half == 0xCAFEu);
+}
+
+TEST_CASE("P18 ARM7 Thumb SPICNT poll and SPIDATA halfword transfer complete without abort", "[p18][mmio][spi]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm7Bus();
+    constexpr uint32_t code = 0x037FA7C4u;
+    const uint16_t program[] = {
+        0x8011u, // STRH r1,[r2,r0] -> SPICNT
+        0x8813u, // LDRH r3,[r2,#0] -> SPICNT
+        0x2080u, // MOVS r0,#0x80
+        0x4218u, // TST r3,r0
+        0xD1FEu, // BNE . (must not branch: Busy=0)
+        0x3202u, // ADDS r2,#2 -> SPIDATA
+        0x2355u, // MOVS r3,#0x55
+        0x8013u, // STRH r3,[r2,#0] -> SPIDATA
+        0xE7FEu
+    };
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+        REQUIRE(bus.write16(code + i * 2u, program[i], dsdou::memory::CpuArm7));
+
+    dsdou::cpu::Arm7State cpu;
+    cpu.setMode(dsdou::cpu::ProcessorMode::System);
+    cpu.setThumbMode(true);
+    cpu.r[15] = code;
+    cpu.r[2] = 0x040001C0u;
+    cpu.r[0] = 0;
+    cpu.r[1] = 0x8A00u;
+    for (unsigned i = 0; i < 8; ++i) {
+        const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+        INFO("instruction " << i << " status=" << unsigned(step.status) << " pc=0x" << std::hex << step.pc);
+        REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok);
+    }
+    uint16_t control = 0, data = 0;
+    REQUIRE(bus.read16(0x040001C0u, control, dsdou::memory::CpuArm7));
+    REQUIRE(bus.read16(0x040001C2u, data, dsdou::memory::CpuArm7));
+    CHECK(control == 0x8A00u);
+    CHECK((control & 0x80u) == 0u);
+    CHECK(data == 0u); // touchscreen stub completes immediately with its current receive value
+}

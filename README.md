@@ -487,3 +487,14 @@ The visual treatment uses platform-native translucent surfaces and gradients; it
 - Synthetic Catch2 cases cover an ARM9 LDR-to-SP followed by an aborting PUSH, ARM7 Halt with IE=5/IF=5/IME=0, and ARM7 IntrWait with the same enabled interrupt mask.
 
 **Important:** The synthetic SP test verifies that the diagnostic identifies the guest instruction which loads an invalid SP. It does not establish which instruction in the user's Anguna image loads `0x0B003D00`; the next device trace is required before changing loader, CPU, or memory-map behavior.
+
+
+## P18 MMIO width compatibility
+
+P18 adds lane-aware 8/16/32-bit access to the ARM9 VRAMCNT_A–I / WRAMCNT window. Aligned halfword and word accesses are decomposed into little-endian byte lanes, so a word at 0x04000240 updates VRAMCNT_A–D and a word at 0x04000244 updates VRAMCNT_E–G plus WRAMCNT. Reads merge the addressed lanes; reserved lanes read as zero and ignore writes. Each VRAMCNT lane still passes through the existing bank-routing validation and state update.
+
+ARM7 SPICNT/SPIDATA now accept byte, halfword, and aligned word accesses. SPICNT Busy always reads zero (ready); writable configuration bits are preserved and reserved bits are masked. A SPIDATA halfword transfer consumes only its low byte, completes immediately in the deterministic touchscreen stub, clears Busy, and reads back the received byte in the low lane. The upper data lane reads zero.
+
+The common ARM9 display registry also accepts halfword access to DISPCNT and word access spanning adjacent BGxCNT registers. EXMEMCNT is modeled as a 16-bit value with byte/halfword/word access at its aligned base; a word write affects its low halfword and reserved upper lanes are ignored. These are width-compatibility shims, not claims of full hardware timing or complete I/O coverage.
+
+Synthetic Catch2 regressions execute the observed ARM9 Thumb STR r2,[r3] at 0x04000240 and ARM7 Thumb SPICNT poll / SPIDATA STRH sequence at 0x037FA7C4, then verify lane readback and no Data Abort. Existing P0–P17 behavior, deterministic scheduler/audio behavior, framebuffer fixtures, and legal boundaries remain regression requirements.
