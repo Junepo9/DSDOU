@@ -92,7 +92,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const uint32_t afterSp=state.r[13];
   const bool exceptionEntry=step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception;
   if(!exceptionEntry){
-   const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u)||(map.homebrewStackCompatibilityEnabled()&&afterSp>=0x0B000000u&&afterSp<=0x0B010000u);
+   const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u)||(map.homebrewStackCompatibilityEnabled()&&afterSp>=0x0B000000u&&afterSp<=0x0B100000u);
    std::ostringstream trace;
    trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
         <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" thumb="<<((beforeCpsr>>5)&1u)
