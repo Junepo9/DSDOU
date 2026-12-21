@@ -345,6 +345,9 @@ DsMemoryMap::DsMemoryMap(){
  }
  arm7Mmio_.registerRegister(0x500,MmioWidth16,MmioArm7,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
   [this](unsigned,uint32_t,AccessKind,uint32_t v){return spu_->writeRegister(0x04000500u,2,v);});
+ arm7Mmio_.registerRegister(0x504,MmioWidth16,MmioArm7,true,false,
+  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=soundBias_;return true;},
+  [this](unsigned,uint32_t,AccessKind,uint32_t v){soundBias_=uint16_t((soundBias_&0xFC00u)|(v&0x03FFu));return true;});
 
  arm9Mmio_.registerRegister(0x247,MmioWidth8,kBoth,true,false,
  [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=wramCnt_&3;return true;},
@@ -366,6 +369,14 @@ DsMemoryMap::DsMemoryMap(){
  configureWram(0);
 }
 DsMemoryMap::~DsMemoryMap()=default;
+bool DsMemoryMap::enableHomebrewStackCompatibility(){
+ if(homebrewCompatStack_)return true;
+ auto backing=std::make_shared<RamRegion>(0x10000u);
+ if(!arm9_.map(0x0B000000u,backing))return false;
+ homebrewCompatStack_=std::move(backing);
+ std::fprintf(stderr,"DSDOU compatibility: mapped 64 KiB ARM9 homebrew stack window at 0x0B000000\n");
+ return true;
+}
 bool DsMemoryMap::writeVramControl(unsigned bank,uint8_t value){
  if(bank>=9)return false;
  const uint32_t mst=(bank==0||bank==1||bank==7||bank==8)?(value&3u):(value&7u);
