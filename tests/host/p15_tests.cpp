@@ -359,3 +359,38 @@ TEST_CASE("P19 ARM7 ARMv4T Thumb POP PC does not interwork on bit zero", "[p19][
     CHECK(cpu.currentPc() == 0x02000140u);
     CHECK(cpu.cpsr.t());
 }
+
+
+TEST_CASE("P19 NDS7 CustomHalt SWI 1F uses IE and IF with IME clear", "[p19][bios][arm7][customhalt]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& irq = map.irqController();
+    constexpr uint32_t spiIrq = 1u << 22;
+    irq.writeIme(dsdou::interrupts::CpuId::Arm7, 0u);
+    irq.writeIe(dsdou::interrupts::CpuId::Arm7, spiIrq);
+    std::array<uint32_t, 16> registers{};
+    registers[2] = 0x12340080u; // CustomHalt parameter is the low byte: 0x80 = Halt
+    auto result = dsdou::bios::BiosHle::execute(0x1Fu, registers, map.arm7Bus(),
+        dsdou::memory::CpuArm7, irq);
+    CHECK(result.status == dsdou::bios::HleStatus::Waiting);
+    CHECK(irq.pendingEnabled(dsdou::interrupts::CpuId::Arm7) == 0u);
+
+    irq.raise(dsdou::interrupts::CpuId::Arm7, spiIrq);
+    result = dsdou::bios::BiosHle::execute(0x1Fu, registers, map.arm7Bus(),
+        dsdou::memory::CpuArm7, irq);
+    CHECK(result.status == dsdou::bios::HleStatus::Handled);
+    CHECK(irq.pendingEnabled(dsdou::interrupts::CpuId::Arm7) == spiIrq);
+
+    registers[2] = 0xC0u; // 0xC0 = Sleep; power/lid wake state remains unmodeled
+    result = dsdou::bios::BiosHle::execute(0x1Fu, registers, map.arm7Bus(),
+        dsdou::memory::CpuArm7, irq);
+    CHECK(result.status == dsdou::bios::HleStatus::Handled);
+
+    result = dsdou::bios::BiosHle::execute(0x1Fu, registers, map.arm9Bus(),
+        dsdou::memory::CpuArm9, irq);
+    CHECK(result.status == dsdou::bios::HleStatus::Unimplemented);
+    registers[2] = 0x40u; // Reserved mode; do not fake success or enter GBA mode
+    result = dsdou::bios::BiosHle::execute(0x1Fu, registers, map.arm7Bus(),
+        dsdou::memory::CpuArm7, irq);
+    CHECK(result.status == dsdou::bios::HleStatus::Unimplemented);
+}
