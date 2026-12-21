@@ -61,7 +61,13 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
  if(halted)return 1;
  ++instructions;
+ const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13];
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(state.r[13]!=beforeSp){
+  const uint32_t afterSp=state.r[13];
+  const bool mapped=(afterSp>=0x02000000u&&afterSp<=0x02400000u)||(afterSp>=0x03000000u&&afterSp<=0x03810000u)||(afterSp>=0x027C0000u&&afterSp<=0x027C4000u);
+  if(!mapped){std::ostringstream trace;trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw<<" cpsr=0x"<<beforeCpsr<<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp;spChange=trace.str();}
+ }
  if(step.status==cpu::interp::StepStatus::Unimplemented||step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::InvalidAccess){
   const char*kind=step.status==cpu::interp::StepStatus::Unimplemented?"Unimplemented instruction":step.status==cpu::interp::StepStatus::Abort?"Abort":"Invalid memory access";
   std::ostringstream fault;fault<<kind<<" at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<(state.cpsr.t()?" (Thumb)":" (ARM)");lastFault=fault.str();cpuFault=lastFault;
@@ -244,7 +250,8 @@ std::string Emulator::debugDiagnostics()const{
  if(machine_&&machine_->memoryMap){
   auto&m=*machine_->memoryMap;const auto&h=machine_->header;
   out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
-  out<<"ARM9_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm9_.empty()?"none":lastSpChangeArm9_)<<"\\n";\n   out<<"ARM7_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm7_.empty()?"none":lastSpChangeArm7_)<<"\\n";\n   out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()<<" instructions="<<std::dec<<arm7Instructions_<<" halted="<<haltArm7_<<" waiting="<<waitArm7_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm7_<<"\n";
+  out<<"ARM9_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm9_.empty()?"none":lastSpChangeArm9_)<<"\n";
+  out<<"ARM7_LAST_BAD_SP_CHANGE="<<(lastSpChangeArm7_.empty()?"none":lastSpChangeArm7_)<<"\n";
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
