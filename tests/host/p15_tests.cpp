@@ -94,6 +94,7 @@ TEST_CASE("P17 loader detects 0B00 stack literals and ARM9 Thumb PUSH/POP use is
     put32(image, 0x200 + 0x274, 0x0B003E00u);
     put32(image, 0x200 + 0x278, 0x0B003F00u);
     put32(image, 0x200 + 0x27C, 0x0B003D00u);
+    put16(image, 0x15E, crc16(image.data(), 0x15E));
     dsdou::loader::HomebrewMachine machine;
     REQUIRE(dsdou::loader::loadHomebrewImage(image.data(), image.size(), machine));
     auto& bus = machine.arm9Bus();
