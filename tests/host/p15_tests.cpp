@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace {
+void put16(std::vector<uint8_t>& bytes, std::size_t at, uint16_t value) { bytes[at] = uint8_t(value); bytes[at + 1] = uint8_t(value >> 8); }
 void put32(std::vector<uint8_t>& bytes, std::size_t at, uint32_t value) {
     for (unsigned i = 0; i < 4; ++i) bytes[at + i] = uint8_t(value >> (i * 8));
 }
@@ -22,9 +23,12 @@ uint16_t crc16(const uint8_t* data, std::size_t size) {
 TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid ARM9 SP", "[p15][cpu][diagnostics]") {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     put32(image, 0x4000, 0xE59FD004u); // LDR sp, [pc, #4] -> literal at 0x0200000C
-    put32(image, 0x4004, 0xE92D400Fu); // PUSH {r0-r3,lr}; must abort using the bad SP
-    put32(image, 0x4008, 0xEAFFFFFEu);
+    put32(image, 0x4004, 0xE59F0004u); // LDR r0, [pc, #4] -> Thumb entry | 1
+    put32(image, 0x4008, 0xE12FFF10u); // BX r0
     put32(image, 0x400C, 0x0B003D00u);
+    put32(image, 0x4010, 0x02000021u);
+    put16(image, 0x4020, 0xB570u); // Thumb PUSH {r4,r5,r6,lr}; must abort using the bad SP
+    put16(image, 0x4022, 0xE7FEu);
     put32(image, 0x15E, 0);
     const uint16_t crc = crc16(image.data(), 0x15E);
     image[0x15E] = uint8_t(crc);
@@ -41,7 +45,9 @@ TEST_CASE("P15 diagnostics retain the instruction that first loads an invalid AR
     REQUIRE(diagnostics.find("ARM9_LAST_BAD_SP_CHANGE=pc=0x2000000 opcode=0xE59FD004") != std::string::npos);
     REQUIRE(diagnostics.find("pc=0x2000000 opcode=0xE59FD004 mode=0x13 thumb=0 old_sp=0x2400000 new_sp=0xB003D00") != std::string::npos);
     REQUIRE(diagnostics.find("ARM9_INSTRUCTION_TRACE") != std::string::npos);
-    REQUIRE(diagnostics.find("pc=0x2000004 opcode=0xE92D400F mode=0x13 sp=0xB003D00") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_ABORT_ORIGIN_OPCODE=0x0000B570") != std::string::npos);
+    REQUIRE(diagnostics.find("ARM9_ABORT_ORIGIN_THUMB=1") != std::string::npos);
+    REQUIRE(diagnostics.find("pc=0x2000020 opcode=0xB570 mode=0x13 sp=0xB003D00 thumb=1") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
 }

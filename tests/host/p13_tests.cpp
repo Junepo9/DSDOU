@@ -23,14 +23,14 @@ uint16_t headerCrc(const uint8_t* bytes, std::size_t size) {
     }
     return crc;
 }
-std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstat = 8) {
+std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstatInstruction = 0xE3A01008u) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8100, 0);
     put32(image, 0x3C, 0x100);
     put32(image, 0x80, uint32_t(image.size()));
     const uint32_t armCode[] = {
         0xE59F0024u, // LDR r0, [pc, #36] -> DISPSTAT7
-        0xE3A01000u | dispstat, // MOV r1, #DISPSTAT IRQ enables
+        dispstatInstruction, // MOV r1, #DISPSTAT IRQ enables
         0xE1C010B0u, // STRH r1, [r0]
         0xE59F001Cu, // LDR r0, [pc, #28] -> IE
         0xE3A01000u | ieMask, // MOV r1, #IE mask
@@ -206,7 +206,7 @@ TEST_CASE("P13 Thumb Halt wakes on IE and IF without requiring IME", "[p13][irq]
 }
 
 TEST_CASE("P15 ARM7 IntrWait with IE=5 resumes and keeps BIOS IME enabled", "[p15][irq][bios][intrwait]") {
-    auto image = makeArm7ThumbVblankWaitImage(false, 0x04, 5u, 0x28u);
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x04, 5u, 0xE3A01F4Au);
     dsdou::Emulator emulator;
     REQUIRE(emulator.init());
     REQUIRE(emulator.startImage(image.data(), image.size()));
@@ -242,7 +242,7 @@ TEST_CASE("P13 BIOS IRQ dispatch calls an installed ARM7 handler on a mapped IRQ
 
 
 TEST_CASE("P15 ARM7 Halt wakes and continues with IE=5 IF=5 and IME=0", "[p15][irq][bios][halt]") {
-    auto image = makeArm7ThumbVblankWaitImage(false, 0x06, 5u, 0x28u);
+    auto image = makeArm7ThumbVblankWaitImage(false, 0x06, 5u, 0xE3A01F4Au);
     dsdou::Emulator emulator;
     REQUIRE(emulator.init());
     REQUIRE(emulator.startImage(image.data(), image.size()));
