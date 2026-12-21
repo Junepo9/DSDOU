@@ -98,10 +98,15 @@ TEST_CASE("P17 loader detects 0B00 stack literals and ARM9 Thumb PUSH/POP use is
     dsdou::loader::HomebrewMachine machine;
     REQUIRE(dsdou::loader::loadHomebrewImage(image.data(), image.size(), machine));
     auto& bus = machine.arm9Bus();
-    REQUIRE(bus.write16(0x02000000u, 0xB570u, dsdou::memory::CpuArm9));
-    REQUIRE(bus.write16(0x02000002u, 0xBD70u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x02000000u, 0xE59FD274u, dsdou::memory::CpuArm9)); // LDR sp,[pc,#0x274] -> literal at 0x0200027C
+    REQUIRE(bus.write16(0x02000004u, 0xB570u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write16(0x02000006u, 0xBD70u, dsdou::memory::CpuArm9));
     auto& cpu = machine.arm9;
-    cpu.setThumbMode(true); cpu.r[15] = 0x02000000u; cpu.r[13] = 0x0B003D00u;
+    cpu.setThumbMode(false); cpu.r[15] = 0x02000000u;
+    const auto loadSp = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+    REQUIRE(loadSp.status == dsdou::cpu::interp::StepStatus::Ok);
+    REQUIRE(cpu.r[13] == 0x0B003D00u);
+    cpu.setThumbMode(true); cpu.r[15] = 0x02000004u;
     cpu.r[4] = 0x44444444u; cpu.r[5] = 0x55555555u; cpu.r[6] = 0x66666666u; cpu.r[14] = 0x02000020u;
     const auto push = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
     REQUIRE(push.status == dsdou::cpu::interp::StepStatus::Ok);
@@ -111,7 +116,7 @@ TEST_CASE("P17 loader detects 0B00 stack literals and ARM9 Thumb PUSH/POP use is
     REQUIRE(bus.read32(0x0B003CF4u, value, dsdou::memory::CpuArm9)); CHECK(value == 0x55555555u);
     REQUIRE(bus.read32(0x0B003CF8u, value, dsdou::memory::CpuArm9)); CHECK(value == 0x66666666u);
     REQUIRE(bus.read32(0x0B003CFCu, value, dsdou::memory::CpuArm9)); CHECK(value == 0x02000020u);
-    cpu.r[4] = cpu.r[5] = cpu.r[6] = 0; cpu.r[15] = 0x02000002u;
+    cpu.r[4] = cpu.r[5] = cpu.r[6] = 0; cpu.r[15] = 0x02000006u;
     const auto pop = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
     REQUIRE(pop.status == dsdou::cpu::interp::StepStatus::Branch);
     CHECK(cpu.r[4] == 0x44444444u); CHECK(cpu.r[5] == 0x55555555u); CHECK(cpu.r[6] == 0x66666666u);
