@@ -791,7 +791,7 @@ The trace ring is intentionally bounded and records the most recent 64 instructi
 
 ## P17 homebrew stack compatibility and DS BIOS SWI behavior
 
-ARM9 images whose first 4 KiB of loaded CRT data contains an aligned 0x0B00xxxx pointer receive a narrowly scoped compatibility mapping at 0x0B000000–0x0B00FFFF. It is backed by a separate 64 KiB RAM region, enabled by the loader before section execution, and does not alias Main RAM or change the defined GBA Slot ROM/RAM windows. The loader emits a compatibility warning; normal images leave this address range unmapped.
+ARM9 images whose first 4 KiB of loaded CRT data contains an aligned 0x0B00xxxx pointer receive a narrowly scoped compatibility mapping at 0x0B000000–0x0B0FFFFF. It is backed by a separate 1 MiB RAM region, enabled by the loader before section execution, and does not alias Main RAM or change the defined GBA Slot ROM/RAM windows. The loader emits a compatibility warning; normal images leave this address range unmapped.
 
 The BIOS HLE dispatch remains CPU-aware. DS7 SWI 08 is SoundBias (r0 selects bias 0x000 or 0x200; r1 is the delay count per bias step) and writes the ARM7-visible 16-bit SOUNDBIAS register at 0x04000504, preserving its upper six bits. The deterministic HLE applies the final bias immediately and returns `abs(old_bias-new_bias) * r1` guest scheduler ticks rather than sleeping or modeling each intermediate hardware write. DS9 does not expose SWI 08 and returns Unimplemented. SWI 0D remains Sqrt on both DS7 and DS9. Other unsupported CPU/SWI pairs remain explicit Unimplemented faults.
 
