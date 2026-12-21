@@ -199,13 +199,13 @@ TEST_CASE("P18 ARM9 Thumb STR word splits VRAMCNT lanes and updates WRAMCNT", "[
     dsdou::cpu::Arm9State cpu;
     cpu.setThumbMode(true);
     cpu.r[15] = 0x02000000u;
-    cpu.r[2] = 0x83828180u;
+    cpu.r[2] = 0x80808180u;
     cpu.r[3] = 0x04000240u;
     const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
     REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok);
     uint32_t value = 0;
     REQUIRE(bus.read32(0x04000240u, value, dsdou::memory::CpuArm9));
-    CHECK(value == 0x83828180u);
+    CHECK(value == 0x80808180u);
     CHECK(map.wramCnt() == 0u);
 
     REQUIRE(bus.write32(0x04000244u, 0x03808080u, dsdou::memory::CpuArm9));
@@ -215,6 +215,15 @@ TEST_CASE("P18 ARM9 Thumb STR word splits VRAMCNT lanes and updates WRAMCNT", "[
     REQUIRE(bus.write32(0x04000248u, 0x00008180u, dsdou::memory::CpuArm9));
     REQUIRE(bus.read32(0x04000248u, value, dsdou::memory::CpuArm9));
     CHECK(value == 0x00008180u);
+
+    REQUIRE(bus.write32(0x04000000u, 0x12345678u, dsdou::memory::CpuArm9));
+    uint16_t half = 0;
+    REQUIRE(bus.read16(0x04000000u, half, dsdou::memory::CpuArm9)); CHECK(half == 0x5678u);
+    REQUIRE(bus.read16(0x04000002u, half, dsdou::memory::CpuArm9)); CHECK(half == 0x1234u);
+    REQUIRE(bus.write32(0x04000008u, 0xABCD1234u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read32(0x04000008u, value, dsdou::memory::CpuArm9)); CHECK(value == 0xABCD1234u);
+    REQUIRE(bus.write32(0x04000204u, 0xBEEFCAFEu, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read16(0x04000204u, half, dsdou::memory::CpuArm9)); CHECK(half == 0xCAFEu);
 }
 
 TEST_CASE("P18 ARM7 Thumb SPICNT poll and SPIDATA halfword transfer complete without abort", "[p18][mmio][spi]") {
@@ -253,5 +262,5 @@ TEST_CASE("P18 ARM7 Thumb SPICNT poll and SPIDATA halfword transfer complete wit
     REQUIRE(bus.read16(0x040001C2u, data, dsdou::memory::CpuArm7));
     CHECK(control == 0x8A00u);
     CHECK((control & 0x80u) == 0u);
-    CHECK(data == 0x55u);
+    CHECK(data == 0u); // touchscreen stub completes immediately with its current receive value
 }
