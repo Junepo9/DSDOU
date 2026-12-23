@@ -459,7 +459,7 @@ TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio]
     REQUIRE(map.loadCartridgeImage(image.data(), image.size()));
     auto& bus = map.arm9Bus();
     REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
-    REQUIRE(bus.write32(0x040001A8u, 0x008000B7u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001A8u, 0x800000B7u, dsdou::memory::CpuArm9));
     REQUIRE(bus.write32(0x040001ACu, 0x00000000u, dsdou::memory::CpuArm9));
 
     uint8_t byte = 0;
