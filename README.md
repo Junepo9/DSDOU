@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P19 — ARM7 DS BIOS Sleep SWI 07 and ARM9 ARMv5TE Thumb POP-PC interworking fix, with synthetic Catch2 coverage. P0–P18 remain closed. Physical Android 10 Anguna retesting is pending. Research-stage; not a playable retail-game emulator.**
+**P20 — ARM9/ARM7 cartridge MMIO byte/halfword/word compatibility, with synthetic Catch2 coverage. P0–P19 remain closed. ARM7 IRQ-return/PC 0xC diagnosis and physical Android 10 Anguna retesting remain open. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -507,3 +507,11 @@ P19 corrects two device-trace blockers while preserving P0–P18. GBATEK's Ninte
 The ARM9 interpreter now applies ARMv5TE interworking semantics when Thumb POP {PC} loads the return address: bit 0 selects the new T state before the PC is aligned. ARMv5TE Thumb POP can therefore return from Thumb code to an ARM caller when the saved LR is even. ARM7 is ARMv4T; its Thumb POP {PC} intentionally remains in Thumb state and ignores bit 0 for state selection. ARM BLX register already writes LR=PC+4 for an ARM caller and branches according to target bit 0; P19 synthetic tests verify BLX r3 at 0x0200013C -> Thumb PUSH {LR}/POP {PC} on the separate 0x0B000000 compatibility stack -> exact ARM return at 0x02000140. The test also executes the ARM caller instruction to catch accidental Thumb decoding.
 
 P19 tests cover ARM and Thumb SWI 07 dispatch, DS7/DS9 availability, ARM9 full-width compatibility-stack LR storage, ARMv5TE POP-PC interworking, and ARMv4T POP-PC state retention. No Nintendo BIOS, firmware, commercial ROM, or copyrighted code is included.
+
+## P20 cartridge MMIO access-width compatibility
+
+P20 fixes the Anguna ARM9 Thumb byte-store Data Abort at CARD_CMD 0x040001A8. Both ARM9 and ARM7 cartridge MMIO registries now accept aligned 8-, 16-, and 32-bit accesses across AUXSPI (0x040001A0–0x040001A3), ROMCTRL (0x040001A4–0x040001A7), and the eight-byte CARD_CMD buffer (0x040001A8–0x040001AF). Partial writes merge into staged byte lanes; ROMCTRL starts when its high byte is written, and CARD_CMD dispatches only when the final command byte is supplied. Unsupported command payloads no longer turn a valid register write into a CPU Data Abort; they remain unsupported protocol commands and do not trigger cartridge DMA.
+
+CARD_DATA at 0x04100010 accepts byte, halfword, and word reads. Partial reads consume selected byte lanes from a latched 32-bit transfer word; an inactive or exhausted transfer returns 0xFFFFFFFF rather than faulting. Writes to this read-oriented port are accepted as deterministic no-ops. The existing 32-bit command/data path and per-CPU IPC FIFO routing are preserved.
+
+Synthetic Catch2 coverage executes Thumb STRB/STRH/STR to CARD_CMD and checks byte/halfword/word access to ROMCTRL, AUXSPI, CARD_CMD, and CARD_DATA. CI run #698 verified 4,715 assertions in 271 test cases and built the Android arm64 debug APK. This is build verification, not a physical Android 10 Anguna retest. The ARM7 IRQ-mode loop at PC 0x0000000C remains open; P20 does not claim to fix it. No Nintendo BIOS, firmware, commercial ROM, or copyrighted code is included.
