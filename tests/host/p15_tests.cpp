@@ -777,7 +777,10 @@ TEST_CASE("P21 homebrew CARD_CMD SECURE_READ returns raw data and emulator conti
     const auto image = makeArm9SecureReadHomebrewImage();
     INFO(emulator.lastError());
     REQUIRE(emulator.startImage(image.data(), image.size()));
-    REQUIRE(emulator.runFrame() > 0u);
+    const auto frames = emulator.runFrame();
+    INFO(emulator.debugDiagnostics());
+    INFO(emulator.lastError());
+    REQUIRE(frames > 0u);
     CHECK(emulator.isRunning());
     CHECK(emulator.lastError().empty());
     uint32_t result = 0;

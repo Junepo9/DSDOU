@@ -102,7 +102,7 @@ private:
  std::array<uint8_t,8> cardCommand_{};
  uint32_t romCtrlStaging_=0,cardDataLatch_=0;
  uint8_t cardCommandWrittenMask_=0;
- bool cardCommandDispatched_=false,romCtrlStartPending_=false;
+ bool cardCommandDispatched_=false,romCtrlStartPending_=false,romCtrlPartialCommandAllowed_=false;
  std::string lastCardCommandError_;
  uint8_t cardDataReadMask_=0;
  bool cardDataLatchValid_=false;
