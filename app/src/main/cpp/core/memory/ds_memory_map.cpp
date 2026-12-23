@@ -636,8 +636,8 @@ uint8_t DsMemoryMap::transferTouch(uint8_t value){
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
 bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  auto map=[&](uint32_t base,std::shared_ptr<Region>r){return bus.map(base,std::move(r));};
- auto readCardData=[this](unsigned width,uint32_t offset,AccessKind,uint32_t&value){
-  if(offset==0&&width==4){value=ipc_->readFifoReceive(interrupts::CpuId::Arm9);return true;}
+ auto readCardData=[this,a9](unsigned width,uint32_t offset,AccessKind,uint32_t&value){
+  if(offset==0&&width==4){value=ipc_->readFifoReceive(a9?interrupts::CpuId::Arm9:interrupts::CpuId::Arm7);return true;}
   if((width!=1&&width!=2&&width!=4)||offset<0x10u||offset+width>0x14u)return false;
   if(!cardDataLatchValid_){
    if(!cartridge_->readData32(cardDataLatch_))cardDataLatch_=0xFFFFFFFFu;
