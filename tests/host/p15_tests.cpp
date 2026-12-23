@@ -394,3 +394,59 @@ TEST_CASE("P19 NDS7 CustomHalt SWI 1F uses IE and IF with IME clear", "[p19][bio
         dsdou::memory::CpuArm7, irq);
     CHECK(result.status == dsdou::bios::HleStatus::Unimplemented);
 }
+
+
+TEST_CASE("P20 ARM9 Thumb STRB STRH and STR to CARD_CMD do not abort", "[p20][arm9][mmio][cartridge]") {
+    const uint16_t stores[] = {0x701Au, 0x801Au, 0x601Au};
+    for (const uint16_t opcode : stores) {
+        dsdou::memory::DsMemoryMap map;
+        REQUIRE(map.ready());
+        auto& bus = map.arm9Bus();
+        constexpr uint32_t code = 0x02000000u;
+        REQUIRE(bus.write16(code, opcode, dsdou::memory::CpuArm9));
+        dsdou::cpu::Arm9State cpu;
+        cpu.setMode(dsdou::cpu::ProcessorMode::System);
+        cpu.setThumbMode(true);
+        cpu.r[15] = code;
+        cpu.r[0] = 0;
+        cpu.r[2] = 0x20u;
+        cpu.r[3] = 0x040001A8u;
+        const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+        INFO("opcode=0x" << std::hex << opcode);
+        CHECK(step.status == dsdou::cpu::interp::StepStatus::Ok);
+        CHECK_FALSE(bus.lastFault().valid);
+        CHECK(cpu.currentPc() == code + 2u);
+    }
+}
+
+TEST_CASE("P20 cartridge MMIO accepts byte halfword and word access widths", "[p20][mmio][cartridge]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm9Bus();
+    uint8_t byte = 0;
+    uint16_t half = 0;
+    uint32_t word = 0;
+
+    CHECK(bus.write8(0x040001A4u, 0x00u, dsdou::memory::CpuArm9));
+    CHECK(bus.write16(0x040001A4u, 0x0000u, dsdou::memory::CpuArm9));
+    CHECK(bus.write32(0x040001A4u, 0x00000000u, dsdou::memory::CpuArm9));
+    CHECK(bus.read8(0x040001A4u, byte, dsdou::memory::CpuArm9));
+    CHECK(bus.read16(0x040001A4u, half, dsdou::memory::CpuArm9));
+    CHECK(bus.read32(0x040001A4u, word, dsdou::memory::CpuArm9));
+
+    CHECK(bus.write8(0x040001A0u, 0x80u, dsdou::memory::CpuArm9));
+    CHECK(bus.write16(0x040001A0u, 0x8000u, dsdou::memory::CpuArm9));
+    CHECK(bus.read8(0x040001A0u, byte, dsdou::memory::CpuArm9));
+    CHECK(bus.read16(0x040001A0u, half, dsdou::memory::CpuArm9));
+
+    CHECK(bus.write8(0x040001A2u, 0x00u, dsdou::memory::CpuArm9));
+    CHECK(bus.read8(0x040001A2u, byte, dsdou::memory::CpuArm9));
+    CHECK(bus.read8(0x040001A8u, byte, dsdou::memory::CpuArm9));
+    CHECK(bus.read16(0x040001A8u, half, dsdou::memory::CpuArm9));
+    CHECK(bus.read32(0x040001A8u, word, dsdou::memory::CpuArm9));
+    CHECK(bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm9));
+    CHECK(bus.write16(0x040001A8u, 0x0020u, dsdou::memory::CpuArm9));
+    CHECK(bus.write32(0x040001A8u, 0x00000020u, dsdou::memory::CpuArm9));
+    CHECK_FALSE(bus.lastFault().valid);
+}
+
