@@ -15,7 +15,7 @@ struct CpuDiagnosticHistory {
  std::array<std::string,16> spChanges{};
  std::array<std::string,64> instructions{},preVectorInstructions{};
  std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0,preVectorCount=0;
- std::string lastVectorEntry;
+ std::string lastVectorEntry,lastIrqEntry,arm9WaitLoop,arm9WaitRead;
  uint32_t resetSp=0;
  std::string lastBadSpChange;
 };

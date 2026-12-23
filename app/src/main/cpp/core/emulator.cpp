@@ -23,10 +23,19 @@ void pushDiagnosticRing(std::array<std::string,N>& entries,std::size_t& next,std
 }
 template<class CpuState>
 bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind access,
-                  interrupts::CpuId id, interrupts::IrqController& irq) {
+                  interrupts::CpuId id, interrupts::IrqController& irq, CpuDiagnosticHistory& history) {
+ const uint32_t fromPc=state.currentPc(),fromCpsr=state.getCpsr();
  uint32_t handler=0;
  const bool hasHandler=bus.read32(bios::BiosHle::irqHandlerAddress(id),handler,access)&&handler!=0;
  if(state.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered)return false;
+ {
+  std::ostringstream entry;
+  entry<<std::hex<<std::uppercase<<std::setfill('0')
+       <<"from_pc=0x"<<fromPc<<" cpsr_before=0x"<<std::setw(8)<<fromCpsr
+       <<" lr_irq=0x"<<std::setw(8)<<state.r[14]
+       <<" spsr_irq=0x"<<std::setw(8)<<state.banked.spsr_irq;
+  history.lastIrqEntry=entry.str();
+ }
  if(hasHandler){
   if(id==interrupts::CpuId::Arm7){state.setThumbMode(false);state.writePc(handler&~3u);}
   else{state.setThumbMode((handler&1u)!=0);state.writePc(handler&~1u);}
@@ -47,15 +56,15 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
   if(waitForHalt){
    if(irq.pendingEnabled(id)==0)return 1;
+   // Waiting SWIs restore the caller before sleeping; wake must not return from SVC twice.
    waiting=false;waitForHalt=false;waitMask=0;
-   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
   }else{
   uint32_t flags=0;
   const uint32_t checkAddress=bios::BiosHle::irqCheckAddress(id);
   if(!bus.read32(checkAddress,flags,access)){halted=true;return 1;}
   // Dispatch an enabled guest/BIOS handler before considering a direct wake.
   // With IME clear, enabled IF remains a valid fallback wake source.
-  if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+  if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq,history))halted=true;}))return 3;
   const uint32_t ready=(flags|irq.pendingEnabled(id))&waitMask;
   if(ready){
    if(!bus.write32(checkAddress,flags&~ready,access)){halted=true;return 1;}
@@ -71,17 +80,34 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    // case the current PC is already the post-handler continuation; an SVC
    // return would be invalid because the CPU is no longer in Supervisor mode.
   }else{
-   if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+   if(irq.dispatchIfUnmasked(id,false,[&]{if(!enterBiosIrq(state,bus,access,id,irq,history))halted=true;}))return 3;
    return 1;
   }
   }
  }
  if(halted)return 1;
- if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
+ if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq,history))halted=true;}))return 3;
  if(halted)return 1;
  ++instructions;
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
+ const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3];
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(id==interrupts::CpuId::Arm9){
+  if(beforePc==0x02010F60u){
+   std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
+    <<"pc=0x"<<beforePc<<" r0=0x"<<std::setw(8)<<beforeR0<<" r1=0x"<<std::setw(8)<<beforeR1
+    <<" r2=0x"<<std::setw(8)<<beforeR2<<" r3=0x"<<std::setw(8)<<beforeR3;
+   history.arm9WaitLoop=poll.str();
+  }
+  if(beforePc==0x02010F66u){
+   std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
+    <<"pc=0x"<<beforePc<<" address=0x"<<std::setw(8)<<beforeR1
+    <<" r0=0x"<<std::setw(8)<<beforeR0<<" r1=0x"<<std::setw(8)<<beforeR1
+    <<" r2=0x"<<std::setw(8)<<beforeR2<<" r3_before=0x"<<std::setw(8)<<beforeR3
+    <<" value=0x"<<std::setw(4)<<(state.r[3]&0xFFFFu);
+   history.arm9WaitRead=poll.str();
+  }
+ }
  {
   std::ostringstream trace;
   trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
@@ -131,8 +157,11 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
-   waiting=true;waitForHalt=swi==0x06||(swi==0x1F&&(state.r[2]&0xC0u)==0x80u);waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
+   // BIOS wait/Halt SWIs are HLE operations, not a guest SVC handler. Restore
+   // the caller now so a pending IRQ is entered from the original CPU mode.
    state.banked.spsr_svc&=~(1u<<7);
+   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+   waiting=true;waitForHalt=swi==0x06||(swi==0x1F&&(state.r[2]&0xC0u)==0x80u);waitMask=swi==0x04?state.r[1]:swi==0x05?1u:0u;
    exceptionVector=0;
    return std::max(1u,step.cycles);
   }
@@ -317,6 +346,7 @@ std::string Emulator::debugDiagnostics()const{
     const std::size_t index=(history.instructionNext+history.instructions.size()-history.instructionCount+i)%history.instructions.size();
     out<<name<<"_TRACE["<<std::dec<<i<<"]="<<history.instructions[index]<<"\n"<<std::hex;
    }
+   out<<name<<"_LAST_IRQ_ENTRY="<<(history.lastIrqEntry.empty()?"none":history.lastIrqEntry)<<"\n";
    if(!history.lastVectorEntry.empty()){
     out<<name<<"_LAST_VECTOR_ENTRY="<<history.lastVectorEntry<<"\n";
     out<<name<<"_PRE_VECTOR_TRACE count="<<std::dec<<history.preVectorCount<<"\n"<<std::hex;
@@ -325,6 +355,8 @@ std::string Emulator::debugDiagnostics()const{
    }
   };
   emitHistory("ARM9",arm9History_);emitHistory("ARM7",arm7History_);
+  out<<"ARM9_WAIT_LOOP_REGS="<<(arm9History_.arm9WaitLoop.empty()?"none":arm9History_.arm9WaitLoop)<<"\n";
+  out<<"ARM9_WAIT_LOOP_READ="<<(arm9History_.arm9WaitRead.empty()?"none":arm9History_.arm9WaitRead)<<"\n";
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
