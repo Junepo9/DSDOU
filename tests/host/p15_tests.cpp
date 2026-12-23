@@ -6,6 +6,8 @@
 #include "memory/ds_memory_map.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include <cstdint>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace {
@@ -600,3 +602,177 @@ TEST_CASE("P20 unsupported CARD_CMD payload remains a protocol error without Dat
     CHECK_FALSE(bus.lastFault().valid);
 }
 
+
+
+TEST_CASE("P21 GBA Slot ROM and SRAM regions return CPU-selected open bus and accept writes", "[p21][memory][gba-slot]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& arm9 = map.arm9Bus();
+    auto& arm7 = map.arm7Bus();
+    uint16_t half = 0;
+    uint32_t word = 0;
+
+    CHECK(arm9.read16(0x08000000u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0xFE08u); // Default 10-cycle open bus: (address / 2) | 0xFE08.
+    CHECK(arm9.read16(0x08000002u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0xFE09u);
+    CHECK(arm9.read32(0x08000000u, word, dsdou::memory::CpuArm9));
+    CHECK(word == 0xFE09FE08u);
+    CHECK(arm9.read16(0x0A000000u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0xFFFFu);
+    CHECK(arm9.read16(0x0A010000u, half, dsdou::memory::CpuArm9)); // SRAM mirror across the whole 16 MiB window.
+    CHECK(half == 0xFFFFu);
+
+    CHECK(arm9.write8(0x09060000u, 0x5Au, dsdou::memory::CpuArm9));
+    CHECK(arm9.write16(0x09060000u, 0xA55Au, dsdou::memory::CpuArm9));
+    CHECK(arm9.write32(0x09060000u, 0xA55A1234u, dsdou::memory::CpuArm9));
+    CHECK(arm9.read16(0x09060000u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0xFE08u); // Writes are ignored when no Slot-2 cartridge is present.
+
+    CHECK(arm7.read16(0x08000000u, half, dsdou::memory::CpuArm7));
+    CHECK(half == 0u); // ARM7 is deselected by the reset EXMEMCNT slot-owner bit.
+    CHECK(arm7.read16(0x0A000000u, half, dsdou::memory::CpuArm7));
+    CHECK(half == 0u);
+    CHECK(arm7.write16(0x09060000u, 0x1234u, dsdou::memory::CpuArm7));
+
+    REQUIRE(arm9.write16(0x04000204u, 0x0080u, dsdou::memory::CpuArm9)); // Select ARM7.
+    CHECK(arm9.read16(0x09060000u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0u);
+    CHECK(arm7.read16(0x09060000u, half, dsdou::memory::CpuArm7));
+    CHECK(half == 0xFE08u);
+    CHECK(arm7.read16(0x0A000000u, half, dsdou::memory::CpuArm7));
+    CHECK(half == 0xFFFFu);
+
+    REQUIRE(arm9.write16(0x04000204u, 0x008Cu, dsdou::memory::CpuArm9)); // 18-cycle ROM access.
+    CHECK(arm7.read16(0x08000000u, half, dsdou::memory::CpuArm7));
+    CHECK(half == 0xFFFFu);
+    CHECK_FALSE(arm9.lastFault().valid);
+    CHECK_FALSE(arm7.lastFault().valid);
+}
+
+TEST_CASE("P21 Anguna SuperCard CF Thumb SCCF_Unlock STRH probe does not Data Abort", "[p21][arm9][gba-slot][thumb]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm9Bus();
+    constexpr uint32_t code = 0x02000000u;
+    const uint16_t sequence[] = {
+        0x23FFu, // MOVS r3,#0xFF
+        0x880Au, // LDRH r2,[r1]  (CF_REG_LBA1)
+        0x4393u, // BICS r3,r2
+        0x800Bu  // STRH r3,[r1]
+    };
+    for (unsigned i = 0; i < 4; ++i)
+        REQUIRE(bus.write16(code + i * 2u, sequence[i], dsdou::memory::CpuArm9));
+
+    dsdou::cpu::Arm9State cpu;
+    cpu.setMode(dsdou::cpu::ProcessorMode::System);
+    cpu.setThumbMode(true);
+    cpu.r[1] = 0x09060000u;
+    cpu.r[15] = code;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+        INFO("instruction index=" << i);
+        CHECK(step.status == dsdou::cpu::interp::StepStatus::Ok);
+        CHECK(cpu.currentPc() == code + (i + 1u) * 2u);
+    }
+    CHECK(cpu.r[3] == 0xFFu);
+    CHECK_FALSE(bus.lastFault().valid);
+}
+
+TEST_CASE("P21 CARD_CMD SECURE_READ supports one-byte command staging and raw unencrypted data", "[p21][mmio][cartridge]") {
+    std::vector<uint8_t> image(0x9000u, 0xA5u);
+    image[0] = 0x11u; image[1] = 0x22u; image[2] = 0x33u; image[3] = 0x44u;
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.loadCartridgeImage(image.data(), image.size(), true));
+    auto& bus = map.arm9Bus();
+
+    REQUIRE(bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm9)); // Zero-padded command: 20 00 00 00 00 00 00 00.
+    REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
+    CHECK(map.cardCommandWrittenMask() == 0x01u);
+    CHECK(map.cardCommandDispatched());
+    CHECK(map.cardCommand()[0] == 0x20u);
+    for (unsigned i = 1; i < 8; ++i) CHECK(map.cardCommand()[i] == 0u);
+    CHECK(map.lastCardCommandError().empty());
+    CHECK(map.cartridge().error().empty());
+
+    uint32_t data = 0;
+    REQUIRE(bus.read32(0x04100010u, data, dsdou::memory::CpuArm9));
+    CHECK(data == 0x44332211u);
+    CHECK(map.cartridge().error().empty());
+    CHECK_FALSE(bus.lastFault().valid);
+}
+
+TEST_CASE("P21 potential retail KEY1 Secure Area remains unsupported", "[p21][rom][cartridge][encryption]") {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    std::fill(image.begin() + 0x4000, image.begin() + 0x4800, 0x5Au);
+    put16(image, 0x15Eu, crc16(image.data(), 0x15Eu));
+
+    dsdou::loader::HomebrewMachine machine;
+    REQUIRE(dsdou::loader::loadHomebrewImage(image.data(), image.size(), machine));
+    auto& bus = machine.arm9Bus();
+    REQUIRE(bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
+    CHECK(machine.memoryMap->cardCommandDispatched());
+    CHECK(machine.memoryMap->lastCardCommandError().find("KEY1") != std::string::npos);
+    CHECK_FALSE(bus.lastFault().valid);
+}
+
+namespace {
+std::vector<uint8_t> makeArm9SecureReadHomebrewImage() {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    image.resize(0x884Cu, 0);
+    put32(image, 0x20, 0x4000u);
+    put32(image, 0x24, 0x02000000u);
+    put32(image, 0x28, 0x02000800u); // Skip the all-zero 0x800-byte homebrew Secure Area bypass.
+    put32(image, 0x2C, 0x84Cu);
+    put32(image, 0x80, uint32_t(image.size()));
+    const uint32_t code[] = {
+        0xE59F1024u, // LDR r1,[pc,#0x24] -> CARD_CMD
+        0xE3A00020u, // MOV r0,#0x20
+        0xE5C10000u, // STRB r0,[r1]
+        0xE59F1020u, // LDR r1,[pc,#0x20] -> ROMCTRL
+        0xE59F0020u, // LDR r0,[pc,#0x20] -> ROMCTRL start / 0x200-byte block
+        0xE5810000u, // STR r0,[r1]
+        0xE59F1024u, // LDR r1,[pc,#0x24] -> CARD_DATA
+        0xE5912000u, // LDR r2,[r1]
+        0xE59F3020u, // LDR r3,[pc,#0x20] -> result marker
+        0xE5832000u, // STR r2,[r3]
+        0xEAFFFFFEu  // B .
+    };
+    for (unsigned i = 0; i < sizeof(code) / sizeof(code[0]); ++i)
+        put32(image, 0x4800u + i * 4u, code[i]);
+    put32(image, 0x482Cu, 0x040001A8u);
+    put32(image, 0x4834u, 0x040001A4u);
+    put32(image, 0x4838u, 0x81000000u);
+    put32(image, 0x4844u, 0x04100010u);
+    put32(image, 0x4848u, 0x02000900u);
+    put16(image, 0x15Eu, crc16(image.data(), 0x15Eu));
+    return image;
+}
+}
+
+TEST_CASE("P21 homebrew CARD_CMD SECURE_READ returns raw data and emulator continues", "[p21][android][cartridge][lifecycle]") {
+    const auto root = std::filesystem::temp_directory_path() / "dsdou-p21-secure-read";
+    std::filesystem::remove_all(root);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    emulator.setSaveDirectory((root / "saves").string());
+    const auto image = makeArm9SecureReadHomebrewImage();
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0u);
+    CHECK(emulator.isRunning());
+    CHECK(emulator.lastError().empty());
+    uint32_t result = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000900u, result));
+    CHECK(result == 0x4F445344u); // Raw ROM header bytes: "DSDO".
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    CHECK(diagnostics.find("CARD_CMD_BYTES=2000000000000000") != std::string::npos);
+    CHECK(diagnostics.find("CARD_CMD_DISPATCHED=1") != std::string::npos);
+    CHECK(diagnostics.find("CARD_CMD_ERROR=none") != std::string::npos);
+    CHECK(diagnostics.find("CARD_DATA_ERROR=none") != std::string::npos);
+    emulator.stop();
+    emulator.shutdown();
+    std::filesystem::remove_all(root);
+}
