@@ -366,15 +366,16 @@ std::vector<uint8_t> makeArm9ThumbVblankWaitImage() {
     const uint32_t armCode[] = {
         0xE59F002Cu, 0xE3A01008u, 0xE1C010B0u,
         0xE59F0024u, 0xE3A01001u, 0xE5801000u,
-        0xE59F001Cu, 0xE59F101Cu, 0xE5801000u,
-        0xE59F0018u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
-        0x04000004u, 0x04000210u, 0x027C3FFCu,
-        0x02000080u, 0x02000049u
+        0xE59F001Cu, 0xE59F102Cu, 0xE5801000u,
+        0xE59F0028u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
+        0x04000004u, 0x04000210u, 0x027C3FFCu
     };
     for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
         put32(image, 0x4000 + i * 4u, armCode[i]);
-    put16(image, 0x4000 + 0x48u, 0xDF05u); // Thumb VBlankIntrWait
-    put16(image, 0x4000 + 0x4Au, 0xE7FEu); // B .
+    put16(image, 0x4000 + 0x40u, 0xDF05u); // Thumb VBlankIntrWait
+    put16(image, 0x4000 + 0x42u, 0xE7FEu); // B .
+    put32(image, 0x4000 + 0x50u, 0x02000080u);
+    put32(image, 0x4000 + 0x54u, 0x02000041u);
     const uint32_t handler[] = {
         0xE92D400Fu, 0xE59F002Cu, 0xE59F102Cu, 0xE5912000u,
         0xE5812000u, 0xE5903000u, 0xE1833002u, 0xE5803000u,
@@ -395,15 +396,16 @@ TEST_CASE("P22 ARM7 VBlankIntrWait leaves SVC before IRQ entry and returns to Th
     const uint32_t setup[] = {
         0xE59F002Cu, 0xE3A01008u, 0xE1C010B0u,
         0xE59F0024u, 0xE3A01001u, 0xE5801000u,
-        0xE59F001Cu, 0xE59F101Cu, 0xE5801000u,
-        0xE59F0018u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
-        0x04000004u, 0x04000210u, 0x0380FFFCu,
-        0x03800080u, 0x03800049u
+        0xE59F001Cu, 0xE59F102Cu, 0xE5801000u,
+        0xE59F0028u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
+        0x04000004u, 0x04000210u, 0x0380FFFCu
     };
     for (std::size_t i = 0; i < sizeof(setup) / sizeof(setup[0]); ++i)
         put32(image, 0x8000 + i * 4u, setup[i]);
-    put16(image, 0x8048u, 0xDF05u);
-    put16(image, 0x804Au, 0xE7FEu);
+    put16(image, 0x8040u, 0xDF05u);
+    put16(image, 0x8042u, 0xE7FEu);
+    put32(image, 0x8050u, 0x03800080u);
+    put32(image, 0x8054u, 0x03800041u);
     put16(image, 0x15E, headerCrc(image.data(), 0x15E));
     dsdou::Emulator emulator;
     REQUIRE(emulator.init());
