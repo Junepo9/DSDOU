@@ -4,9 +4,27 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P21 — GBA Slot-2 open-bus compatibility and unencrypted homebrew CARD_CMD SECURE_READ support, with synthetic Catch2 coverage. P0–P20 remain closed. Physical Android 10 Anguna retesting remains open. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported. Research-stage; not a playable retail-game emulator.**
+**P22 — BIOS wait-SWI caller-state restoration before IRQ delivery, ARM7/ARM9 IRQ-entry diagnostics, and ARM9 polling-loop register capture. P0–P21 remain closed. CI #718 is green: 4,928 assertions / 281 test cases and Android arm64 APK uploaded. Physical Android 10 Anguna retesting remains required; playability is not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
+
+## P22 BIOS wait-SWI IRQ return and Anguna polling diagnostics
+
+P22 fixes the HLE wait-SWI exception-state bug found in the Android 10 Anguna trace. For BIOS wait operations (IntrWait 0x04, VBlankIntrWait 0x05, Halt 0x06, and the waiting CustomHalt 0x1F mode), the emulator now restores the SWI caller's saved CPSR and post-SWI PC before yielding. A VBlank/IRQ is therefore entered from the caller's actual mode (System/Thumb for the Anguna path), not from the SVC vector at 0x08. The wait wake path no longer attempts a second SVC return. Sleep 0x07 remains an immediate HLE return; normal SWI exception entry/return semantics are unchanged.
+
+IRQ diagnostics now record the interrupted PC/CPSR and the newly banked LR_irq/SPSR_irq separately for ARM9 and ARM7. ARM9 diagnostics additionally capture r0-r3 at the reported wait-loop entry (0x02010F60) and the actual halfword returned by the LDRH at 0x02010F66, without issuing an extra potentially side-effectful MMIO read. The address and value are evidence for identifying the polled device register; no DISPSTAT, KEYINPUT, SPI, or IPC behavior is guessed or changed without that evidence.
+
+Synthetic Catch2 integration tests execute Thumb VBlankIntrWait on both ARM7 and ARM9 from System mode, install an IRQ handler, verify the saved IRQ state/return address, and confirm execution resumes after the SWI. Existing Halt, CustomHalt, Sleep, IRQ, scheduler, framebuffer, and audio determinism tests remain in the suite.
+
+P22 references: [GBATEK ARM CPU exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm) and [libnds interruptDispatcher.s](https://github.com/blocksds/libnds/blob/master/source/common/interruptDispatcher.s).
+
+P22 verification:
+- Test-first commits: `3669233ea3087e0f32ec8742d27c571da8440f32`, `e8e67686ec72b2409b72dda9b12e280f63d519be`, and `a9b848e6c139cbd2a95e6c87304a7a308a657f4b`.
+- Implementation commit: `eff7fec232305c45dc3b723fc9a30efcb66eef2a`.
+- GitHub Actions [run #718](https://github.com/Junepo9/DSDOU/actions/runs/51306396029): host core tests and Android arm64 APK build passed.
+- Raw Catch2 summary: `All tests passed (4928 assertions in 281 test cases)`.
+- Android artifact: `dsdou-debug-apk`, ID `17650817175`, archive SHA-256 `712e69f8a064d5f675c492fdefb9a9e9b08d923cbdf9ed83f35dc5535d51fe1a` (expires 2027-01-06).
+- Physical Android 10 Anguna retest is still pending. The CI APK and synthetic integration tests do not establish actual title-screen rendering or playability.
 
 ## P21 Slot-2 open bus and homebrew secure reads
 

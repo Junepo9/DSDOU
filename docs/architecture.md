@@ -1,8 +1,22 @@
-# DSDOU architecture (P15)
+# DSDOU architecture (P22)
 
-## Current milestone: P15 CPU history and BIOS wait diagnostics
+## Current milestone: P22 BIOS wait-SWI return state and IRQ diagnostics
 
-P0–P14 remain complete and closed. P15 adds bounded ARM9/ARM7 instruction traces and SP-change rings, records the reset SP separately, and suppresses exception-entry banked-SP changes from guest SP diagnostics. It also adds synthetic coverage for ARM7 Halt wake with IE=5/IF=5/IME=0 and IntrWait with IME enabled. Physical Android 10 Anguna validation remains pending the next user retest.
+P0–P21 remain complete and closed. P22 restores the caller's SVC-saved CPSR and post-SWI PC before HLE wait operations yield, so subsequent IRQ entry uses the real caller mode and PC. It captures pre-IRQ PC/CPSR and the IRQ bank's LR/SPSR for both CPUs, plus ARM9 r0-r3 and the result of the Anguna wait-loop LDRH at the known instruction addresses. The implementation does not alter normal IRQ exception arithmetic, non-HLE SWI handling, scheduler timing, graphics, audio, or cartridge behavior.
+
+Synthetic ARM7 and ARM9 Thumb integration tests verify System-mode VBlankIntrWait, IRQ entry, handler execution, and continuation. Existing Halt/CustomHalt/Sleep regressions remain in the suite. CI run #718 verified 4,928 assertions in 281 test cases and built the Android arm64 APK. Physical Android 10 Anguna retesting remains required before claiming visible frames or playability.
+
+P22 research references: [GBATEK ARM CPU exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm) and [libnds interruptDispatcher.s](https://github.com/blocksds/libnds/blob/master/source/common/interruptDispatcher.s).
+
+## P22 wait-SWI and IRQ state transition
+
+A guest SWI instruction first enters SVC mode and banks the caller CPSR in SPSR_svc. The previous HLE wait implementation remained at the SVC vector while polling; a VBlank IRQ was consequently taken from SVC mode, giving libnds an SVC-mode SPSR_irq and an LR_irq derived from the vector address. The P22 path treats wait SWIs as HLE operations: it enables IRQ delivery in the saved caller CPSR, performs the normal SWI exception return immediately, then marks the CPU as waiting. The IRQ is then entered from the restored caller mode. On wake, the wait loop clears its wait state without a second SVC return. If the guest itself called SWI while already in SVC mode, the saved caller mode is still restored as SVC.
+
+Sleep SWI 0x07 remains an immediate HLE operation and follows the existing single SWI return path. Non-HLE SWIs still enter and return through the normal SVC exception mechanism. IRQ entry/return implementation is not modified.
+
+The ARM9 poll diagnostic captures the register file at 0x02010F60 and captures the value produced by the guest LDRH at 0x02010F66. It does not perform a second MMIO read, which avoids changing behavior for side-effectful registers. The next device trace can identify the register from r1 and its returned halfword; only then should a hardware behavior change be selected.
+
+
 
 ## Historical P10–P12 architecture
 
