@@ -623,6 +623,12 @@ TEST_CASE("P21 GBA Slot ROM and SRAM regions return CPU-selected open bus and ac
     CHECK(half == 0xFFFFu);
     CHECK(arm9.read16(0x0A010000u, half, dsdou::memory::CpuArm9)); // SRAM mirror across the whole 16 MiB window.
     CHECK(half == 0xFFFFu);
+    uint8_t sramTail = 0;
+    CHECK(arm9.read8(0x0AFFFFFFu, sramTail, dsdou::memory::CpuArm9));
+    CHECK(sramTail == 0xFFu);
+    CHECK(arm9.write8(0x0A000000u, 0x12u, dsdou::memory::CpuArm9));
+    CHECK(arm9.write16(0x0A000000u, 0x3456u, dsdou::memory::CpuArm9));
+    CHECK(arm9.write32(0x0A000000u, 0x789ABCDEu, dsdou::memory::CpuArm9));
 
     CHECK(arm9.write8(0x09060000u, 0x5Au, dsdou::memory::CpuArm9));
     CHECK(arm9.write16(0x09060000u, 0xA55Au, dsdou::memory::CpuArm9));
@@ -702,6 +708,15 @@ TEST_CASE("P21 CARD_CMD SECURE_READ supports one-byte command staging and raw un
     CHECK(data == 0x44332211u);
     CHECK(map.cartridge().error().empty());
     CHECK_FALSE(bus.lastFault().valid);
+
+    // A valid raw-homebrew secure command whose block lies beyond EOF returns erased FFh, not a fatal error.
+    REQUIRE(bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write8(0x040001A9u, 0x00u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write8(0x040001AAu, 0xF0u, dsdou::memory::CpuArm9)); // Secure block 0x000F => ROM offset 0xF000.
+    REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.read32(0x04100010u, data, dsdou::memory::CpuArm9));
+    CHECK(data == 0xFFFFFFFFu);
+    CHECK(map.cartridge().error().empty());
 }
 
 TEST_CASE("P21 potential retail KEY1 Secure Area remains unsupported", "[p21][rom][cartridge][encryption]") {
@@ -724,8 +739,8 @@ std::vector<uint8_t> makeArm9SecureReadHomebrewImage() {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x884Cu, 0);
     put32(image, 0x20, 0x4000u);
-    put32(image, 0x24, 0x02000000u);
-    put32(image, 0x28, 0x02000800u); // Skip the all-zero 0x800-byte homebrew Secure Area bypass.
+    put32(image, 0x24, 0x02000800u); // Enter at the first instruction after the all-zero Secure Area.
+    put32(image, 0x28, 0x02000000u);
     put32(image, 0x2C, 0x84Cu);
     put32(image, 0x80, uint32_t(image.size()));
     const uint32_t code[] = {
@@ -760,6 +775,7 @@ TEST_CASE("P21 homebrew CARD_CMD SECURE_READ returns raw data and emulator conti
     REQUIRE(emulator.init());
     emulator.setSaveDirectory((root / "saves").string());
     const auto image = makeArm9SecureReadHomebrewImage();
+    INFO(emulator.lastError());
     REQUIRE(emulator.startImage(image.data(), image.size()));
     REQUIRE(emulator.runFrame() > 0u);
     CHECK(emulator.isRunning());

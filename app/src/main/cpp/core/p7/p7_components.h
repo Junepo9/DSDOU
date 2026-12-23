@@ -51,6 +51,11 @@ public:
   }
   return fail("unsupported cartridge command (KEY1/KEY2 and retail encryption are not implemented)");
  }
+ bool peekRom32(std::size_t address,uint32_t& value)const{
+  if(address>rom_.size()||4u>rom_.size()-address)return false;
+  value=uint32_t(rom_[address])|(uint32_t(rom_[address+1])<<8)|(uint32_t(rom_[address+2])<<16)|(uint32_t(rom_[address+3])<<24);
+  return true;
+ }
  bool readData32(uint32_t& value){
   if(remaining_<4)return fail("cartridge data read exceeds the active transfer length");
   value=0xFFFFFFFFu;

@@ -8,6 +8,7 @@
 #include <iterator>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 #include <utility>
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -381,7 +382,7 @@ std::string Emulator::debugDiagnostics()const{
    const bool inSection=address>=h.arm9.loadAddress&&uint64_t(address)+4u<=sectionEnd;
    const uint64_t fileOffset=inSection?uint64_t(h.arm9.romOffset)+(address-h.arm9.loadAddress):UINT64_MAX;
    const bool ramOk=inSection&&m.arm9Bus().read32(address,ramValue,memory::CpuArm9);
-   const bool romOk=inSection&&fileOffset<0x02000000ull&&m.arm9Bus().read32(0x08000000u+uint32_t(fileOffset),romValue,memory::CpuArm9);
+   const bool romOk=inSection&&fileOffset<=std::numeric_limits<std::size_t>::max()&&m.cartridge().peekRom32(static_cast<std::size_t>(fileOffset),romValue);
    out<<"ARM9_STACK_LITERAL["<<std::dec<<i<<"] address=0x"<<std::hex<<std::setw(8)<<address;
    if(inSection)out<<" file_offset=0x"<<std::setw(8)<<fileOffset;
    if(romOk)out<<" ROM=0x"<<std::setw(8)<<romValue;else out<<" ROM=unreadable";

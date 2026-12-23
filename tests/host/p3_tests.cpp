@@ -37,11 +37,15 @@ TEST_CASE("TCM and GBA Slot boundaries use the correct CPU views") {
     REQUIRE_FALSE(map.arm7Bus().read32(0x00800000, value, memory::CpuArm7));
 
     REQUIRE(map.arm9Bus().read32(0x08000000, value, memory::CpuArm9));
-    REQUIRE(value == 0);
-    REQUIRE_FALSE(map.arm9Bus().write32(0x08000000, 1, memory::CpuArm9));
+    REQUIRE(value == 0xFE09FE08u); // Selected ARM9 sees default 10-cycle GBA ROM open bus.
+    REQUIRE(map.arm9Bus().write32(0x08000000, 1, memory::CpuArm9)); // Absent Slot-2 writes are ignored.
     REQUIRE(map.arm9Bus().write32(0x0A000000, 0x1234ABCD, memory::CpuArm9));
+    REQUIRE(map.arm9Bus().read32(0x0A000000, value, memory::CpuArm9));
+    REQUIRE(value == 0xFFFFFFFFu); // Selected SRAM open bus is FFh.
     REQUIRE(map.arm7Bus().read32(0x0A000000, value, memory::CpuArm7));
-    REQUIRE(value == 0x1234ABCD);
+    REQUIRE(value == 0u); // Deselecting ARM7 exposes zero on the entire Slot-2 window.
+    uint8_t boundary = 0;
+    REQUIRE_FALSE(map.arm9Bus().read8(0x0B000000, boundary, memory::CpuArm9)); // Slot-2 window ends before 0x0B000000.
 }
 
 TEST_CASE("ARM9 and ARM7 see distinct physical memory at 0x03800000") {

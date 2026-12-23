@@ -744,8 +744,8 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 namespace dsdou::memory {
 bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size,bool allowRawSecureRead){
  cartridgeLoadError_.clear();
- // Retail images can exceed the historical 16 MiB backing window. Allocate an
- // image-sized region, but keep a hard upper bound before any allocation/copy.
+ // The DS Slot-1 protocol owns the normalized ROM bytes; the unrelated GBA Slot-2
+ // bus is modeled as no-cartridge open bus. Keep a hard bound before the single ROM copy.
  constexpr std::size_t kMaximumCartridgeBytes=512ull*1024ull*1024ull;
  if(!image){cartridgeLoadError_="cartridge image pointer is null";return false;}
  if(size==0){cartridgeLoadError_="cartridge image is empty";return false;}

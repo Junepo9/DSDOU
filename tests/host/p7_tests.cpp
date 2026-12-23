@@ -229,7 +229,8 @@ TEST_CASE("P7 cartridge ROMCTRL and CARD_DATA are reachable through ARM9 MMIO", 
     auto& bus=map.arm9Bus();
     uint32_t mapped=0;
     REQUIRE(bus.read32(0x08000000,mapped,dsdou::memory::CpuArm9));
-    REQUIRE(mapped==0x03020100u);
+    REQUIRE(mapped==0xFE09FE08u); // GBA Slot-2 is absent; DS Slot-1 data is read below through CARD_DATA.
+    REQUIRE(bus.write32(0x08000000,0x12345678u,dsdou::memory::CpuArm9));
     REQUIRE(bus.write32(0x040001A4,0x81000000u,dsdou::memory::CpuArm9));
     REQUIRE(bus.write32(0x040001A8,0,dsdou::memory::CpuArm9));
     REQUIRE(bus.write32(0x040001AC,0,dsdou::memory::CpuArm9));
