@@ -447,7 +447,32 @@ TEST_CASE("P20 cartridge MMIO accepts byte halfword and word access widths", "[p
     CHECK(bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm9));
     CHECK(bus.write16(0x040001A8u, 0x0020u, dsdou::memory::CpuArm9));
     CHECK(bus.write32(0x040001A8u, 0x00000020u, dsdou::memory::CpuArm9));
+    CHECK(bus.write32(0x040001A0u, 0x00000000u, dsdou::memory::CpuArm9));
+    CHECK(bus.read32(0x040001A0u, word, dsdou::memory::CpuArm9));
+    CHECK(bus.write16(0x040001A2u, 0x0000u, dsdou::memory::CpuArm9));
+    CHECK(bus.read16(0x040001A2u, half, dsdou::memory::CpuArm9));
     CHECK_FALSE(bus.lastFault().valid);
+
+    auto& arm7Bus = map.arm7Bus();
+    CHECK(arm7Bus.write8(0x040001A4u, 0x00u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write16(0x040001A4u, 0x0000u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write32(0x040001A4u, 0x00000000u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read8(0x040001A4u, byte, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read16(0x040001A4u, half, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read32(0x040001A4u, word, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write8(0x040001A0u, 0x00u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write16(0x040001A0u, 0x0000u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write32(0x040001A0u, 0x00000000u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read8(0x040001A0u, byte, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read16(0x040001A0u, half, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read32(0x040001A0u, word, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write8(0x040001A8u, 0x20u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write16(0x040001A8u, 0x0020u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write32(0x040001A8u, 0x00000020u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read8(0x040001A8u, byte, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read16(0x040001A8u, half, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read32(0x040001A8u, word, dsdou::memory::CpuArm7));
+    CHECK_FALSE(arm7Bus.lastFault().valid);
 }
 
 
@@ -478,6 +503,17 @@ TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio]
     CHECK(bus.write16(0x04100010u, 0x2211u, dsdou::memory::CpuArm9));
     CHECK(bus.write32(0x04100010u, 0x44332211u, dsdou::memory::CpuArm9));
     CHECK_FALSE(bus.lastFault().valid);
+
+    auto& arm7Bus = map.arm7Bus();
+    REQUIRE(arm7Bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm7));
+    REQUIRE(arm7Bus.write32(0x040001A8u, 0x800000B7u, dsdou::memory::CpuArm7));
+    REQUIRE(arm7Bus.write32(0x040001ACu, 0x00000000u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.read8(0x04100010u, byte, dsdou::memory::CpuArm7));
+    CHECK(byte == 0xA5u);
+    CHECK(arm7Bus.write8(0x04100010u, 0x11u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write16(0x04100010u, 0x2211u, dsdou::memory::CpuArm7));
+    CHECK(arm7Bus.write32(0x04100010u, 0x44332211u, dsdou::memory::CpuArm7));
+    CHECK_FALSE(arm7Bus.lastFault().valid);
 }
 
 
