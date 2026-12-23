@@ -450,3 +450,33 @@ TEST_CASE("P20 cartridge MMIO accepts byte halfword and word access widths", "[p
     CHECK_FALSE(bus.lastFault().valid);
 }
 
+
+
+TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio][cartridge-data]") {
+    std::vector<uint8_t> image(0x9000u, 0xA5u);
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.loadCartridgeImage(image.data(), image.size()));
+    auto& bus = map.arm9Bus();
+    REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001A8u, 0x008000B7u, dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001ACu, 0x00000000u, dsdou::memory::CpuArm9));
+
+    uint8_t byte = 0;
+    uint16_t half = 0;
+    uint32_t word = 0;
+    CHECK(bus.read8(0x04100010u, byte, dsdou::memory::CpuArm9));
+    CHECK(byte == 0xA5u);
+    CHECK(bus.read16(0x04100012u, half, dsdou::memory::CpuArm9));
+    CHECK(half == 0xA5A5u);
+    CHECK(bus.read8(0x04100011u, byte, dsdou::memory::CpuArm9));
+    CHECK(byte == 0xA5u);
+    CHECK(bus.read32(0x04100010u, word, dsdou::memory::CpuArm9));
+    CHECK(word == 0xA5A5A5A5u);
+
+    CHECK(bus.write8(0x04100010u, 0x11u, dsdou::memory::CpuArm9));
+    CHECK(bus.write16(0x04100010u, 0x2211u, dsdou::memory::CpuArm9));
+    CHECK(bus.write32(0x04100010u, 0x44332211u, dsdou::memory::CpuArm9));
+    CHECK_FALSE(bus.lastFault().valid);
+}
+
