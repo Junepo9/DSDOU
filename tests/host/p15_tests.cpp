@@ -4,6 +4,7 @@
 #include "cpu/interpreter/interpreter.h"
 #include "loader/homebrew_loader.h"
 #include "memory/ds_memory_map.h"
+#include "rom/rom_image.h"
 #include "tests/fixtures/synthetic_homebrew.h"
 #include <algorithm>
 #include <cstdint>
@@ -738,6 +739,7 @@ namespace {
 std::vector<uint8_t> makeArm9SecureReadHomebrewImage() {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x884Cu, 0);
+    std::fill(image.begin() + 0x4000u, image.begin() + 0x4800u, 0u);
     put32(image, 0x20, 0x4000u);
     put32(image, 0x24, 0x02000800u); // Enter at the first instruction after the all-zero Secure Area.
     put32(image, 0x28, 0x02000000u);
@@ -775,6 +777,12 @@ TEST_CASE("P21 homebrew CARD_CMD SECURE_READ returns raw data and emulator conti
     REQUIRE(emulator.init());
     emulator.setSaveDirectory((root / "saves").string());
     const auto image = makeArm9SecureReadHomebrewImage();
+    const auto encryption = dsdou::rom::inspectEncryption(image.data(), image.size());
+    REQUIRE(encryption.secureAreaPresent);
+    REQUIRE(encryption.secureAreaZeroFillBypass);
+    REQUIRE(encryption.secureAreaBypassEntrySafe);
+    CHECK_FALSE(encryption.key1MayBeRequired);
+    CHECK_FALSE(encryption.dsiModcryptAdvertised);
     INFO(emulator.lastError());
     REQUIRE(emulator.startImage(image.data(), image.size()));
     const auto frames = emulator.runFrame();
