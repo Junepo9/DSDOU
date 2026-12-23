@@ -505,9 +505,10 @@ TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio]
     CHECK_FALSE(bus.lastFault().valid);
 
     auto& arm7Bus = map.arm7Bus();
+    const uint8_t command[8] = {0xB7u, 0x00u, 0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u};
+    for (int i = 7; i >= 0; --i)
+        REQUIRE(arm7Bus.write8(0x040001A8u + uint32_t(i), command[i], dsdou::memory::CpuArm7));
     REQUIRE(arm7Bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm7));
-    REQUIRE(arm7Bus.write32(0x040001A8u, 0x800000B7u, dsdou::memory::CpuArm7));
-    REQUIRE(arm7Bus.write32(0x040001ACu, 0x00000000u, dsdou::memory::CpuArm7));
     CHECK(arm7Bus.read8(0x04100010u, byte, dsdou::memory::CpuArm7));
     CHECK(byte == 0xA5u);
     CHECK(arm7Bus.write8(0x04100010u, 0x11u, dsdou::memory::CpuArm7));
