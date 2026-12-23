@@ -79,14 +79,27 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq))halted=true;}))return 3;
  if(halted)return 1;
  ++instructions;
- const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13];
+ const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
  const auto step=cpu::interp::stepArm(state,bus,access);
  {
   std::ostringstream trace;
   trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
        <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" sp=0x"<<beforeSp
-       <<" thumb="<<((beforeCpsr>>5)&1u);
+       <<" thumb="<<((beforeCpsr>>5)&1u)<<" lr_after=0x"<<state.r[14];
   pushDiagnosticRing(history.instructions,history.instructionNext,history.instructionCount,trace.str());
+ }
+ if(beforePc>0x1Cu&&state.currentPc()<=0x1Cu){
+  std::ostringstream entry;
+  entry<<"from_pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
+       <<" mode_before=0x"<<(beforeCpsr&0x1Fu)<<" lr_before=0x"<<beforeLr
+       <<" sp_before=0x"<<beforeSp<<" target_pc=0x"<<state.currentPc()
+       <<" mode_after=0x"<<(state.getCpsr()&0x1Fu)<<" lr_after=0x"<<state.r[14]
+       <<" sp_after=0x"<<state.r[13]<<" spsr_irq=0x"<<state.banked.spsr_irq;
+  history.lastVectorEntry=entry.str();
+  history.preVectorCount=history.instructionCount;
+  const std::size_t first=(history.instructionNext+history.instructions.size()-history.instructionCount)%history.instructions.size();
+  for(std::size_t i=0;i<history.preVectorCount;++i)
+   history.preVectorInstructions[i]=history.instructions[(first+i)%history.instructions.size()];
  }
  if(state.r[13]!=beforeSp){
   const uint32_t afterSp=state.r[13];
@@ -96,7 +109,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    std::ostringstream trace;
    trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
         <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" thumb="<<((beforeCpsr>>5)&1u)
-        <<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp;
+        <<" old_sp=0x"<<beforeSp<<" new_sp=0x"<<afterSp<<" lr_after=0x"<<state.r[14];
    const std::string event=trace.str();
    pushDiagnosticRing(history.spChanges,history.spChangeNext,history.spChangeCount,event);
    if(!mapped&&history.lastBadSpChange.empty())history.lastBadSpChange=event;
@@ -302,6 +315,12 @@ std::string Emulator::debugDiagnostics()const{
    for(std::size_t i=0;i<history.instructionCount;++i){
     const std::size_t index=(history.instructionNext+history.instructions.size()-history.instructionCount+i)%history.instructions.size();
     out<<name<<"_TRACE["<<std::dec<<i<<"]="<<history.instructions[index]<<"\n"<<std::hex;
+   }
+   if(!history.lastVectorEntry.empty()){
+    out<<name<<"_LAST_VECTOR_ENTRY="<<history.lastVectorEntry<<"\n";
+    out<<name<<"_PRE_VECTOR_TRACE count="<<std::dec<<history.preVectorCount<<"\n"<<std::hex;
+    for(std::size_t i=0;i<history.preVectorCount;++i)
+     out<<name<<"_PRE_VECTOR_TRACE["<<std::dec<<i<<"]="<<history.preVectorInstructions[i]<<"\n"<<std::hex;
    }
   };
   emitHistory("ARM9",arm9History_);emitHistory("ARM7",arm7History_);

@@ -480,3 +480,62 @@ TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio]
     CHECK_FALSE(bus.lastFault().valid);
 }
 
+
+TEST_CASE("P20 ARM7 IRQ epilogue restores SPSR and resumes the interrupted PC", "[p20][arm7][irq][exception-return]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm7Bus();
+    constexpr uint32_t code = 0x02000000u;
+    constexpr uint32_t irqStack = 0x03801000u;
+    REQUIRE(bus.write32(code, 0xE129F003u, dsdou::memory::CpuArm7));       // MSR CPSR_fc,r3
+    REQUIRE(bus.write32(code + 4u, 0xE8BD400Bu, dsdou::memory::CpuArm7)); // LDMIA SP!,{r0,r1,r3,LR}
+    REQUIRE(bus.write32(code + 8u, 0xE25EF004u, dsdou::memory::CpuArm7)); // SUBS PC,LR,#4
+    REQUIRE(bus.write32(irqStack, 0x11111111u, dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(irqStack + 4u, 0x22222222u, dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(irqStack + 8u, 0x6000001Fu, dsdou::memory::CpuArm7));
+    REQUIRE(bus.write32(irqStack + 12u, 0x02000104u, dsdou::memory::CpuArm7));
+
+    dsdou::cpu::Arm7State cpu;
+    cpu.setCpsr(0x6000001Fu);
+    cpu.r[13] = 0x03802000u;
+    cpu.r[15] = code;
+    cpu.r[3] = 0x60000092u;
+    cpu.banked.irq_sp_lr[0] = irqStack;
+    cpu.banked.spsr_irq = 0x6000001Fu;
+
+    const auto enter = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+    REQUIRE(enter.status == dsdou::cpu::interp::StepStatus::Ok);
+    CHECK(cpu.cpsr.mode() == dsdou::cpu::ProcessorMode::Irq);
+    CHECK(cpu.currentPc() == code + 4u);
+    CHECK(cpu.r[13] == irqStack);
+
+    const auto restore = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+    REQUIRE(restore.status == dsdou::cpu::interp::StepStatus::Ok);
+    CHECK(cpu.r[13] == irqStack + 16u);
+    CHECK(cpu.r[14] == 0x02000104u);
+
+    const auto irqReturn = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm7);
+    REQUIRE(irqReturn.status == dsdou::cpu::interp::StepStatus::Branch);
+    CHECK(cpu.cpsr.mode() == dsdou::cpu::ProcessorMode::System);
+    CHECK(cpu.getCpsr() == 0x6000001Fu);
+    CHECK(cpu.currentPc() == 0x02000100u);
+}
+
+TEST_CASE("P20 diagnostics retain the ARM7 instructions and LR that branch into vector 0x0C", "[p20][arm7][diagnostics]") {
+    auto image = makeArm7SoundBiasImage(false);
+    put32(image, 0x8000u, 0xE3A0F00Cu); // MOV PC,#0x0C: synthetic vector-entry probe
+
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    CHECK(diagnostics.find("ARM7_LAST_VECTOR_ENTRY=from_pc=0x3800000 opcode=0xE3A0F00C") != std::string::npos);
+    CHECK(diagnostics.find("target_pc=0xC") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_PRE_VECTOR_TRACE count=1") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_PRE_VECTOR_TRACE[0]=pc=0x3800000 opcode=0xE3A0F00C") != std::string::npos);
+    emulator.stop();
+    emulator.shutdown();
+}
+

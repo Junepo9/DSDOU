@@ -13,8 +13,9 @@ namespace dsdou {
 struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0;std::string accessType="none";};
 struct CpuDiagnosticHistory {
  std::array<std::string,16> spChanges{};
- std::array<std::string,64> instructions{};
- std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0;
+ std::array<std::string,64> instructions{},preVectorInstructions{};
+ std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0,preVectorCount=0;
+ std::string lastVectorEntry;
  uint32_t resetSp=0;
  std::string lastBadSpChange;
 };
