@@ -289,7 +289,10 @@ DsMemoryMap::DsMemoryMap(){
  registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto dispatchCardCommand=[this](){
-  if(cardCommandWrittenMask_==0u||cardCommandDispatched_||!romCtrlStartPending_)return;
+  if(cardCommandWrittenMask_==0u||cardCommandDispatched_||(romCtrlStaging_&(1u<<31))==0)return;
+  // Command-first transfers may dispatch a zero-padded partial command when ROMCTRL starts.
+  // ROMCTRL-first transfers retain the classic eight-byte staging boundary.
+  if(!romCtrlStartPending_&&cardCommandWrittenMask_!=0xFFu)return;
   cardCommandDispatched_=true;romCtrlStartPending_=false;
   cardDataLatchValid_=false;cardDataReadMask_=0;
   const bool accepted=cartridge_->writeCommand(cardCommand_);
@@ -346,7 +349,7 @@ DsMemoryMap::DsMemoryMap(){
       }
       if(end>0x1A7u){
        cardDataLatchValid_=false;cardDataReadMask_=0;
-       romCtrlStartPending_=(romCtrlStaging_&0x80000000u)!=0;
+       romCtrlStartPending_=(romCtrlStaging_&0x80000000u)!=0&&cardCommandWrittenMask_!=0u;
        const bool ok=cartridge_->writeRomCtrl(romCtrlStaging_);
        if(ok)dispatchCardCommand();
        return ok;
