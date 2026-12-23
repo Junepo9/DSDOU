@@ -330,6 +330,12 @@ std::string Emulator::debugDiagnostics()const{
   uint16_t soundBias=0;
   m.arm7Bus().read16(0x04000504u,soundBias,memory::CpuArm7);
   out<<"SOUNDBIAS=0x"<<std::setw(4)<<soundBias<<" ARM9_HOMEBREW_STACK_COMPAT="<<(m.homebrewStackCompatibilityEnabled()?"enabled":"disabled")<<"\n";
+  out<<"CARD_ROMCTRL=0x"<<std::setw(8)<<m.romCtrlStaging()<<" CARD_CMD_BYTES=";
+  for(uint8_t byte:m.cardCommand())out<<std::setw(2)<<unsigned(byte);
+  out<<" CARD_CMD_MASK=0x"<<std::setw(2)<<unsigned(m.cardCommandWrittenMask())
+     <<" CARD_CMD_DISPATCHED="<<m.cardCommandDispatched()<<" CARD_ROMCTRL_START_PENDING="<<m.romCtrlStartPending()
+     <<" CARD_CMD_ERROR="<<(m.lastCardCommandError().empty()?"none":m.lastCardCommandError())
+     <<" CARD_DATA_ERROR="<<(m.cartridge().error().empty()?"none":m.cartridge().error())<<"\n";
 #if defined(__ANDROID__)
   __android_log_print(ANDROID_LOG_INFO,"DSDOU","SOUNDBIAS=0x%04X ARM9_HOMEBREW_STACK_COMPAT=%s",unsigned(soundBias),m.homebrewStackCompatibilityEnabled()?"enabled":"disabled");
 #endif

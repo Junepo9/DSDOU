@@ -512,6 +512,11 @@ TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio]
     REQUIRE(arm7Bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm7));
     CHECK(arm7Bus.read8(0x04100010u, byte, dsdou::memory::CpuArm7));
     CHECK(byte == 0xA5u);
+    CHECK(map.cardCommandWrittenMask() == 0xFFu);
+    CHECK(map.cardCommandDispatched());
+    CHECK_FALSE(map.romCtrlStartPending());
+    CHECK(map.cardCommand()[0] == 0xB7u);
+    CHECK(map.lastCardCommandError().empty());
     CHECK(arm7Bus.write8(0x04100010u, 0x11u, dsdou::memory::CpuArm7));
     CHECK(arm7Bus.write16(0x04100010u, 0x2211u, dsdou::memory::CpuArm7));
     CHECK(arm7Bus.write32(0x04100010u, 0x44332211u, dsdou::memory::CpuArm7));
@@ -575,5 +580,23 @@ TEST_CASE("P20 diagnostics retain the ARM7 instructions and LR that branch into 
     CHECK(diagnostics.find("ARM7_PRE_VECTOR_TRACE[0]=pc=0x3800000 opcode=0xE3A0F00C") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
+}
+
+
+
+TEST_CASE("P20 unsupported CARD_CMD payload remains a protocol error without Data Abort", "[p20][mmio][cartridge]") {
+    std::vector<uint8_t> image(0x9000u, 0xA5u);
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    REQUIRE(map.loadCartridgeImage(image.data(), image.size()));
+    auto& bus = map.arm9Bus();
+    const uint8_t command[8] = {0x20u, 0x00u, 0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u};
+    for (int i = 7; i >= 0; --i)
+        REQUIRE(bus.write8(0x040001A8u + uint32_t(i), command[i], dsdou::memory::CpuArm9));
+    REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
+    CHECK(map.cardCommandWrittenMask() == 0xFFu);
+    CHECK(map.cardCommandDispatched());
+    CHECK(map.lastCardCommandError().find("unsupported cartridge command") != std::string::npos);
+    CHECK_FALSE(bus.lastFault().valid);
 }
 

@@ -45,6 +45,12 @@ public:
  bool homebrewStackCompatibilityEnabled()const{return bool(homebrewCompatStack_);}
  uint16_t soundBias()const{return soundBias_;}
  const std::string& cartridgeLoadError()const{return cartridgeLoadError_;}
+ const std::array<uint8_t,8>& cardCommand()const{return cardCommand_;}
+ uint32_t romCtrlStaging()const{return romCtrlStaging_;}
+ uint8_t cardCommandWrittenMask()const{return cardCommandWrittenMask_;}
+ bool cardCommandDispatched()const{return cardCommandDispatched_;}
+ bool romCtrlStartPending()const{return romCtrlStartPending_;}
+ const std::string& lastCardCommandError()const{return lastCardCommandError_;}
  void setSaveDirectory(std::filesystem::path path){saveDirectory_=std::move(path);}
  p7::BackupMemory& backup(){return *backup_;}
  gpu::GeometryEngine& geometryEngine(){return *geometryEngine_;}
@@ -97,6 +103,7 @@ private:
  uint32_t romCtrlStaging_=0,cardDataLatch_=0;
  uint8_t cardCommandWrittenMask_=0;
  bool cardCommandDispatched_=false,romCtrlStartPending_=false;
+ std::string lastCardCommandError_;
  uint8_t cardDataReadMask_=0;
  bool cardDataLatchValid_=false;
  uint16_t auxSpiCnt_=0;

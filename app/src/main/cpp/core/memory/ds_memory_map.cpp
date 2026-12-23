@@ -294,7 +294,9 @@ DsMemoryMap::DsMemoryMap(){
   if(cardCommandWrittenMask_!=0xFFu||cardCommandDispatched_||!romCtrlStartPending_)return;
   cardCommandDispatched_=true;romCtrlStartPending_=false;
   cardDataLatchValid_=false;cardDataReadMask_=0;
-  if(cartridge_->writeCommand(cardCommand_)){
+  const bool accepted=cartridge_->writeCommand(cardCommand_);
+  lastCardCommandError_=accepted?std::string{}:cartridge_->error();
+  if(accepted){
    arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
    arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
   }
@@ -357,7 +359,7 @@ DsMemoryMap::DsMemoryMap(){
       const uint32_t a=address+i;
       if(a>=0x1A8u&&a<=0x1AFu){
        if(cardCommandDispatched_||cardCommandWrittenMask_==0xFFu){
-        cardCommandWrittenMask_=0;cardCommandDispatched_=false;
+        cardCommandWrittenMask_=0;cardCommandDispatched_=false;lastCardCommandError_.clear();
        }
        const unsigned index=a-0x1A8u;
        cardCommand_[index]=uint8_t(value>>(i*8u));
@@ -731,7 +733,7 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
   cartridgeLoadError_=cartridge_->error().empty()?"cartridge device rejected the image":cartridge_->error();
   return false;
  }
- romCtrlStaging_=0;cardCommand_.fill(0);cardCommandWrittenMask_=0;cardCommandDispatched_=false;romCtrlStartPending_=false;cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
+ romCtrlStaging_=0;cardCommand_.fill(0);cardCommandWrittenMask_=0;cardCommandDispatched_=false;romCtrlStartPending_=false;lastCardCommandError_.clear();cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
  // WindowRegion callbacks dereference cartRom_ at access time, so replacing
  // this shared region updates both CPU cartridge windows without remapping.
  cartRom_=std::move(candidateRom);
