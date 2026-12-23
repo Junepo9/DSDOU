@@ -119,10 +119,10 @@ These are architectural address windows. Backing stores are zero-initialized pla
 | 0x03800000–0x0380FFFF | ARM7 private WRAM | 64 KiB private to ARM7 |
 | 0x04000000–0x04000FFF | ARM7 I/O | Separate 4 KiB MMIO registry |
 | 0x06000000–0x06FFFFFF | VRAM-as-WRAM boundary | 256 KiB zeroed placeholder mirrored in 16 MiB |
-| 0x08000000–0x09FFFFFF | GBA Slot ROM boundary | Same GBA Slot read-only placeholder backing |
-| 0x0A000000–0x0A00FFFF | GBA Slot RAM boundary | 64 KiB GBA Slot RAM placeholder |
+| 0x08000000–0x09FFFFFF | GBA Slot ROM | Slot-2 open bus; selected CPU receives address-derived 16-bit value, deselected CPU reads zero; writes accepted and ignored |
+| 0x0A000000–0x0AFFFFFF | GBA Slot SRAM / expansion | 64 KiB mirror pattern; selected CPU reads FF, deselected CPU reads zero; writes accepted and ignored |
 
-These cartridge address windows are the GBA Slot ROM/RAM region, not a Nintendo DS card-ROM command/data interface. The actual DS cartridge protocol is deferred. The ARM7 BIOS region at 0x00000000 is deliberately unmapped: P3 includes no BIOS or firmware. Wireless windows and other unlisted hardware remain unmapped and report invalid access. The 4 KiB MMIO boundary is a framework scope, not a claim that all DS I/O is modeled.
+These address windows are the 32-pin GBA Slot / Slot-2 bus, not the 17-pin Nintendo DS card-ROM interface. In DS mode EXMEMCNT bit 7 selects the slot owner. With no Slot-2 cartridge, the selected CPU sees ROM open bus: the default 10-cycle mode returns the low 16 bits of (address / 2) OR 0xFE08, 8/6-cycle modes return address / 2, and the 18-cycle mode returns FFFFh. The deselected CPU reads 00h. The 0x0A000000–0x0AFFFFFF expansion/SRAM window returns FFh for the selected CPU and 00h for the deselected CPU, mirrored every 64 KiB. Writes to both absent-device windows are accepted and ignored. These deterministic no-device values are not emulated Slot-2 storage. The separate 17-pin DS card protocol is mapped through ROMCTRL/CARD_CMD/CARD_DATA. The ARM7 BIOS region at 0x00000000 is deliberately unmapped: no Nintendo BIOS or firmware is bundled. Wireless and other unlisted windows remain unmapped and report invalid access.
 
 ### Main RAM and TCM
 
@@ -359,6 +359,16 @@ The Kotlin `MainActivity` provides a SurfaceView, Storage Access Framework docum
 ## P7 — cartridge, NitroROM, backup memory, and sound
 
 P7 adds a deliberately bounded homebrew cartridge path. It is not a claim of retail-game compatibility.
+
+### P21 no-cartridge Slot-2 bus and homebrew secure reads
+
+The 32-pin GBA Slot map is separate from the DS Slot-1 card protocol. EXMEMCNT bit 7 selects whether ARM9 or ARM7 owns the GBA Slot bus. With no Slot-2 device, the selected CPU reads the documented ROM open bus (default 10-cycle access: (address / 2) OR 0xFE08; 8/6-cycle modes: address / 2; 18-cycle mode: FFFFh); the deselected CPU reads 00h. The DS-mode expansion/SRAM window at 0x0A000000–0x0AFFFFFF returns FFh for the selected CPU and 00h for the deselected CPU, with 64 KiB mirroring across the 16 MiB window. Writes of 8, 16 or 32 bits are accepted and ignored when no Slot-2 device is modeled. This prevents the SuperCard CF 16-bit LBA1 access at 0x09060000 from becoming a CPU Data Abort.
+
+For a ROM classified as unencrypted/homebrew (no potential KEY1 requirement and no DSi Modcrypt metadata), DS card command 0x20 (CARD_CMD_SECURE_READ) is accepted as a raw secure-area read from the 4 KiB block number encoded in the command. Transfer length still comes from ROMCTRL; if no length is supplied the model defaults to one 4 KiB block. Bytes inside the normalized image are returned verbatim, and reads beyond its end return FFh. The command buffer is zero-padded, so a one-byte CARD_CMD write of 0x20 dispatches as 20 00 00 00 00 00 00 00 once ROMCTRL starts. Potentially KEY1-protected retail content and DSi Modcrypt remain unsupported; no BIOS, decryption key, copyrighted code or proprietary ROM content is supplied. Successful raw reads clear the prior cartridge protocol error and continue through the normal CARD_DATA/DMA path.
+
+Hardware references: [GBATEK DS memory control / GBA Slot open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), [GBATEK DS cartridge protocol](https://problemkaputt.de/gbatek-ds-cartridge-protocol.htm), [devkitPro/libnds card.h](https://github.com/devkitPro/libnds/blob/master/include/nds/card.h), and [SuperCard CF register map / LBA1 probe](https://git.godzil.net/dspico/pico-loader/commit/6a97b677a7b21c92612537e910ed3eb69031dc13?files=arm9%2Fsource).
+
+P21 synthetic Catch2 coverage reproduces the Anguna Thumb LDRH/BICS/STRH probe at 0x09060000, checks selected/deselected open-bus values and all write widths on both CPUs, exercises one-byte 0x20 staging and raw CARD_DATA, verifies the emulator remains running after a homebrew secure read, and keeps potentially KEY1-protected Secure Area reads rejected.
 
 ### Cartridge bus and ROM image
 

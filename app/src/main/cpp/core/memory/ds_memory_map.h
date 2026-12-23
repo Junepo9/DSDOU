@@ -40,7 +40,7 @@ public:
  display::DisplayTiming& displayTiming(){return displayTiming_;}
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
- bool loadCartridgeImage(const uint8_t* image,std::size_t size);
+ bool loadCartridgeImage(const uint8_t* image,std::size_t size,bool allowRawSecureRead=false);
  bool enableHomebrewStackCompatibility();
  bool homebrewStackCompatibilityEnabled()const{return bool(homebrewCompatStack_);}
  uint16_t soundBias()const{return soundBias_;}
@@ -68,7 +68,7 @@ public:
  const display::DisplayTiming& displayTiming()const{return displayTiming_;}
 private:
  MemoryBus arm9_{AlignmentPolicy::Allow},arm7_{AlignmentPolicy::Allow};
- std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,arm7Bios_,cartRom_,cartSram_,homebrewCompatStack_;
+ std::shared_ptr<RamRegion> mainRam_,itcm_,dtcm_,arm7Wram_,arm7Bios_,homebrewCompatStack_;
  std::shared_ptr<RamRegion> palette_,vramBgA_,vramBgB_,vramObjA_,vramObjB_,vramLcdc_,oam_,arm7Vram_;
  std::array<std::shared_ptr<RamRegion>,2>wram_;
  MmioRegistry arm9Mmio_{0x2000},arm7Mmio_{0x1000};

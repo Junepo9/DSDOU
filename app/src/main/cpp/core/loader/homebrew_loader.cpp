@@ -71,7 +71,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   __android_log_print(ANDROID_LOG_WARN,"DSDOU/ROM","%s",warning);
 #endif
  }
- if(!candidate.memoryMap->loadCartridgeImage(image,size)){
+ if(!candidate.memoryMap->loadCartridgeImage(image,size,!encryption.key1MayBeRequired&&(!encryption.secureAreaZeroFillBypass||encryption.secureAreaBypassEntrySafe)&&!encryption.dsiModcryptAdvertised)){
   const auto&reason=candidate.memoryMap->cartridgeLoadError();
   return fail(LoaderError::CartridgeLoadFailure,reason.empty()?"cartridge initialization failed without a device sub-reason":reason.c_str());
  }

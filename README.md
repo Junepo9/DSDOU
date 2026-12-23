@@ -4,9 +4,19 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P20 — ARM9/ARM7 cartridge MMIO byte/halfword/word compatibility, with synthetic Catch2 coverage. P0–P19 remain closed. ARM7 IRQ-return/PC 0xC diagnosis and physical Android 10 Anguna retesting remain open. Research-stage; not a playable retail-game emulator.**
+**P21 — GBA Slot-2 open-bus compatibility and unencrypted homebrew CARD_CMD SECURE_READ support, with synthetic Catch2 coverage. P0–P20 remain closed. Physical Android 10 Anguna retesting remains open. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported. Research-stage; not a playable retail-game emulator.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
+
+## P21 Slot-2 open bus and homebrew secure reads
+
+P21 models the unpopulated GBA Slot-2 bus without aborting CPU accesses. EXMEMCNT bit 7 selects the CPU that sees the slot. The selected CPU receives the documented ROM/SRAM open-bus pattern and the deselected CPU reads zero; byte, halfword and word writes are accepted and ignored. This covers common Slot-2 probes, including the SuperCard CF 16-bit LBA1 access at 0x09060000, without pretending a CompactFlash device is connected.
+
+P21 also allows CARD_CMD 0x20 SECURE_READ on homebrew images whose Secure Area is not potentially KEY1-protected and which do not advertise DSi Modcrypt. The command returns raw bytes from the normalized ROM at the requested 4 KiB block, respects ROMCTRL transfer length and returns erased FFh bytes beyond EOF. A one-byte command write is zero-padded and dispatched after ROMCTRL starts. Successful reads clear the protocol error and keep emulation running. Potentially encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.
+
+References: GBATEK [DS memory control / GBA Slot](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), GBATEK [DS cartridge protocol](https://problemkaputt.de/gbatek-ds-cartridge-protocol.htm), [libnds card.h](https://github.com/devkitPro/libnds/blob/master/include/nds/card.h), and [SuperCard CF Slot-2 LBA1 register map](https://git.godzil.net/dspico/pico-loader/commit/6a97b677a7b21c92612537e910ed3eb69031dc13?files=arm9%2Fsource).
+
+No Slot-2 physical hardware, Nintendo BIOS, firmware, keys, or commercial ROM data is bundled. Android CI builds the arm64 APK; physical Android 10 Anguna execution and visible SurfaceView frames still require device retesting.
 
 ## P10 Android runtime
 

@@ -76,11 +76,9 @@ DsMemoryMap::DsMemoryMap(){
  vramLcdc_=std::make_shared<RamRegion>(0xA4000);
  oam_=std::make_shared<RamRegion>(0x800);
  arm7Vram_=std::make_shared<RamRegion>(0x40000);
- cartRom_=std::make_shared<RamRegion>(0x1000000);
  cartridge_=std::make_unique<p7::Cartridge>();
  backup_=std::make_unique<p7::BackupMemory>(p7::BackupType::Eeprom,8192,std::filesystem::path("files/dsdou/saves/default.sav"));
  geometryEngine_=std::make_unique<gpu::GeometryEngine>();
- cartSram_=std::make_shared<RamRegion>(0x10000);
  arm9Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm9,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(3+i));});
  arm7Timers_=std::make_unique<peripherals::TimerBank>(interrupts::CpuId::Arm7,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm7,1u<<(3+i));});
  arm9Dma_=std::make_unique<peripherals::DmaController>(interrupts::CpuId::Arm9,arm9_,[this](unsigned i){irq_.raise(interrupts::CpuId::Arm9,1u<<(8+i));});
@@ -291,7 +289,7 @@ DsMemoryMap::DsMemoryMap(){
  registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto dispatchCardCommand=[this](){
-  if(cardCommandWrittenMask_!=0xFFu||cardCommandDispatched_||!romCtrlStartPending_)return;
+  if(cardCommandWrittenMask_==0u||cardCommandDispatched_||!romCtrlStartPending_)return;
   cardCommandDispatched_=true;romCtrlStartPending_=false;
   cardDataLatchValid_=false;cardDataReadMask_=0;
   const bool accepted=cartridge_->writeCommand(cardCommand_);
@@ -359,7 +357,7 @@ DsMemoryMap::DsMemoryMap(){
       const uint32_t a=address+i;
       if(a>=0x1A8u&&a<=0x1AFu){
        if(cardCommandDispatched_||cardCommandWrittenMask_==0xFFu){
-        cardCommandWrittenMask_=0;cardCommandDispatched_=false;lastCardCommandError_.clear();
+        cardCommandWrittenMask_=0;cardCommandDispatched_=false;cardCommand_.fill(0);lastCardCommandError_.clear();
        }
        const unsigned index=a-0x1A8u;
        cardCommand_[index]=uint8_t(value>>(i*8u));
@@ -671,6 +669,35 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  auto writeCardData=[](unsigned width,uint32_t offset,AccessKind,uint32_t){
   return (width==1||width==2||width==4)&&offset>=0x10u&&offset+width<=0x14u;
  };
+ auto mapGbaSlot=[this,&map,a9](){
+  auto rom=std::make_shared<WindowRegion>(0x02000000u,
+   [this,a9](uint32_t offset,unsigned width,AccessKind,bool write,uint32_t&value){
+    if(write)return true;
+    const bool ownsSlot=(((exmemCnt_&0x80u)==0u)==a9);
+    if(!ownsSlot){value=0;return true;}
+    const unsigned timing=(exmemCnt_>>2)&3u;
+    value=0;
+    for(unsigned lane=0;lane<width;++lane){
+     const uint32_t address=0x08000000u+offset+lane;
+     uint16_t half=0xFFFFu;
+     if(timing!=3u){
+      half=uint16_t((address>>1)&0xFFFFu);
+      if(timing==0u)half=uint16_t(half|0xFE08u);
+     }
+     value|=uint32_t(uint8_t(half>>((address&1u)*8u)))<<(lane*8u);
+    }
+    return true;
+   });
+  if(!map(0x08000000u,std::move(rom)))return false;
+  auto sram=std::make_shared<WindowRegion>(0x01000000u,
+   [this,a9](uint32_t,unsigned width,AccessKind,bool write,uint32_t&value){
+    if(write)return true;
+    const bool ownsSlot=(((exmemCnt_&0x80u)==0u)==a9);
+    value=ownsSlot?(width==1?0xFFu:width==2?0xFFFFu:0xFFFFFFFFu):0u;
+    return true;
+   });
+  return map(0x0A000000u,std::move(sram));
+ };
  if(a9){
   if(!map(0x00000000,itcm_))return false;
   if(!map(0x00800000,dtcm_))return false;
@@ -690,8 +717,8 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   if(!map(0x06600000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06600000u+(o%0x20000u),w,k,wr,v);})))return false;
   if(!map(0x06800000,std::make_shared<WindowRegion>(0x800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06800000u+o,w,k,wr,v);})))return false;
   if(!map(0x07000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=oam_->size;if(wr&&w==1)return false;return wr?oam_->write(o,w,CpuArm9,v):oam_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm9,v);})))return false;
-  if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm9,v):cartSram_->read(o,w,CpuArm9,v);})))return false;
+  if(!mapGbaSlot())return false;
+
  }else{
   if(!map(0x00000000,arm7Bios_))return false;
   if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
@@ -707,15 +734,15 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   if(!map(0x04000000,arm7Io_))return false;
   if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,readCardData,writeCardData)))return false;
   if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x40000u),w,k,wr,v,true);})))return false;
-  if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm7,v);})))return false;
-  if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm7,v):cartSram_->read(o,w,CpuArm7,v);})))return false;
+  if(!mapGbaSlot())return false;
+
  }
  return true;
 }
 }
 
 namespace dsdou::memory {
-bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
+bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size,bool allowRawSecureRead){
  cartridgeLoadError_.clear();
  // Retail images can exceed the historical 16 MiB backing window. Allocate an
  // image-sized region, but keep a hard upper bound before any allocation/copy.
@@ -724,19 +751,11 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
  if(size==0){cartridgeLoadError_="cartridge image is empty";return false;}
  if(size>kMaximumCartridgeBytes||size>UINT32_MAX){cartridgeLoadError_="cartridge image exceeds the 512 MiB safety limit";return false;}
  std::vector<uint8_t> copy(image,image+size);
- auto candidateRom=std::make_shared<RamRegion>(static_cast<uint32_t>(size));
- for(std::size_t i=0;i<size;++i)
-  if(!candidateRom->write(static_cast<uint32_t>(i),1,CpuArm9,copy[i])){
-   cartridgeLoadError_="could not populate dynamically sized cartridge backing";return false;
-  }
- if(!cartridge_->load(copy)){
+ if(!cartridge_->load(copy,allowRawSecureRead)){
   cartridgeLoadError_=cartridge_->error().empty()?"cartridge device rejected the image":cartridge_->error();
   return false;
  }
  romCtrlStaging_=0;cardCommand_.fill(0);cardCommandWrittenMask_=0;cardCommandDispatched_=false;romCtrlStartPending_=false;lastCardCommandError_.clear();cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
- // WindowRegion callbacks dereference cartRom_ at access time, so replacing
- // this shared region updates both CPU cartridge windows without remapping.
- cartRom_=std::move(candidateRom);
  const std::string identity=rom::sha256Hex(copy.data(),copy.size());
  if(identity.empty()){cartridgeLoadError_="could not compute canonical ROM SHA-256 identity";return false;}
  const auto path=saveDirectory_/(identity+".sav");

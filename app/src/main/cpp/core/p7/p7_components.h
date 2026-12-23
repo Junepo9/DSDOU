@@ -20,9 +20,9 @@ inline bool range(size_t off,size_t len,size_t n){return off<=n&&len<=n-off;}
 
 class Cartridge {
 public:
- bool load(const std::vector<uint8_t>& image){
+ bool load(const std::vector<uint8_t>& image,bool allowRawSecureRead=false){
   if(image.size()<0x200)return fail("cartridge image is shorter than its header");
-  rom_=image; cursor_=0; remaining_=0; romctrl_=0; error_.clear(); return true;
+  rom_=image;cursor_=0;remaining_=0;romctrl_=0;commandReady_=false;allowRawSecureRead_=allowRawSecureRead;error_.clear();return true;
  }
  bool writeRomCtrl(uint32_t value){
   romctrl_=value;
@@ -32,10 +32,18 @@ public:
   return true;
  }
  bool writeCommand(const std::array<uint8_t,8>& cmd){
+  error_.clear();
   if(rom_.empty())return fail("no cartridge image loaded");
   if(!(romctrl_&(1u<<31))&&!commandReady_)return fail("ROMCTRL start bit is not set");
   commandReady_=false;
   if(cmd[0]==0){cursor_=0; if(remaining_==0)remaining_=0x200; return true;}
+  if(cmd[0]==0x20){
+   if(!allowRawSecureRead_)return fail("encrypted retail KEY1 Secure Area reads are unsupported");
+   const uint32_t block=(uint32_t(cmd[0]&0x0Fu)<<12)|(uint32_t(cmd[1])<<4)|(uint32_t(cmd[2])>>4);
+   cursor_=std::size_t(block)<<12;
+   if(remaining_==0)remaining_=0x1000u;
+   return true;
+  }
   if(cmd[0]==0xB7){
    const uint32_t address=(uint32_t(cmd[1])<<24)|(uint32_t(cmd[2])<<16)|(uint32_t(cmd[3])<<8)|cmd[4];
    if(address<0x8000)return fail("encrypted retail Secure Area/Key1 access is unsupported");
@@ -58,7 +66,7 @@ public:
  uint32_t romCtrl()const{return romctrl_;}
  const std::string& error()const{return error_;}
 private:
- std::vector<uint8_t> rom_;size_t cursor_=0,remaining_=0;uint32_t romctrl_=0;bool commandReady_=false;std::string error_;
+ std::vector<uint8_t> rom_;size_t cursor_=0,remaining_=0;uint32_t romctrl_=0;bool commandReady_=false,allowRawSecureRead_=false;std::string error_;
  bool fail(const char*m){error_=m;return false;}
 };
 

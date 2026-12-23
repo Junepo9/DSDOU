@@ -5,6 +5,7 @@
 #include "loader/homebrew_loader.h"
 #include "memory/ds_memory_map.h"
 #include "tests/fixtures/synthetic_homebrew.h"
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -598,7 +599,7 @@ TEST_CASE("P20 unsupported CARD_CMD payload remains a protocol error without Dat
     REQUIRE(bus.write32(0x040001A4u, 0x81000000u, dsdou::memory::CpuArm9));
     CHECK(map.cardCommandWrittenMask() == 0xFFu);
     CHECK(map.cardCommandDispatched());
-    CHECK(map.lastCardCommandError().find("unsupported cartridge command") != std::string::npos);
+    CHECK(map.lastCardCommandError().find("KEY1") != std::string::npos);
     CHECK_FALSE(bus.lastFault().valid);
 }
 
@@ -675,7 +676,7 @@ TEST_CASE("P21 Anguna SuperCard CF Thumb SCCF_Unlock STRH probe does not Data Ab
         CHECK(step.status == dsdou::cpu::interp::StepStatus::Ok);
         CHECK(cpu.currentPc() == code + (i + 1u) * 2u);
     }
-    CHECK(cpu.r[3] == 0xFFu);
+    CHECK(cpu.r[3] == uint32_t(0xFFu & ~0xFE08u));
     CHECK_FALSE(bus.lastFault().valid);
 }
 
