@@ -479,6 +479,7 @@ TEST_CASE("P20 cartridge MMIO accepts byte halfword and word access widths", "[p
 
 TEST_CASE("P20 CARD_DATA accepts byte halfword and word transfers", "[p20][mmio][cartridge-data]") {
     std::vector<uint8_t> image(0x9000u, 0xA5u);
+    image[0] = 0x11u; // Distinguish an unissued transfer at ROM offset 0 from B7 address 0x8000.
     dsdou::memory::DsMemoryMap map;
     REQUIRE(map.ready());
     REQUIRE(map.loadCartridgeImage(image.data(), image.size()));
