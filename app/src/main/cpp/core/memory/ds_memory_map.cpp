@@ -290,7 +290,16 @@ DsMemoryMap::DsMemoryMap(){
  };
  registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
- auto registerCart=[this](MmioRegistry& registry,uint8_t mask){
+ auto dispatchCardCommand=[this](){
+  if(cardCommandWrittenMask_!=0xFFu||cardCommandDispatched_||!romCtrlStartPending_)return;
+  cardCommandDispatched_=true;romCtrlStartPending_=false;
+  cardDataLatchValid_=false;cardDataReadMask_=0;
+  if(cartridge_->writeCommand(cardCommand_)){
+   arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
+   arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
+  }
+ };
+ auto registerCart=[this,dispatchCardCommand](MmioRegistry& registry,uint8_t mask){
   for(uint32_t lane=0;lane<16;++lane){
    uint8_t widths=MmioWidth8;
    if((lane&1u)==0u&&lane+2u<=16u)widths|=MmioWidth16;
@@ -308,7 +317,7 @@ DsMemoryMap::DsMemoryMap(){
      }
      return true;
     },
-    [this](unsigned width,uint32_t address,AccessKind,uint32_t value){
+    [this,dispatchCardCommand](unsigned width,uint32_t address,AccessKind,uint32_t value){
      const uint32_t end=address+width;
      if(address<0x1A4u){
       uint16_t next=auxSpiCnt_;bool dataWritten=false;uint8_t data=0;
@@ -337,21 +346,25 @@ DsMemoryMap::DsMemoryMap(){
       }
       if(end>0x1A7u){
        cardDataLatchValid_=false;cardDataReadMask_=0;
-       return cartridge_->writeRomCtrl(romCtrlStaging_);
+       romCtrlStartPending_=(romCtrlStaging_&0x80000000u)!=0;
+       const bool ok=cartridge_->writeRomCtrl(romCtrlStaging_);
+       if(ok)dispatchCardCommand();
+       return ok;
       }
       return true;
      }
      for(unsigned i=0;i<width;++i){
       const uint32_t a=address+i;
-      if(a>=0x1A8u&&a<=0x1AFu)cardCommand_[a-0x1A8u]=uint8_t(value>>(i*8u));
-     }
-     if(address<=0x1AFu&&end>0x1AFu){
-      cardDataLatchValid_=false;cardDataReadMask_=0;
-      if(cartridge_->writeCommand(cardCommand_)){
-       arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
-       arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
+      if(a>=0x1A8u&&a<=0x1AFu){
+       if(cardCommandDispatched_||cardCommandWrittenMask_==0xFFu){
+        cardCommandWrittenMask_=0;cardCommandDispatched_=false;
+       }
+       const unsigned index=a-0x1A8u;
+       cardCommand_[index]=uint8_t(value>>(i*8u));
+       cardCommandWrittenMask_=uint8_t(cardCommandWrittenMask_|(1u<<index));
       }
      }
+     dispatchCardCommand();
      return true;
     });
   }
@@ -718,7 +731,7 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
   cartridgeLoadError_=cartridge_->error().empty()?"cartridge device rejected the image":cartridge_->error();
   return false;
  }
- romCtrlStaging_=0;cardCommand_.fill(0);cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
+ romCtrlStaging_=0;cardCommand_.fill(0);cardCommandWrittenMask_=0;cardCommandDispatched_=false;romCtrlStartPending_=false;cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
  // WindowRegion callbacks dereference cartRom_ at access time, so replacing
  // this shared region updates both CPU cartridge windows without remapping.
  cartRom_=std::move(candidateRom);

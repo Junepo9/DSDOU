@@ -95,6 +95,8 @@ private:
  std::unique_ptr<p7::BackupMemory> backup_;
  std::array<uint8_t,8> cardCommand_{};
  uint32_t romCtrlStaging_=0,cardDataLatch_=0;
+ uint8_t cardCommandWrittenMask_=0;
+ bool cardCommandDispatched_=false,romCtrlStartPending_=false;
  uint8_t cardDataReadMask_=0;
  bool cardDataLatchValid_=false;
  uint16_t auxSpiCnt_=0;
