@@ -370,6 +370,8 @@ Hardware references: [GBATEK DS memory control / GBA Slot open bus](https://prob
 
 P21 synthetic Catch2 coverage reproduces the Anguna Thumb LDRH/BICS/STRH probe at 0x09060000, checks selected/deselected open-bus values and all write widths on both CPUs, exercises one-byte 0x20 staging and raw CARD_DATA, verifies the emulator remains running after a homebrew secure read, and keeps potentially KEY1-protected Secure Area reads rejected.
 
+P21 implementation verification: GitHub Actions [run #713](https://github.com/Junepo9/DSDOU/actions/runs/51277272792) passed host core tests and the Android arm64 APK build at commit `1e19328ba91a3c6339f6875a4f51631be0290792`. Raw Catch2 output: `All tests passed (4910 assertions in 279 test cases)`. Artifact `dsdou-debug-apk` ID `17638478287`, archive SHA-256 `bb329bebfdb996c42d39f0ee378323f20b86acf3674b87ce4ce7dfc09427ae13`. This is CI/build evidence, not a physical Android 10 Anguna retest; no real-device rendering claim is made.
+
 ### Cartridge bus and ROM image
 
 The memory map retains the loaded image as cartridge backing and exposes the implemented ROMCTRL, CARD_CMD, and CARD_DATA path to ARM9 and ARM7. The implemented command subset is the unencrypted header read and B7 main-data read. Unsupported command payloads are retained as protocol errors without turning the register write into a CPU Data Abort; no cartridge DMA is triggered for an unsupported command. Out-of-range reads and attempts to enter the encrypted Secure Area remain unsupported. KEY1/KEY2 setup, encrypted retail Secure Area handling, card DMA, and retail boot are not implemented.

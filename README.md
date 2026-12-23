@@ -16,6 +16,13 @@ P21 also allows CARD_CMD 0x20 SECURE_READ on homebrew images whose Secure Area i
 
 References: GBATEK [DS memory control / GBA Slot](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), GBATEK [DS cartridge protocol](https://problemkaputt.de/gbatek-ds-cartridge-protocol.htm), [libnds card.h](https://github.com/devkitPro/libnds/blob/master/include/nds/card.h), and [SuperCard CF Slot-2 LBA1 register map](https://git.godzil.net/dspico/pico-loader/commit/6a97b677a7b21c92612537e910ed3eb69031dc13?files=arm9%2Fsource).
 
+P21 verification:
+- Implementation commit: `1e19328ba91a3c6339f6875a4f51631be0290792`.
+- GitHub Actions [run #713](https://github.com/Junepo9/DSDOU/actions/runs/51277272792): host and Android arm64 jobs green.
+- Raw Catch2 summary: `All tests passed (4910 assertions in 279 test cases)`.
+- Android artifact: `dsdou-debug-apk`, ID `17638478287`, archive SHA-256 `bb329bebfdb996c42d39f0ee378323f20b86acf3674b87ce4ce7dfc09427ae13` (expires 2027-01-06).
+- CI builds the Android APK; physical Android 10 Anguna behavior and visible SurfaceView frames remain unverified pending device retest.
+
 No Slot-2 physical hardware, Nintendo BIOS, firmware, keys, or commercial ROM data is bundled. Android CI builds the arm64 APK; physical Android 10 Anguna execution and visible SurfaceView frames still require device retesting.
 
 ## P10 Android runtime
