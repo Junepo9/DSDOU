@@ -362,18 +362,19 @@ TEST_CASE("P16 ARM9 literal-pool LDR SP loads the three CRT stack banks and Thum
 namespace {
 std::vector<uint8_t> makeArm9ThumbVblankWaitImage() {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    put32(image, 0x2C, 0x200u); // Include the setup, Thumb entry, and IRQ handler in ARM9 load.
     const uint32_t armCode[] = {
-        0xE59F0024u, 0xE3A01008u, 0xE1C010B0u,
-        0xE59F001Cu, 0xE3A01001u, 0xE5801000u,
-        0xE59F0014u, 0xE59F1014u, 0xE5801000u,
-        0xE59F0010u, 0xE12FFF10u,
+        0xE59F002Cu, 0xE3A01008u, 0xE1C010B0u,
+        0xE59F0024u, 0xE3A01001u, 0xE5801000u,
+        0xE59F001Cu, 0xE59F101Cu, 0xE5801000u,
+        0xE59F0018u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
         0x04000004u, 0x04000210u, 0x027C3FFCu,
-        0x02000081u, 0x02000041u
+        0x02000080u, 0x02000049u
     };
     for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
         put32(image, 0x4000 + i * 4u, armCode[i]);
-    put16(image, 0x4000 + 0x40u, 0xDF05u); // Thumb VBlankIntrWait
-    put16(image, 0x4000 + 0x42u, 0xE7FEu); // B .
+    put16(image, 0x4000 + 0x48u, 0xDF05u); // Thumb VBlankIntrWait
+    put16(image, 0x4000 + 0x4Au, 0xE7FEu); // B .
     const uint32_t handler[] = {
         0xE92D400Fu, 0xE59F002Cu, 0xE59F102Cu, 0xE5912000u,
         0xE5812000u, 0xE5903000u, 0xE1833002u, 0xE5803000u,
@@ -390,6 +391,20 @@ std::vector<uint8_t> makeArm9ThumbVblankWaitImage() {
 
 TEST_CASE("P22 ARM7 VBlankIntrWait leaves SVC before IRQ entry and returns to Thumb caller", "[p22][irq][bios][arm7]") {
     auto image = makeArm7ThumbVblankWaitImage(true, 0x05);
+    // The NDS homebrew CRT enters System mode before calling user Thumb code.
+    const uint32_t setup[] = {
+        0xE59F002Cu, 0xE3A01008u, 0xE1C010B0u,
+        0xE59F0024u, 0xE3A01001u, 0xE5801000u,
+        0xE59F001Cu, 0xE59F101Cu, 0xE5801000u,
+        0xE59F0018u, 0xE3A0201Fu, 0xE129F002u, 0xE12FFF10u,
+        0x04000004u, 0x04000210u, 0x0380FFFCu,
+        0x03800080u, 0x03800049u
+    };
+    for (std::size_t i = 0; i < sizeof(setup) / sizeof(setup[0]); ++i)
+        put32(image, 0x8000 + i * 4u, setup[i]);
+    put16(image, 0x8048u, 0xDF05u);
+    put16(image, 0x804Au, 0xE7FEu);
+    put16(image, 0x15E, headerCrc(image.data(), 0x15E));
     dsdou::Emulator emulator;
     REQUIRE(emulator.init());
     REQUIRE(emulator.startImage(image.data(), image.size()));
