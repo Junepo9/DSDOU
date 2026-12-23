@@ -357,3 +357,71 @@ TEST_CASE("P16 ARM9 literal-pool LDR SP loads the three CRT stack banks and Thum
     emulator.stop();
     emulator.shutdown();
 }
+
+
+namespace {
+std::vector<uint8_t> makeArm9ThumbVblankWaitImage() {
+    auto image = dsdou::testdata::makeSyntheticHomebrewImage();
+    const uint32_t armCode[] = {
+        0xE59F0024u, 0xE3A01008u, 0xE1C010B0u,
+        0xE59F001Cu, 0xE3A01001u, 0xE5801000u,
+        0xE59F0014u, 0xE59F1014u, 0xE5801000u,
+        0xE59F0010u, 0xE12FFF10u,
+        0x04000004u, 0x04000210u, 0x027C3FFCu,
+        0x02000081u, 0x02000041u
+    };
+    for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
+        put32(image, 0x4000 + i * 4u, armCode[i]);
+    put16(image, 0x4000 + 0x40u, 0xDF05u); // Thumb VBlankIntrWait
+    put16(image, 0x4000 + 0x42u, 0xE7FEu); // B .
+    const uint32_t handler[] = {
+        0xE92D400Fu, 0xE59F002Cu, 0xE59F102Cu, 0xE5912000u,
+        0xE5812000u, 0xE5903000u, 0xE1833002u, 0xE5803000u,
+        0xE59F4018u, 0xE3A05055u, 0xE5845000u, 0xE8BD400Fu,
+        0xE25EF004u, 0xE1A00000u, 0x027C3FF8u, 0x04000214u,
+        0x02000100u
+    };
+    for (std::size_t i = 0; i < sizeof(handler) / sizeof(handler[0]); ++i)
+        put32(image, 0x4000 + 0x80u + i * 4u, handler[i]);
+    put16(image, 0x15E, headerCrc(image.data(), 0x15E));
+    return image;
+}
+}
+
+TEST_CASE("P22 ARM7 VBlankIntrWait leaves SVC before IRQ entry and returns to Thumb caller", "[p22][irq][bios][arm7]") {
+    auto image = makeArm7ThumbVblankWaitImage(true, 0x05);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    CHECK(diagnostics.find("ARM7_LAST_IRQ_ENTRY=from_pc=0x3800042") != std::string::npos);
+    CHECK(diagnostics.find("spsr_irq=0x0000003F") != std::string::npos);
+    CHECK(diagnostics.find("lr_irq=0x03800046") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    uint32_t marker = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));
+    CHECK(marker == 0x55u);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+TEST_CASE("P22 ARM9 VBlankIntrWait leaves SVC before IRQ entry and returns to Thumb caller", "[p22][irq][bios][arm9]") {
+    auto image = makeArm9ThumbVblankWaitImage();
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    CHECK(diagnostics.find("ARM9_LAST_IRQ_ENTRY=from_pc=0x2000042") != std::string::npos);
+    CHECK(diagnostics.find("spsr_irq=0x0000003F") != std::string::npos);
+    CHECK(diagnostics.find("lr_irq=0x02000046") != std::string::npos);
+    CHECK(diagnostics.find("ARM9_LAST_FAULT=none") != std::string::npos);
+    uint32_t marker = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, marker));
+    CHECK(marker == 0x55u);
+    emulator.stop();
+    emulator.shutdown();
+}
