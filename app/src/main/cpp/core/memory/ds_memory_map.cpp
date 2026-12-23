@@ -291,25 +291,70 @@ DsMemoryMap::DsMemoryMap(){
  registerKeypad(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerKeypad(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto registerCart=[this](MmioRegistry& registry,uint8_t mask){
-  registry.registerRegister(0x1A4,MmioWidth32,mask,true,false,
-   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=cartridge_->romCtrl();return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){return cartridge_->writeRomCtrl(v);});
-  registry.registerRegister(0x1A8,MmioWidth32,mask,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i]=uint8_t(v>>(i*8));return true;});
-  registry.registerRegister(0x1AC,MmioWidth32,mask,true,false,[](unsigned,uint32_t,AccessKind,uint32_t&v){v=0;return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){for(unsigned i=0;i<4;++i)cardCommand_[i+4]=uint8_t(v>>(i*8));if(!cartridge_->writeCommand(cardCommand_))return false;arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);return true;});
-  registry.registerRegister(0x1A0,MmioWidth16,mask,true,false,
-   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint16_t(auxSpiCnt_&~0x80u);return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){const uint16_t next=uint16_t(v&0xE0C3u);
-    if((auxSpiCnt_&0x8000u)&&(!(next&0x8000u)||!(next&0x40u)))backup_->commitTransaction();
-    auxSpiCnt_=next;return true;});
-  registry.registerRegister(0x1A2,MmioWidth8,mask,true,false,
-   [this](unsigned,uint32_t,AccessKind,uint32_t&v){v=auxSpiData_;return true;},
-   [this](unsigned,uint32_t,AccessKind,uint32_t v){
-    if((auxSpiCnt_&0xA000u)==0xA000u){auxSpiData_=backup_->transfer(uint8_t(v));if((auxSpiCnt_&0x40u)==0)backup_->commitTransaction();}
-    else auxSpiData_=0xFFu;
-    return true;});
-
+  for(uint32_t lane=0;lane<16;++lane){
+   uint8_t widths=MmioWidth8;
+   if((lane&1u)==0u&&lane+2u<=16u)widths|=MmioWidth16;
+   if((lane&3u)==0u&&lane+4u<=16u)widths|=MmioWidth32;
+   registry.registerRegister(0x1A0u+lane,widths,mask,true,false,
+    [this](unsigned width,uint32_t address,AccessKind,uint32_t&value){
+     value=0;
+     for(unsigned i=0;i<width;++i){
+      const uint32_t a=address+i;uint8_t byte=0;
+      if(a==0x1A0u)byte=uint8_t(auxSpiCnt_&~0x80u);
+      else if(a==0x1A1u)byte=uint8_t(auxSpiCnt_>>8);
+      else if(a==0x1A2u)byte=auxSpiData_;
+      else if(a>=0x1A4u&&a<=0x1A7u)byte=uint8_t(romCtrlStaging_>>((a-0x1A4u)*8u));
+      value|=uint32_t(byte)<<(i*8u);
+     }
+     return true;
+    },
+    [this](unsigned width,uint32_t address,AccessKind,uint32_t value){
+     const uint32_t end=address+width;
+     if(address<0x1A4u){
+      uint16_t next=auxSpiCnt_;bool dataWritten=false;uint8_t data=0;
+      for(unsigned i=0;i<width;++i){
+       const uint32_t a=address+i;const uint8_t byte=uint8_t(value>>(i*8u));
+       if(a==0x1A0u)next=uint16_t((next&0xFF00u)|byte);
+       else if(a==0x1A1u)next=uint16_t((next&0x00FFu)|(uint16_t(byte)<<8));
+       else if(a==0x1A2u){dataWritten=true;data=byte;}
+      }
+      next=uint16_t(next&0xE0C3u);
+      if((auxSpiCnt_&0x8000u)&&(!(next&0x8000u)||!(next&0x40u)))backup_->commitTransaction();
+      auxSpiCnt_=next;
+      if(dataWritten){
+       if((auxSpiCnt_&0xA000u)==0xA000u){auxSpiData_=backup_->transfer(data);if((auxSpiCnt_&0x40u)==0)backup_->commitTransaction();}
+       else auxSpiData_=0xFFu;
+      }
+      return true;
+     }
+     if(address<0x1A8u){
+      for(unsigned i=0;i<width;++i){
+       const uint32_t a=address+i;
+       if(a>=0x1A4u&&a<=0x1A7u){
+        const unsigned shift=(a-0x1A4u)*8u;
+        romCtrlStaging_=(romCtrlStaging_&~(0xFFu<<shift))|(uint32_t(uint8_t(value>>(i*8u)))<<shift);
+       }
+      }
+      if(end>0x1A7u){
+       cardDataLatchValid_=false;cardDataReadMask_=0;
+       return cartridge_->writeRomCtrl(romCtrlStaging_);
+      }
+      return true;
+     }
+     for(unsigned i=0;i<width;++i){
+      const uint32_t a=address+i;
+      if(a>=0x1A8u&&a<=0x1AFu)cardCommand_[a-0x1A8u]=uint8_t(value>>(i*8u));
+     }
+     if(address<=0x1AFu&&end>0x1AFu){
+      cardDataLatchValid_=false;cardDataReadMask_=0;
+      if(cartridge_->writeCommand(cardCommand_)){
+       arm9Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
+       arm7Dma_->trigger(peripherals::DmaStartEvent::Cartridge);
+      }
+     }
+     return true;
+    });
+  }
  };
  registerCart(arm9Mmio_,MmioArm9);registerCart(arm7Mmio_,MmioArm7);
 
@@ -591,6 +636,26 @@ uint8_t DsMemoryMap::transferTouch(uint8_t value){
 void DsMemoryMap::configureWram(uint8_t mode){wramCnt_=mode&3;}
 bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
  auto map=[&](uint32_t base,std::shared_ptr<Region>r){return bus.map(base,std::move(r));};
+ auto readCardData=[this](unsigned width,uint32_t offset,AccessKind,uint32_t&value){
+  if(offset==0&&width==4){value=ipc_->readFifoReceive(interrupts::CpuId::Arm9);return true;}
+  if((width!=1&&width!=2&&width!=4)||offset<0x10u||offset+width>0x14u)return false;
+  if(!cardDataLatchValid_){
+   if(!cartridge_->readData32(cardDataLatch_))cardDataLatch_=0xFFFFFFFFu;
+   cardDataReadMask_=0;cardDataLatchValid_=true;
+  }
+  value=0;uint8_t lanes=0;
+  for(unsigned i=0;i<width;++i){
+   const unsigned lane=offset-0x10u+i;
+   value|=((cardDataLatch_>>(lane*8u))&0xFFu)<<(i*8u);
+   lanes=uint8_t(lanes|(1u<<lane));
+  }
+  cardDataReadMask_=uint8_t(cardDataReadMask_|lanes);
+  if(cardDataReadMask_==0x0Fu)cardDataLatchValid_=false;
+  return true;
+ };
+ auto writeCardData=[](unsigned width,uint32_t offset,AccessKind,uint32_t){
+  return (width==1||width==2||width==4)&&offset>=0x10u&&offset+width<=0x14u;
+ };
  if(a9){
   if(!map(0x00000000,itcm_))return false;
   if(!map(0x00800000,dtcm_))return false;
@@ -602,9 +667,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
     o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);})))return false;
   if(!map(0x04000000,arm9Io_))return false;
-  if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,
-   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){if(o==0&&w==4){v=ipc_->readFifoReceive(interrupts::CpuId::Arm9);return true;}return o==0x10&&w==4&&cartridge_->readData32(v);},
-   [](unsigned,uint32_t,AccessKind,uint32_t){return false;})))return false;
+  if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,readCardData,writeCardData)))return false;
   if(!map(0x05000000,std::make_shared<WindowRegion>(0x2000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=palette_->size;if(wr&&w==1)return false;return wr?palette_->write(o,w,CpuArm9,v):palette_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x06000000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x80000u),w,k,wr,v);})))return false;
   if(!map(0x06200000,std::make_shared<WindowRegion>(0x200000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06200000u+(o%0x20000u),w,k,wr,v);})))return false;
@@ -627,9 +690,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   })))return false;
   if(!map(0x03800000,arm7Wram_))return false;
   if(!map(0x04000000,arm7Io_))return false;
-  if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,
-   [this](unsigned w,uint32_t o,AccessKind,uint32_t&v){if(o==0&&w==4){v=ipc_->readFifoReceive(interrupts::CpuId::Arm7);return true;}return o==0x10&&w==4&&cartridge_->readData32(v);},
-   [](unsigned,uint32_t,AccessKind,uint32_t){return false;})))return false;
+  if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,readCardData,writeCardData)))return false;
   if(!map(0x06000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return routeVram(0x06000000u+(o%0x40000u),w,k,wr,v,true);})))return false;
   if(!map(0x08000000,std::make_shared<WindowRegion>(0x02000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o%=cartRom_->size;return wr?false:cartRom_->read(o,w,CpuArm7,v);})))return false;
   if(!map(0x0A000000,std::make_shared<WindowRegion>(0x10000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?cartSram_->write(o,w,CpuArm7,v):cartSram_->read(o,w,CpuArm7,v);})))return false;
@@ -657,6 +718,7 @@ bool DsMemoryMap::loadCartridgeImage(const uint8_t* image,std::size_t size){
   cartridgeLoadError_=cartridge_->error().empty()?"cartridge device rejected the image":cartridge_->error();
   return false;
  }
+ romCtrlStaging_=0;cardCommand_.fill(0);cardDataLatch_=0;cardDataReadMask_=0;cardDataLatchValid_=false;
  // WindowRegion callbacks dereference cartRom_ at access time, so replacing
  // this shared region updates both CPU cartridge windows without remapping.
  cartRom_=std::move(candidateRom);
