@@ -343,7 +343,8 @@ TEST_CASE("P23 ARM7 libnds MOV PC,LR IRQ epilogue returns through the BIOS tramp
     REQUIRE(emulator.debugReadArm9Memory32(0x02000104u, continuationMarker));
     CHECK(handlerMarker == 0x55u);
     CHECK(continuationMarker == 0x66u);
-    CHECK(diagnostics.find("opcode=0xE1A0F00E") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_IRQ_RETURN=") != std::string::npos);
+    CHECK(diagnostics.find("mode_after=0x1F thumb_after=1") != std::string::npos);
     CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
     CHECK(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     emulator.stop();

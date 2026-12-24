@@ -65,8 +65,18 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.cpsr.mode()==cpu::ProcessorMode::Irq&&state.currentPc()==(history.biosIrqReturnAddress&~3u)){
    // The guest IRQ dispatcher has returned to the BIOS-owned continuation
    // with MOV PC,LR (no S bit). Complete the BIOS trampoline's SUBS PC,LR,#4.
+   const uint32_t returnPc=state.currentPc(),returnCpsr=state.getCpsr(),returnLr=state.r[14];
+   const uint32_t returnSpsr=state.banked.spsr_irq;
    history.biosIrqReturnPending=false;
    if(state.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+   std::ostringstream returned;
+   returned<<std::hex<<std::uppercase<<std::setfill('0')
+    <<"pc_before=0x"<<std::setw(8)<<returnPc<<" cpsr_before=0x"<<std::setw(8)<<returnCpsr
+    <<" lr_irq=0x"<<std::setw(8)<<returnLr<<" spsr_irq=0x"<<std::setw(8)<<returnSpsr
+    <<" pc_after=0x"<<std::setw(8)<<state.currentPc()<<" cpsr_after=0x"<<std::setw(8)<<state.getCpsr()
+    <<" mode_after=0x"<<std::setw(2)<<(state.getCpsr()&0x1Fu)
+    <<" thumb_after="<<((state.getCpsr()>>5)&1u);
+   history.lastIrqReturn=returned.str();
    return 3;
   }
   // A conforming handler may instead perform its own exception return. Do not
@@ -377,6 +387,7 @@ std::string Emulator::debugDiagnostics()const{
     out<<name<<"_TRACE["<<std::dec<<i<<"]="<<history.instructions[index]<<"\n"<<std::hex;
    }
    out<<name<<"_LAST_IRQ_ENTRY="<<(history.lastIrqEntry.empty()?"none":history.lastIrqEntry)<<"\n";
+   out<<name<<"_LAST_IRQ_RETURN="<<(history.lastIrqReturn.empty()?"none":history.lastIrqReturn)<<"\n";
    if(!history.lastVectorEntry.empty()){
     out<<name<<"_LAST_VECTOR_ENTRY="<<history.lastVectorEntry<<"\n";
     out<<name<<"_PRE_VECTOR_TRACE count="<<std::dec<<history.preVectorCount<<"\n"<<std::hex;
