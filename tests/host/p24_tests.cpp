@@ -10,7 +10,7 @@ void put32(std::vector<uint8_t>& b,std::size_t o,uint32_t v){for(unsigned i=0;i<
 uint16_t crc16(const uint8_t* p,std::size_t n){uint16_t crc=0xFFFF;for(std::size_t i=0;i<n;++i){crc^=p[i];for(unsigned bit=0;bit<8;++bit)crc=(crc&1u)?uint16_t((crc>>1)^0xA001u):uint16_t(crc>>1);}return crc;}
 void finishHeader(std::vector<uint8_t>& image){put32(image,0x80,uint32_t(image.size()));put16(image,0x15E,crc16(image.data(),0x15E));}
 std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x00080000u,uint16_t exitBranch=0xD002u){
- auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x80A0,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x80A0,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x90);
  // Explicit odd Thumb LR proves the fast path does not reject the caller's T bit.
  const uint32_t armCode[]={0xE3A00001u,0xE59F1010u,0xE59F2010u,0xE59F3010u,0xE59FE010u,0xE12FFF13u,0xE1A00000u,address,counter,0x02010F61u,0x02010F55u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
@@ -64,7 +64,7 @@ TEST_CASE("P25 Slot-2 fast-forward triggers immediately after the observed LDRH 
  uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
  CHECK(marker==0x66u);
  CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=trigger=post_ldrh address=0x099C0000 open_bus=0xFE08")!=std::string::npos);
- CHECK(diagnostics.find("loop_pc=0x02010F60 skipped_iterations=468142")!=std::string::npos);
+ CHECK(diagnostics.find("loop_pc=0x02010F60 lr=0x02010F55 lr_aligned=0x02010F54 skipped_iterations=468142")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
 
