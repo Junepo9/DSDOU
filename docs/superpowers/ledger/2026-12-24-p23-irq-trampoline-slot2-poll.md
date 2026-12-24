@@ -6,7 +6,7 @@
 - Root cause: registered libnds handler returns with `MOV PC,LR` to a BIOS trampoline; the direct HLE handler entry skipped the trampoline's final SPSR-to-CPSR exception return.
 - Fix: emulate that final return only when the registered handler reaches the saved IRQ continuation in IRQ mode; preserve normal direct exception-return and ordinary MOV PC,LR semantics.
 - Slot-2: `0x09800000` still returns `0xFE08` in default 10-cycle no-cartridge mode. This matches the documented GBATEK open-bus pattern; no guessed bit-0 override was made.
-- Diagnostics: `ARM9_POLL_TRACE` captures PC/opcode/CPSR, r0-r3/r12, SP, and LR in the `0x02010F30–0x02010F9C` window; `EXMEMCNT` is reported.
+- Diagnostics: `ARM7_LAST_IRQ_RETURN` records pre/post PC/CPSR, LR_irq/SPSR_irq, restored mode, and T bit. `ARM9_POLL_TRACE` captures PC/opcode/CPSR, r0-r3/r12, SP, and LR in the `0x02010F30–0x02010F9C` window; `EXMEMCNT` is reported.
 - Research: ARM7TDMI exception return manual; GBATEK ARM exceptions and DS GBA Slot open bus; BlocksDS/libnds `source/common/interruptDispatcher.s`.
 - CI status: pending final main-head push. Record exact Actions run, raw Catch2 output, APK artifact ID, and SHA-256 after verification.
 - Device status: Android 10 Anguna retest pending; no visible-frame/playability claim.

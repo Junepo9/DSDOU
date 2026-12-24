@@ -14,6 +14,7 @@ Resolve the ARM7 System/Thumb return failure from the Android 10 Anguna trace, a
 ## Implementation
 
 - Preserve the original IRQ return address and SPSR_irq when entering an installed handler.
+- Emit `ARM7_LAST_IRQ_RETURN` with pre/post PC/CPSR, LR_irq/SPSR_irq, restored mode, and T bit for device verification.
 - When the handler returns to that saved continuation with `MOV PC,LR` while still in IRQ mode, emulate the BIOS trampoline's final IRQ return via `returnFromIrq()`. Do not alter global MOV-to-PC instruction semantics.
 - Preserve pending trampoline state while libnds temporarily switches into System mode for its callback. Clear it on the normal direct exception-return path.
 - Capture a bounded ARM9 trace for `0x02010F30–0x02010F9C`: PC/opcode/CPSR, r0-r3/r12, SP, LR. Report EXMEMCNT.
