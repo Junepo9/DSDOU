@@ -10,8 +10,8 @@ void put32(std::vector<uint8_t>& b,std::size_t o,uint32_t v){for(unsigned i=0;i<
 uint16_t crc16(const uint8_t* p,std::size_t n){uint16_t crc=0xFFFF;for(std::size_t i=0;i<n;++i){crc^=p[i];for(unsigned bit=0;bit<8;++bit)crc=(crc&1u)?uint16_t((crc>>1)^0xA001u):uint16_t(crc>>1);}return crc;}
 void finishHeader(std::vector<uint8_t>& image){put32(image,0x80,uint32_t(image.size()));put16(image,0x15E,crc16(image.data(),0x15E));}
 std::vector<uint8_t> makeSlot2PollImage(uint32_t address){
- auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x2C,0x60);
- const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,0x00080000u,0x02000041u};
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
+ const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,0x00080000u,0x02010F61u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
  const uint16_t thumbCode[]={0x3A01u,0x2A00u,0xD002u,0x880Bu,0x4203u,0xD1F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
  for(std::size_t i=0;i<sizeof(thumbCode)/sizeof(thumbCode[0]);++i)put16(image,0x4040+i*2u,thumbCode[i]);

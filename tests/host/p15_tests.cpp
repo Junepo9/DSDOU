@@ -182,14 +182,14 @@ TEST_CASE("P17 SoundBias HLE preserves upper register bits and accounts for r1 d
     registers[0] = 0u; registers[1] = 5u;
     auto result = dsdou::bios::BiosHle::execute(0x08u, registers, bus, dsdou::memory::CpuArm7, map.irqController());
     REQUIRE(result.status == dsdou::bios::HleStatus::Handled);
-    CHECK(result.guestCycles == uint64_t(0x120u * 5u));
+    CHECK(result.guestCycles == uint64_t(0x120u * 5u * 2u));
     uint16_t bias = 0;
     REQUIRE(bus.read16(0x04000504u, bias, dsdou::memory::CpuArm7));
     CHECK(bias == 0xA000u);
     registers[0] = 1u; registers[1] = 2u;
     result = dsdou::bios::BiosHle::execute(0x08u, registers, bus, dsdou::memory::CpuArm7, map.irqController());
     REQUIRE(result.status == dsdou::bios::HleStatus::Handled);
-    CHECK(result.guestCycles == uint64_t(0x200u * 2u));
+    CHECK(result.guestCycles == uint64_t(0x200u * 2u * 2u));
     REQUIRE(bus.read16(0x04000504u, bias, dsdou::memory::CpuArm7));
     CHECK(bias == 0xA200u);
 }
