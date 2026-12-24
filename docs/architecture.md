@@ -898,3 +898,12 @@ ARM9 is ARM946E-S / ARMv5TE. ARM-state `BLX Rm` sets LR to the caller's next ARM
 ARM7 is ARM7TDMI / ARMv4T. Thumb `POP {PC}` on ARMv4T does not perform interworking; bit 0 is ignored and execution remains Thumb. The interpreter therefore applies the T-bit update only to ARM9. `BX` and ARM9 `BLX` continue to use their existing target-bit interworking behavior.
 
 The synthetic regression starts at ARM PC 0x0200013C with `BLX r3`, targets Thumb code at 0x0201C1B0, pushes LR to compatibility RAM 0x0B003CFC, then pops PC. It asserts the saved word is exactly 0x02000140, the return PC is exactly 0x02000140 with CPSR.T clear, and the ARM caller instruction at that address executes. A separate ARM7 test verifies ARMv4T POP-PC leaves T set.
+
+
+## Current milestone: P25 Slot-2 no-cartridge polling fast-forward
+
+P25 moves the compatibility shortcut from the backward Thumb BEQ to the immediately preceding successful LDRH. The ARM9 hook now runs after the guest has actually read the no-cartridge value, and no longer depends on the BEQ's StepStatus or a post-branch PC comparison. It requires ARM9 Thumb state, a successful `0x880B` LDRH, `r0=1`, `r2>1`, `r3=0xFE08`, and an address in the GBA Slot-2 ROM window `0x08000000–0x09FFFFFF`.
+
+The complete six-halfword loop is re-read and validated, including the forward timeout BEQ target and backward polling BEQ target. After the observed failed read, setting `r2=1` allows the guest to perform the final TST, return to the loop, decrement to zero, compare, and take the original timeout exit. Each subsequent entry is independently optimized. The bus response remains unchanged, no flashcart-ready state is fabricated, and no scheduler/peripheral time is changed for unrelated code. The GBA Slot SRAM window is not included because its open-bus behavior is not the `0xFE08` ROM signature.
+
+Synthetic coverage includes the SuperCard SD input (`0x09800000`), CF LBA1 (`0x09060000`), and CF status (`0x099C0000`) with a counter matching the device trace. P25 host verification: 4994 Catch2 assertions in 286 cases, seed 2171650596; Android arm64 debug APK build passed in Actions run #732. Physical Anguna display initialization remains unverified until the Android 10 retest.
