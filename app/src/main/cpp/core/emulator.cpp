@@ -123,28 +123,31 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
  const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3],beforeR12=state.r[12];
  const auto step=cpu::interp::stepArm(state,bus,access);
- if(id==interrupts::CpuId::Arm9&&state.cpsr.t()&&step.status==cpu::interp::StepStatus::Branch&&
-    beforePc>=0x0200000Au&&state.currentPc()==beforePc-10u&&
-    (state.r[1]==0x09800000u||state.r[1]==0x09060000u||state.r[1]==0x099C0000u)&&
-    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u&&step.raw==0xD0F9u){
-  // Fast-forward only this verified six-instruction timeout loop. The guest
-  // has already observed the real no-cartridge open-bus value; no fake-ready
-  // bit is injected and no additional device read is performed. Skipped
-  // iterations consume no guest time: this is a no-device boot-time shortcut.
-  const uint32_t loopStart=beforePc-10u;
+ if(id==interrupts::CpuId::Arm9&&(beforeCpsr&(1u<<5))!=0u&&state.cpsr.t()&&
+    step.status==cpu::interp::StepStatus::Ok&&step.raw==0x880Bu&&
+    beforePc>=0x02000006u&&state.currentPc()==beforePc+2u&&
+    state.r[1]>=0x08000000u&&state.r[1]<0x0A000000u&&
+    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u){
+  // Trigger immediately after the real LDRH has observed no-cartridge open bus.
+  // This avoids depending on the following TST/BEQ interpreter branch result
+  // or its post-branch PC, which can vary across otherwise equivalent callers.
+  const uint32_t loopStart=beforePc-6u;
   uint16_t code[6]{};
   bool readable=true;
   for(unsigned i=0;i<6;++i)readable=readable&&bus.read16(loopStart+i*2u,code[i],access);
   const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
   const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
+  const int32_t backOffset=int32_t(static_cast<int8_t>(code[5]&0xFFu))*2;
+  const int32_t backTarget=int32_t(loopStart)+16+backOffset;
   if(readable&&code[0]==0x3A01u&&code[1]==0x2A00u&&
      (code[2]&0xFF00u)==0xD000u&&exitTarget==int32_t(loopStart+12u)&&
-     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD0F9u){
+     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD0F9u&&
+     backTarget==int32_t(loopStart)){
    const uint32_t skipped=state.r[2]-1u;
    state.r[2]=1u;
    std::ostringstream fast;
    fast<<std::hex<<std::uppercase<<std::setfill('0')
-       <<"address=0x"<<std::setw(8)<<state.r[1]
+       <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
        <<" open_bus=0x"<<std::setw(4)<<state.r[3]
        <<" loop_pc=0x"<<std::setw(8)<<loopStart
        <<" skipped_iterations="<<std::dec<<skipped;
