@@ -9,9 +9,9 @@ void put16(std::vector<uint8_t>& b,std::size_t o,uint16_t v){b[o]=uint8_t(v);b[o
 void put32(std::vector<uint8_t>& b,std::size_t o,uint32_t v){for(unsigned i=0;i<4;++i)b[o+i]=uint8_t(v>>(i*8));}
 uint16_t crc16(const uint8_t* p,std::size_t n){uint16_t crc=0xFFFF;for(std::size_t i=0;i<n;++i){crc^=p[i];for(unsigned bit=0;bit<8;++bit)crc=(crc&1u)?uint16_t((crc>>1)^0xA001u):uint16_t(crc>>1);}return crc;}
 void finishHeader(std::vector<uint8_t>& image){put32(image,0x80,uint32_t(image.size()));put16(image,0x15E,crc16(image.data(),0x15E));}
-std::vector<uint8_t> makeSlot2PollImage(uint32_t address){
+std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x00080000u){
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
- const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,0x00080000u,0x02010F61u};
+ const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,counter,0x02010F61u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
  const uint16_t thumbCode[]={0x3A01u,0x2A00u,0xD002u,0x880Bu,0x4203u,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
  for(std::size_t i=0;i<sizeof(thumbCode)/sizeof(thumbCode[0]);++i)put16(image,0x4040+i*2u,thumbCode[i]);
@@ -47,5 +47,16 @@ TEST_CASE("P24 ARM7 resumes Thumb execution after the timed SoundBias HLE","[p24
  uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0u);REQUIRE(emulator.runFrame()>0);
  const auto after=emulator.debugDiagnostics();INFO(after);REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0x66u);
  CHECK(after.find("ARM7_SOUND_BIAS_RESUME=pc=0x03800042 opcode=0x00004770")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
+}
+
+TEST_CASE("P25 Slot-2 fast-forward triggers immediately after the observed LDRH for every ROM-window probe","[p25][slot2][poll]"){
+ auto image=makeSlot2PollImage(0x099C0000u,0x000724B0u);
+ dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
+ const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
+ uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
+ CHECK(marker==0x66u);
+ CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=trigger=post_ldrh address=0x099C0000 open_bus=0xFE08")!=std::string::npos);
+ CHECK(diagnostics.find("loop_pc=0x02010F60 skipped_iterations=468142")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
