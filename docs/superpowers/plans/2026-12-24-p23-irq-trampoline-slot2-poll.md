@@ -28,7 +28,8 @@ Resolve the ARM7 System/Thumb return failure from the Android 10 Anguna trace, a
 
 ## Acceptance and device retest
 
-- Final main-head CI: host Catch2 and Android arm64 APK jobs green.
+- CI #722: host Catch2 and Android arm64 APK jobs green; 4,963 assertions / 283 tests. Debug APK artifact 17757177584, SHA-256 `8a9074b0f0a0bf2e3af5654be114965afc0172326d86409ec6d1ebdf3376c812`.
+- Final documentation-head CI is run after recording the verification evidence.
 - Upload `dsdou-debug-apk`; report artifact ID and SHA-256.
 - Install on Android 10, run Anguna, and export diagnostics. Inspect `ARM7_LAST_IRQ_ENTRY`, ARM7 trace around `MOV PC,LR`, ARM7 CPSR/mode/Thumb/PC, `ARM9_POLL_TRACE`, `EXMEMCNT`, `ARM9_WAIT_LOOP_REGS`, `ARM9_WAIT_LOOP_READ`, ARM9/ARM7 IRQ IE/IME/IF, CARD_CMD errors, DISPCNT_A/B, MASTER_BRIGHT_A/B, BG0CNT_A, VRAMCNT_A–I, top/bottom nonblack counts, and framebuffer hash.
 - Visible non-default game frames on the physical device remain the playability acceptance criterion. A green CI build is not device proof.
