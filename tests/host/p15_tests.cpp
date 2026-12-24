@@ -804,3 +804,42 @@ TEST_CASE("P21 homebrew CARD_CMD SECURE_READ returns raw data and emulator conti
     emulator.shutdown();
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("P23 ARM9 GBA Slot-2 no-cartridge poll reaches its countdown timeout", "[p23][arm9][gba-slot][poll]") {
+    dsdou::memory::DsMemoryMap map;
+    REQUIRE(map.ready());
+    auto& bus = map.arm9Bus();
+    constexpr uint32_t code = 0x02000000u;
+    const uint16_t program[] = {
+        0x3A01u, // SUBS r2,#1
+        0x2A00u, // CMP r2,#0
+        0xD002u, // BEQ exit
+        0x880Bu, // LDRH r3,[r1] -> 0x09800000
+        0x4218u, // TST r3,r0
+        0xD0F9u, // BEQ poll
+        0x2455u, // exit: MOVS r4,#0x55
+        0xE7FEu  // B .
+    };
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+        REQUIRE(bus.write16(code + i * 2u, program[i], dsdou::memory::CpuArm9));
+
+    dsdou::cpu::Arm9State cpu;
+    cpu.setMode(dsdou::cpu::ProcessorMode::System);
+    cpu.setThumbMode(true);
+    cpu.r[0] = 1u;
+    cpu.r[1] = 0x09800000u;
+    cpu.r[2] = 2u;
+    cpu.r[15] = code;
+    for (unsigned i = 0; i < 10; ++i) {
+        const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
+        INFO("poll instruction index=" << i);
+        REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok ||
+                step.status == dsdou::cpu::interp::StepStatus::Branch);
+    }
+    CHECK(cpu.r[2] == 0u);
+    CHECK(cpu.r[3] == 0xFE08u);
+    CHECK(cpu.r[4] == 0x55u);
+    CHECK(cpu.currentPc() == code + 14u);
+    CHECK_FALSE(bus.lastFault().valid);
+}
+

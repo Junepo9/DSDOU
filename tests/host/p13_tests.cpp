@@ -23,7 +23,7 @@ uint16_t headerCrc(const uint8_t* bytes, std::size_t size) {
     }
     return crc;
 }
-std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstatInstruction = 0xE3A01008u, bool handlerReturnsToSystem = false) {
+std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, uint8_t swi = 0x05, uint32_t ieMask = 1, uint32_t dispstatInstruction = 0xE3A01008u, bool handlerReturnsToSystem = false, bool handlerUsesLibndsMovPcReturn = false) {
     auto image = dsdou::testdata::makeSyntheticHomebrewImage();
     image.resize(0x8100, 0);
     put32(image, 0x3C, 0x100);
@@ -53,6 +53,13 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, u
         put16(image, 0x8000 + 0x42, 0x2101u); // MOVS r1, #1 (VBlank mask)
         put16(image, 0x8000 + 0x44, 0xDF04u); // Thumb SWI IntrWait
         put16(image, 0x8000 + 0x46, 0xE7FEu); // B .
+    } else if (handlerUsesLibndsMovPcReturn) {
+        put16(image, 0x8000 + 0x40, uint16_t(0xDF00u | swi)); // Thumb BIOS SWI
+        put16(image, 0x8000 + 0x42, 0x2066u); // MOVS r0,#0x66: continuation marker
+        put16(image, 0x8000 + 0x44, 0x4901u); // LDR r1,[PC,#4] -> marker address
+        put16(image, 0x8000 + 0x46, 0x6008u); // STR r0,[r1]
+        put16(image, 0x8000 + 0x48, 0xE7FEu); // B .
+        put32(image, 0x8000 + 0x4C, 0x02000104u);
     } else {
         put16(image, 0x8000 + 0x40, uint16_t(0xDF00u | swi)); // Thumb BIOS SWI
         put16(image, 0x8000 + 0x42, 0xE7FEu); // B .
@@ -78,6 +85,28 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, u
             0x02000100u, // continuation marker
             0x0380FFF8u, // ARM7 BIOS IRQ check bits
             0x04000214u  // IF
+        };
+        for (std::size_t i = 0; i < sizeof(handlerCode) / sizeof(handlerCode[0]); ++i)
+            put32(image, 0x8080 + i * 4, handlerCode[i]);
+    } else if (handlerUsesLibndsMovPcReturn) {
+        // libnds IntrMain tail: save SPSR/LR on the IRQ stack, run the callback
+        // in System mode, return to IRQ mode, restore SPSR, then MOV PC,LR.
+        // The BIOS IRQ trampoline must perform the final architectural return.
+        const uint32_t handlerCode[] = {
+            0xE92D400Fu, 0xE59F004Cu, 0xE59F104Cu, 0xE5912000u,
+            0xE5812000u, 0xE5903000u, 0xE1833002u, 0xE5803000u,
+            0xE59F4038u, 0xE3A05055u, 0xE5845000u, 0xE8BD400Fu,
+            0xE14F0000u, // MRS r0,SPSR
+            0xE92D400Bu, // STMFD sp!,{r0,r1,r3,lr}
+            0xE3A0301Fu, // MOV r3,#System
+            0xE129F003u, // MSR CPSR_fc,r3
+            0xE3A03092u, // MOV r3,#IRQ|I
+            0xE129F003u, // MSR CPSR_fc,r3
+            0xE8BD400Bu, // LDMIA sp!,{r0,r1,r3,lr}
+            0xE169F000u, // MSR SPSR_fc,r0
+            0xE1A0F00Eu, // MOV PC,LR (deliberately no S bit)
+            0xE1A00000u,
+            0x0380FFF8u, 0x04000214u, 0x02000100u
         };
         for (std::size_t i = 0; i < sizeof(handlerCode) / sizeof(handlerCode[0]); ++i)
             put32(image, 0x8080 + i * 4, handlerCode[i]);
@@ -297,6 +326,26 @@ TEST_CASE("P16 ARM7 VBlankIntrWait resumes after IRQ handler switches directly t
     CHECK(diagnostics.find(" mode=0x1F") != std::string::npos);
     CHECK(diagnostics.find("ARM7_IRQ IE=0x00000005 IME=0x00000001 IF=0x00000000 pending=0x00000000") != std::string::npos);
     CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    emulator.stop();
+    emulator.shutdown();
+}
+
+TEST_CASE("P23 ARM7 libnds MOV PC,LR IRQ epilogue returns through the BIOS trampoline to Thumb", "[p23][irq][bios][arm7][thumb]") {
+    auto image = makeArm7ThumbVblankWaitImage(true, 0x05, 1u, 0xE3A01008u, false, true);
+    dsdou::Emulator emulator;
+    REQUIRE(emulator.init());
+    REQUIRE(emulator.startImage(image.data(), image.size()));
+    REQUIRE(emulator.runFrame() > 0);
+    const auto diagnostics = emulator.debugDiagnostics();
+    INFO(diagnostics);
+    uint32_t handlerMarker = 0, continuationMarker = 0;
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000100u, handlerMarker));
+    REQUIRE(emulator.debugReadArm9Memory32(0x02000104u, continuationMarker));
+    CHECK(handlerMarker == 0x55u);
+    CHECK(continuationMarker == 0x66u);
+    CHECK(diagnostics.find("opcode=0xE1A0F00E") != std::string::npos);
+    CHECK(diagnostics.find("ARM7_LAST_FAULT=none") != std::string::npos);
+    CHECK(diagnostics.find("halted=0 waiting=0") != std::string::npos);
     emulator.stop();
     emulator.shutdown();
 }
