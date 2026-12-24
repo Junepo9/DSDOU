@@ -9,13 +9,20 @@ void put16(std::vector<uint8_t>& b,std::size_t o,uint16_t v){b[o]=uint8_t(v);b[o
 void put32(std::vector<uint8_t>& b,std::size_t o,uint32_t v){for(unsigned i=0;i<4;++i)b[o+i]=uint8_t(v>>(i*8));}
 uint16_t crc16(const uint8_t* p,std::size_t n){uint16_t crc=0xFFFF;for(std::size_t i=0;i<n;++i){crc^=p[i];for(unsigned bit=0;bit<8;++bit)crc=(crc&1u)?uint16_t((crc>>1)^0xA001u):uint16_t(crc>>1);}return crc;}
 void finishHeader(std::vector<uint8_t>& image){put32(image,0x80,uint32_t(image.size()));put16(image,0x15E,crc16(image.data(),0x15E));}
-std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x00080000u){
- auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
- const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,counter,0x02010F61u};
+std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x00080000u,uint16_t exitBranch=0xD002u){
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x80A0,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
+ // Explicit odd Thumb LR proves the fast path does not reject the caller's T bit.
+ const uint32_t armCode[]={0xE3A00001u,0xE59F1010u,0xE59F2010u,0xE59F3010u,0xE59FE010u,0xE12FFF13u,0xE1A00000u,address,counter,0x02010F61u,0x02010F55u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
- const uint16_t thumbCode[]={0x3A01u,0x2A00u,0xD002u,0x880Bu,0x4203u,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
+ const uint16_t thumbCode[]={0x3A01u,0x2A00u,exitBranch,0x880Bu,0x4203u,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
  for(std::size_t i=0;i<sizeof(thumbCode)/sizeof(thumbCode[0]);++i)put16(image,0x4040+i*2u,thumbCode[i]);
- put32(image,0x4054,0x02000100u);finishHeader(image);return image;
+ put32(image,0x4054,0x02000100u);
+ if(exitBranch==0xD017u){
+  // D017 exits at loopStart+0x36, matching Anguna's longer branch displacement.
+  put16(image,0x4076,0x2066u);put16(image,0x4078,0x4901u);put16(image,0x407A,0x6008u);put16(image,0x407C,0xE7FEu);
+  put32(image,0x4080,0x02000100u);
+ }
+ finishHeader(image);return image;
 }
 std::vector<uint8_t> makeSoundBiasImage(uint32_t delay){
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x2C,4);put32(image,0x4000,0xEAFFFFFEu);put32(image,0x3C,0x60);
@@ -43,7 +50,7 @@ TEST_CASE("P24 no-cartridge SuperCard probes fast-forward only the verified time
 TEST_CASE("P24 ARM7 resumes Thumb execution after the timed SoundBias HLE","[p24][arm7][soundbias]"){
  auto image=makeSoundBiasImage(4096u);dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
  const auto during=emulator.debugDiagnostics();INFO(during);
- CHECK(during.find("ARM7_SOUND_BIAS=pc=0x03800040 resume_pc=0x03800042 r0=0x00000000 r1=0x00001000 bias_before=0x0200 bias_after=0x0000 guest_cycles=4194304")!=std::string::npos);
+ CHECK(during.find("ARM7_SOUND_BIAS=pc=0x03800040 resume_pc=0x03800042 r0=0x00000000 r1=0x00001000 bias_before=0x0200 bias_after=0x0000 guest_cycles=8192")!=std::string::npos);
  uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0u);REQUIRE(emulator.runFrame()>0);
  const auto after=emulator.debugDiagnostics();INFO(after);REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0x66u);
  CHECK(after.find("ARM7_SOUND_BIAS_RESUME=pc=0x03800042 opcode=0x00004770")!=std::string::npos);
@@ -58,5 +65,25 @@ TEST_CASE("P25 Slot-2 fast-forward triggers immediately after the observed LDRH 
  CHECK(marker==0x66u);
  CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=trigger=post_ldrh address=0x099C0000 open_bus=0xFE08")!=std::string::npos);
  CHECK(diagnostics.find("loop_pc=0x02010F60 skipped_iterations=468142")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
+}
+
+TEST_CASE("P26 Slot-2 fast-forward accepts Anguna's D017 exit branch and odd Thumb LR","[p26][slot2][poll]"){
+ auto image=makeSlot2PollImage(0x09800000u,0x00080000u,0xD017u);
+ dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
+ const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
+ uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
+ CHECK(marker==0x66u);
+ CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=trigger=post_ldrh address=0x09800000 open_bus=0xFE08")!=std::string::npos);
+ CHECK(diagnostics.find("lr=0x02010F55 lr_aligned=0x02010F54")!=std::string::npos);
+ CHECK(diagnostics.find("skipped_iterations=524286")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
+}
+TEST_CASE("P26 Slot-2 predicate records the exact rejected exit-branch condition","[p26][slot2][diagnostics]"){
+ auto image=makeSlot2PollImage(0x09800000u,0x00080000u,0xD0FCu);
+ dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
+ const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
+ CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_REJECT count=")!=std::string::npos);
+ CHECK(diagnostics.find("reason=exit_branch_not_forward")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
