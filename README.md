@@ -4,9 +4,23 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P22 — BIOS wait-SWI caller-state restoration before IRQ delivery, ARM7/ARM9 IRQ-entry diagnostics, and ARM9 polling-loop register capture. P0–P21 remain closed. CI #718 is green: 4,928 assertions / 281 test cases and Android arm64 APK uploaded. Physical Android 10 Anguna retesting remains required; playability is not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
+**P23 — libnds BIOS IRQ-trampoline return emulation and ARM9 Slot-2 poll caller diagnostics. P0–P22 remain closed. Implementation and regression tests are committed; final CI and Android arm64 APK verification are pending. Physical Android 10 Anguna retesting remains required; playability is not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
+
+## P23 libnds IRQ trampoline and Anguna Slot-2 poll diagnostics
+
+P23 fixes the ARM7 IRQ return path used by the libnds dispatcher. The dispatcher restores SPSR_irq and ends with `MOV PC,LR` without the S bit because that returns to the BIOS IRQ trampoline; the BIOS trampoline performs the final exception return. DSDOU previously entered the registered handler directly but omitted that final BIOS step. The HLE dispatch boundary now recognizes the handler's return to its saved IRQ continuation and completes the architectural IRQ return (restore CPSR from SPSR_irq and apply the IRQ LR adjustment). Ordinary `MOV PC,LR` instructions are unchanged. Handlers that perform their own exception return remain supported.
+
+A new ARM7 synthetic integration test runs the libnds-style epilogue, including its temporary switch to System mode, and proves that execution resumes in the original Thumb caller after VBlankIntrWait. A continuation marker after the SWI catches a return that remains in ARM/IRQ state. The test also checks the handler marker and confirms that the guest did not enter the low SWI vector.
+
+The ARM9 poll at `0x02010F60–0x02010F9C` now records a bounded instruction/register trace including PC, opcode, CPSR, r0-r3, r12, SP, and LR. Diagnostics also report EXMEMCNT. A synthetic Thumb loop test confirms that the documented no-cartridge value at `0x09800000` (`0xFE08` in the default 10-cycle mode) does not abort and that the countdown timeout branch exits. The poll's caller and return address must be examined before changing its hardware response.
+
+The Slot-2 open-bus implementation is intentionally unchanged: GBATEK describes the 10-cycle no-cartridge value as `(address / 2) OR 0xFE08` (or similar garbage). Forcing bit 0 high would invent a device response. The P23 device trace is intended to distinguish an expected flashcart probe/timeout from an incorrect pointer or repeated caller invocation.
+
+P23 research: [ARM7TDMI exception return](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/leaving-an-exception), [GBATEK ARM CPU exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm), [GBATEK DS GBA Slot open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), and [BlocksDS/libnds interruptDispatcher.s](https://github.com/blocksds/libnds/blob/master/source/common/interruptDispatcher.s).
+
+**Verification pending:** final main-head host Catch2 and Android arm64 CI must pass before the APK is considered delivered. Even a green APK build does not prove Anguna renders visible frames on the Android 10 phone.
 
 ## P22 BIOS wait-SWI IRQ return and Anguna polling diagnostics
 

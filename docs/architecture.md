@@ -1,12 +1,22 @@
-# DSDOU architecture (P22)
+# DSDOU architecture (P23)
 
-## Current milestone: P22 BIOS wait-SWI return state and IRQ diagnostics
+## Current milestone: P23 BIOS IRQ trampoline and Anguna Slot-2 poll diagnostics
 
-P0–P21 remain complete and closed. P22 restores the caller's SVC-saved CPSR and post-SWI PC before HLE wait operations yield, so subsequent IRQ entry uses the real caller mode and PC. It captures pre-IRQ PC/CPSR and the IRQ bank's LR/SPSR for both CPUs, plus ARM9 r0-r3 and the result of the Anguna wait-loop LDRH at the known instruction addresses. The implementation does not alter normal IRQ exception arithmetic, non-HLE SWI handling, scheduler timing, graphics, audio, or cartridge behavior.
+P0–P22 remain complete and closed. P23 completes the BIOS-side half of the libnds IRQ return contract: after a registered handler returns to the BIOS continuation with `MOV PC,LR`, DSDOU performs the final IRQ exception return from SPSR_irq. The implementation is scoped to the BIOS IRQ dispatch boundary; ARM instruction semantics are not broadened. It preserves direct guest exception returns and temporary System-mode callback execution.
 
-Synthetic ARM7 and ARM9 Thumb integration tests verify System-mode VBlankIntrWait, IRQ entry, handler execution, and continuation. Existing Halt/CustomHalt/Sleep regressions remain in the suite. CI run #718 verified 4,928 assertions in 281 test cases and built the Android arm64 APK. Physical Android 10 Anguna retesting remains required before claiming visible frames or playability.
+P23 also records the ARM9 code window `0x02010F30–0x02010F9C` with PC/opcode/CPSR, r0-r3/r12, SP, and LR, and reports EXMEMCNT. The Slot-2 no-cartridge read model remains unchanged because the observed `0xFE08` is consistent with GBATEK's default 10-cycle open-bus pattern. The synthetic polling test proves the countdown loop exits; device caller diagnostics are still needed to determine why the Anguna poll is invoked again.
 
-P22 research references: [GBATEK ARM CPU exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm) and [libnds interruptDispatcher.s](https://github.com/blocksds/libnds/blob/master/source/common/interruptDispatcher.s).
+Synthetic Catch2 coverage exercises the libnds-style ARM7 dispatcher epilogue (including System-mode callback state), verifies the Thumb caller continuation after VBlankIntrWait, and checks the ARM9 Slot-2 poll timeout path. Final CI and Android arm64 APK verification are pending. Physical Android 10 retesting remains required before claiming visible frames or playability.
+
+P23 research references: [ARM7TDMI exception return](https://support.arm.com/documentation/ddi0029/g/programmer-s-model/exceptions/leaving-an-exception), [GBATEK ARM CPU exceptions](https://problemkaputt.de/gbatek-arm-cpu-exceptions.htm), [GBATEK DS GBA Slot open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), and [BlocksDS/libnds interruptDispatcher.s](https://github.com/blocksds/libnds/blob/master/source/common/interruptDispatcher.s).
+
+## P23 IRQ return state transition
+
+At IRQ entry, DSDOU records the interrupted LR, CPSR, and PC. The registered handler is entered in IRQ mode as before. If it returns with `MOV PC,LR` while still in IRQ mode, the emulator recognizes the saved continuation and executes the BIOS trampoline's final `SUBS PC,LR,#4` effect through the existing `returnFromIrq()` state operation. This restores SPSR_irq into CPSR (including System mode and the Thumb bit) and resumes at the interrupted instruction boundary. It does not reinterpret all MOV-to-PC operations. A handler that performs `SUBS PC,LR,#4` or an SPSR-restoring load itself returns normally; the pending HLE continuation is cleared once the saved CPSR/PC are restored.
+
+The poll trace is bounded to the observed ARM9 function window. It records the live register state before each instruction, including LR and SP, so the next device capture can identify the caller and timeout return path. EXMEMCNT is captured separately. The trace does not change Slot-2 values or add extra reads to the actual poll instruction.
+
+P22 wait-SWI behavior and earlier scheduler, audio, graphics, memory, loader, and determinism contracts remain unchanged.
 
 ## P22 wait-SWI and IRQ state transition
 
