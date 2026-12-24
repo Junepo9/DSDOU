@@ -833,8 +833,8 @@ TEST_CASE("P23 ARM9 GBA Slot-2 no-cartridge poll reaches its countdown timeout",
     for (unsigned i = 0; i < 10; ++i) {
         const auto step = dsdou::cpu::interp::stepArm(cpu, bus, dsdou::memory::CpuArm9);
         INFO("poll instruction index=" << i);
-        REQUIRE(step.status == dsdou::cpu::interp::StepStatus::Ok ||
-                step.status == dsdou::cpu::interp::StepStatus::Branch);
+        REQUIRE((step.status == dsdou::cpu::interp::StepStatus::Ok ||
+                 step.status == dsdou::cpu::interp::StepStatus::Branch));
     }
     CHECK(cpu.r[2] == 0u);
     CHECK(cpu.r[3] == 0xFE08u);
