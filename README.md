@@ -4,9 +4,23 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P23 — libnds BIOS IRQ-trampoline return emulation and ARM9 Slot-2 poll caller diagnostics. P0–P22 remain closed. CI #722 is green: 4,963 assertions / 283 test cases; Android arm64 debug APK artifact 17757177584 (SHA-256 `8a9074b0f0a0bf2e3af5654be114965afc0172326d86409ec6d1ebdf3376c812`). Physical Android 10 Anguna retesting remains required; visible frames/playability are not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
+**P24 — bounded no-cartridge SuperCard polling fast-forward and ARM7 SoundBias timing/continuation diagnostics. P0–P23 remain closed. Implementation and synthetic regressions are committed; final host/Android CI and APK verification are pending. Physical Android 10 Anguna retesting remains required; visible frames/playability are not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
+
+## P24 SuperCard no-cartridge polling and ARM7 SoundBias continuation
+
+P24 recognizes only a verified six-instruction Thumb timeout loop that repeatedly reads an unpopulated GBA Slot-2 register. It confirms the real `0xFE08` open-bus value already returned by the guest LDRH, verifies the exact SUBS/CMP/BEQ/LDRH/TST/BEQ instruction sequence in guest RAM, and fast-forwards the remaining counter iterations while leaving the final timeout state (`r2=0`) and open-bus data unchanged. It covers the SuperCard SD command port `0x09800000` and the documented SuperCard CF LBA1 register `0x09060000`; it does not emulate a connected flashcart or assert a ready/present bit. The bounded `ARM9_SLOT2_NO_CART_FAST_FORWARD` diagnostic records the register, observed value, loop PC, and skipped iteration count. The shortcut skips guest time for this pure no-device timeout; it does not alter scheduler or peripheral time for any other code. Other loops, changed instructions, other read values, and real device responses are not optimized.
+
+P24 also corrects NDS7 SoundBias SWI 0x08 delay accounting: the delay parameter uses the same units as SWI 0x03, which accounts two ARM7 cycles per unit. The HLE now charges two cycles per SoundBias step, and diagnostics record the SWI input, bias before/after, guest-cycle charge, post-SWI PC, and the first instruction executed after the delay (`ARM7_SOUND_BIAS_RESUME`). A synthetic long-delay test verifies that the next Thumb instruction (`BX LR`) executes on the following frame rather than leaving ARM7 stranded at the post-SWI PC.
+
+P24 synthetic Catch2 tests cover both SuperCard no-cartridge probe addresses and ARM7 SoundBias continuation. The no-cartridge fast path skips only the verified countdown loop; it preserves the real open-bus value and the guest timeout result. No GBA Slot-2 device emulation is claimed.
+
+Research: [GBATEK DS Slot-2 open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), [devkitPro libgba SuperCard SD driver](https://github.com/devkitPro/libgba/blob/master/src/disc_io/io_scsd.c), [SuperCard SD/CF register map](https://w.atwiki.jp/hikipuro/pages/63.html), and [libnds SoundBias SWI declaration](https://github.com/devkitPro/libnds/blob/master/include/nds/bios.h).
+
+**P24 verification pending:** final main-head host Catch2 and Android arm64 APK jobs must pass before delivery. CI does not prove Anguna renders visible frames on the Android 10 phone.
+
+**Next Android 10 retest:** export `ARM7_SOUND_BIAS` and `ARM7_SOUND_BIAS_RESUME` (expect the resume record to show the Thumb `BX LR` opcode and its next PC), ARM7 PC/CPSR/mode/Thumb/halted, `ARM9_SLOT2_NO_CART_FAST_FORWARD` records (address, open-bus value, loop PC, skipped iterations), `ARM9_POLL_TRACE` with LR/SP, `EXMEMCNT`, ARM9/ARM7 IE/IME/IF, CARD_CMD/CARD_DATA errors, DISPCNT_A/B, MASTER_BRIGHT_A/B, BG0CNT_A, VRAMCNT_A–I, nonblack counts, and framebuffer hash. A changed framebuffer hash and non-default display registers are required before claiming visible game frames.
 
 ## P23 libnds IRQ trampoline and Anguna Slot-2 poll diagnostics
 

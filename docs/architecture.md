@@ -1,6 +1,16 @@
-# DSDOU architecture (P23)
+# DSDOU architecture (P24)
 
-## Current milestone: P23 BIOS IRQ trampoline and Anguna Slot-2 poll diagnostics
+## Current milestone: P24 SuperCard no-cartridge polling and ARM7 SoundBias continuation
+
+P24 recognizes one specific, verified Thumb countdown loop used by no-cartridge SuperCard probes. The optimization requires the taken backward BEQ, the exact six halfwords `SUBS r2,#1; CMP r2,#0; BEQ exit; LDRH r3,[r1]; TST r3,r0; BEQ loop`, r0=1, an allowed register address, and the actual observed read value `0xFE08`. It sets r2 to one after the first failed iteration so the guest executes its final decrement/compare and reaches the original timeout exit with r2=0. No Slot-2 register value is changed and no flashcart-ready bit is fabricated. It supports `0x09800000` (SuperCard SD command input) and `0x09060000` (SuperCard CF LBA1); the CF status register is `0x099C0000`, not `0x09060000`. The fast path intentionally skips the no-device software timeout's guest time; all other scheduler/peripheral timing remains unchanged. A bounded diagnostic ring records each optimized probe.
+
+P24 also corrects ARM7 SoundBias SWI 0x08 accounting. libnds documents its delay argument in the same units as SWI 0x03, and the HLE charges two ARM7 cycles per unit. Diagnostics record the SWI arguments, bias transition, guest-cycle charge, post-SWI PC, and first resumed instruction. This remains a deterministic HLE approximation: the analog bias ramp waveform is not modeled.
+
+Synthetic tests cover both no-cartridge register probes and prove that ARM7 resumes at Thumb `BX LR` after a long SoundBias delay. P0–P23 remain closed. Physical Android 10 Anguna rendering still requires device verification.
+
+Research: [GBATEK Slot-2 open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), [libgba SuperCard SD driver](https://github.com/devkitPro/libgba/blob/master/src/disc_io/io_scsd.c), [SuperCard CF/SD register map](https://w.atwiki.jp/hikipuro/pages/63.html), [libnds SoundBias](https://github.com/devkitPro/libnds/blob/master/include/nds/bios.h).
+
+## P23 BIOS IRQ trampoline and Anguna Slot-2 poll diagnostics
 
 P0–P22 remain complete and closed. P23 completes the BIOS-side half of the libnds IRQ return contract: after a registered handler returns to the BIOS continuation with `MOV PC,LR`, DSDOU performs the final IRQ exception return from SPSR_irq. The implementation is scoped to the BIOS IRQ dispatch boundary; ARM instruction semantics are not broadened. It preserves direct guest exception returns and temporary System-mode callback execution.
 

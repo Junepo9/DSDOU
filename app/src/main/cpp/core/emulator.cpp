@@ -129,7 +129,8 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
     state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u&&step.raw==0xD1F9u){
   // Fast-forward only this verified six-instruction timeout loop. The guest
   // has already observed the real no-cartridge open-bus value; no fake-ready
-  // bit is injected and no additional device read is performed.
+  // bit is injected and no additional device read is performed. Skipped
+  // iterations consume no guest time: this is a no-device boot-time shortcut.
   const uint32_t loopStart=beforePc-10u;
   uint16_t code[6]{};
   bool readable=true;
