@@ -30,13 +30,13 @@ TEST_CASE("P24 no-cartridge SuperCard probes fast-forward only the verified time
  SECTION("SuperCard SD command port preserves the documented open-bus value"){
   auto image=makeSlot2PollImage(0x09800000u);dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
   const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
-  CHECK(marker==0x66u);CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD=address=0x09800000 open_bus=0xFE08")!=std::string::npos);CHECK(diagnostics.find("skipped_iterations=524286")!=std::string::npos);
+  CHECK(marker==0x66u);CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=address=0x09800000 open_bus=0xFE08")!=std::string::npos);CHECK(diagnostics.find("skipped_iterations=524286")!=std::string::npos);
   emulator.stop();emulator.shutdown();
  }
  SECTION("SuperCard CF LBA1 probe preserves the documented open-bus value"){
   auto image=makeSlot2PollImage(0x09060000u);dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
   const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
-  CHECK(marker==0x66u);CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD=address=0x09060000 open_bus=0xFE08")!=std::string::npos);CHECK(diagnostics.find("skipped_iterations=524286")!=std::string::npos);
+  CHECK(marker==0x66u);CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD[0]=address=0x09060000 open_bus=0xFE08")!=std::string::npos);CHECK(diagnostics.find("skipped_iterations=524286")!=std::string::npos);
   emulator.stop();emulator.shutdown();
  }
 }
