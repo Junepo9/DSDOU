@@ -48,6 +48,21 @@ std::vector<uint8_t> makeArm7ThumbVblankWaitImage(bool installHandler = false, u
     };
     for (std::size_t i = 0; i < sizeof(armCode) / sizeof(armCode[0]); ++i)
         put32(image, 0x8000 + i * 4, armCode[i]);
+    if (handlerUsesLibndsMovPcReturn) {
+        // Route the boot stub through System mode before entering Thumb code.
+        // Keep the small trampoline in the unused gap between Thumb code and IRQ handler.
+        put32(image, 0x8000 + 15u * 4u, 0x03800060u);
+        const uint32_t systemThumbStub[] = {
+            0xE3A0101Fu, // MOV r1,#System
+            0xE129F001u, // MSR CPSR_fc,r1
+            0xE59F0004u, // LDR r0,[pc,#4] -> Thumb entry | 1
+            0xE12FFF10u, // BX r0
+            0xE1A00000u, // NOP
+            0x03800041u
+        };
+        for (std::size_t i = 0; i < sizeof(systemThumbStub) / sizeof(systemThumbStub[0]); ++i)
+            put32(image, 0x8060 + i * 4, systemThumbStub[i]);
+    }
     if (swi == 0x04) {
         put16(image, 0x8000 + 0x40, 0x2001u); // MOVS r0, #1 (discard old flags)
         put16(image, 0x8000 + 0x42, 0x2101u); // MOVS r1, #1 (VBlank mask)
