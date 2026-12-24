@@ -13,7 +13,7 @@ std::vector<uint8_t> makeSlot2PollImage(uint32_t address){
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x24,0x02010F20u);put32(image,0x28,0x02010F20u);put32(image,0x2C,0x60);
  const uint32_t armCode[]={0xE3A00001u,0xE59F100Cu,0xE59F200Cu,0xE59F300Cu,0xE12FFF13u,0xE1A00000u,address,0x00080000u,0x02010F61u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
- const uint16_t thumbCode[]={0x3A01u,0x2A00u,0xD002u,0x880Bu,0x4203u,0xD1F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
+ const uint16_t thumbCode[]={0x3A01u,0x2A00u,0xD002u,0x880Bu,0x4203u,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
  for(std::size_t i=0;i<sizeof(thumbCode)/sizeof(thumbCode[0]);++i)put16(image,0x4040+i*2u,thumbCode[i]);
  put32(image,0x4054,0x02000100u);finishHeader(image);return image;
 }

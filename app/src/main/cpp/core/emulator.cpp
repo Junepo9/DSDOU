@@ -126,7 +126,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(id==interrupts::CpuId::Arm9&&state.cpsr.t()&&step.status==cpu::interp::StepStatus::Branch&&
     beforePc>=0x0200000Au&&state.currentPc()==beforePc-10u&&
     (state.r[1]==0x09800000u||state.r[1]==0x09060000u||state.r[1]==0x099C0000u)&&
-    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u&&step.raw==0xD1F9u){
+    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u&&step.raw==0xD0F9u){
   // Fast-forward only this verified six-instruction timeout loop. The guest
   // has already observed the real no-cartridge open-bus value; no fake-ready
   // bit is injected and no additional device read is performed. Skipped
@@ -139,7 +139,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
   if(readable&&code[0]==0x3A01u&&code[1]==0x2A00u&&
      (code[2]&0xFF00u)==0xD000u&&exitTarget==int32_t(loopStart+12u)&&
-     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD1F9u){
+     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD0F9u){
    const uint32_t skipped=state.r[2]-1u;
    state.r[2]=1u;
    std::ostringstream fast;
