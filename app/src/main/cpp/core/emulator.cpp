@@ -43,6 +43,8 @@ bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind ac
   // address, without treating MOV PC,LR itself as an exception return.
   history.biosIrqReturnPending=true;
   history.biosIrqReturnAddress=state.r[14];
+  history.biosIrqReturnPc=state.r[14]-4u;
+  history.biosIrqReturnCpsr=state.banked.spsr_irq;
   if(id==interrupts::CpuId::Arm7){state.setThumbMode(false);state.writePc(handler&~3u);}
   else{state.setThumbMode((handler&1u)!=0);state.writePc(handler&~1u);}
   return true;
@@ -58,18 +60,20 @@ template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
  interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin,CpuDiagnosticHistory&history){
  auto&irq=map.irqController();
+ if(halted)return 1;
  if(history.biosIrqReturnPending){
-  if(state.cpsr.mode()!=cpu::ProcessorMode::Irq){
-   history.biosIrqReturnPending=false;
-  }else if(state.currentPc()==(history.biosIrqReturnAddress&~3u)){
+  if(state.cpsr.mode()==cpu::ProcessorMode::Irq&&state.currentPc()==(history.biosIrqReturnAddress&~3u)){
    // The guest IRQ dispatcher has returned to the BIOS-owned continuation
    // with MOV PC,LR (no S bit). Complete the BIOS trampoline's SUBS PC,LR,#4.
    history.biosIrqReturnPending=false;
    if(state.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
    return 3;
   }
+  // A conforming handler may instead perform its own exception return. Do not
+  // clear the pending trampoline while libnds temporarily runs in System mode.
+  if(state.getCpsr()==history.biosIrqReturnCpsr&&state.currentPc()==history.biosIrqReturnPc)
+   history.biosIrqReturnPending=false;
  }
- if(halted)return 1;
  if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
   if(waitForHalt){
    if(irq.pendingEnabled(id)==0)return 1;

@@ -18,7 +18,7 @@ struct CpuDiagnosticHistory {
  std::size_t arm9PollCount=0,arm9PollNext=0;
  std::string lastVectorEntry,lastIrqEntry,arm9WaitLoop,arm9WaitRead;
  bool biosIrqReturnPending=false;
- uint32_t biosIrqReturnAddress=0;
+ uint32_t biosIrqReturnAddress=0,biosIrqReturnPc=0,biosIrqReturnCpsr=0;
  uint32_t resetSp=0;
  std::string lastBadSpChange;
 };
