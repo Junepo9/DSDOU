@@ -16,8 +16,9 @@ struct CpuDiagnosticHistory {
  std::array<std::string,64> instructions{},preVectorInstructions{},arm9PollTrace{};
  std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0,preVectorCount=0;
  std::size_t arm9PollCount=0,arm9PollNext=0;
- std::array<std::string,8> slot2NoCartFastForwards{};
+ std::array<std::string,8> slot2NoCartFastForwards{},slot2NoCartRejects{};
  std::size_t slot2NoCartFastForwardCount=0,slot2NoCartFastForwardNext=0;
+ std::size_t slot2NoCartRejectCount=0,slot2NoCartRejectNext=0;
  std::string lastVectorEntry,lastIrqEntry,lastIrqReturn,arm9WaitLoop,arm9WaitRead;
  std::string lastSoundBias,lastSoundBiasResume;
  bool soundBiasResumePending=false;

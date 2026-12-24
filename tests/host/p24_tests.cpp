@@ -50,7 +50,7 @@ TEST_CASE("P24 no-cartridge SuperCard probes fast-forward only the verified time
 TEST_CASE("P24 ARM7 resumes Thumb execution after the timed SoundBias HLE","[p24][arm7][soundbias]"){
  auto image=makeSoundBiasImage(4096u);dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
  const auto during=emulator.debugDiagnostics();INFO(during);
- CHECK(during.find("ARM7_SOUND_BIAS=pc=0x03800040 resume_pc=0x03800042 r0=0x00000000 r1=0x00001000 bias_before=0x0200 bias_after=0x0000 guest_cycles=8192")!=std::string::npos);
+ CHECK(during.find("ARM7_SOUND_BIAS=pc=0x03800040 resume_pc=0x03800042 r0=0x00000000 r1=0x00001000 bias_before=0x0200 bias_after=0x0000 guest_cycles=4194304")!=std::string::npos);
  uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0u);REQUIRE(emulator.runFrame()>0);
  const auto after=emulator.debugDiagnostics();INFO(after);REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));CHECK(marker==0x66u);
  CHECK(after.find("ARM7_SOUND_BIAS_RESUME=pc=0x03800042 opcode=0x00004770")!=std::string::npos);

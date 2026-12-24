@@ -123,36 +123,68 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
  const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3],beforeR12=state.r[12];
  const auto step=cpu::interp::stepArm(state,bus,access);
- if(id==interrupts::CpuId::Arm9&&(beforeCpsr&(1u<<5))!=0u&&state.cpsr.t()&&
-    step.status==cpu::interp::StepStatus::Ok&&step.raw==0x880Bu&&
-    beforePc>=0x02000006u&&state.currentPc()==beforePc+2u&&
-    state.r[1]>=0x08000000u&&state.r[1]<0x0A000000u&&
-    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u){
-  // Trigger immediately after the real LDRH has observed no-cartridge open bus.
-  // This avoids depending on the following TST/BEQ interpreter branch result
-  // or its post-branch PC, which can vary across otherwise equivalent callers.
-  const uint32_t loopStart=beforePc-6u;
-  uint16_t code[6]{};
-  bool readable=true;
-  for(unsigned i=0;i<6;++i)readable=readable&&bus.read16(loopStart+i*2u,code[i],access);
-  const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
-  const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
-  const int32_t backOffset=int32_t(static_cast<int8_t>(code[5]&0xFFu))*2;
-  const int32_t backTarget=int32_t(loopStart)+14+backOffset;
-  if(readable&&code[0]==0x3A01u&&code[1]==0x2A00u&&
-     (code[2]&0xFF00u)==0xD000u&&exitTarget==int32_t(loopStart+12u)&&
-     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD0F9u&&
-     backTarget==int32_t(loopStart)){
-   const uint32_t skipped=state.r[2]-1u;
-   state.r[2]=1u;
-   std::ostringstream fast;
-   fast<<std::hex<<std::uppercase<<std::setfill('0')
-       <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
-       <<" open_bus=0x"<<std::setw(4)<<state.r[3]
-       <<" loop_pc=0x"<<std::setw(8)<<loopStart
-       <<" skipped_iterations="<<std::dec<<skipped;
-   pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
-                      history.slot2NoCartFastForwardCount,fast.str());
+ if(id==interrupts::CpuId::Arm9&&(beforeCpsr&(1u<<5))!=0u&&step.raw==0x880Bu&&
+    beforePc>=0x02000006u&&state.r[1]>=0x08000000u&&state.r[1]<0x0A000000u){
+  // Candidate is a real Thumb LDRH from the GBA Slot-2 ROM window. Keep the
+  // rejection reason and LR bit visible so device traces explain why it did not match.
+  auto rejectSlot2=[&](const char*reason,const uint16_t*code=nullptr){
+   std::ostringstream rejected;
+   rejected<<std::hex<<std::uppercase<<std::setfill('0')
+    <<"reason="<<reason<<" pc=0x"<<std::setw(8)<<beforePc
+    <<" opcode=0x"<<std::setw(4)<<step.raw
+    <<" next_pc=0x"<<std::setw(8)<<state.currentPc()
+    <<" r0=0x"<<std::setw(8)<<state.r[0]<<" r1=0x"<<std::setw(8)<<state.r[1]
+    <<" r2=0x"<<std::setw(8)<<state.r[2]<<" r3=0x"<<std::setw(8)<<state.r[3]
+    <<" lr=0x"<<std::setw(8)<<beforeLr<<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u);
+   if(code)for(unsigned i=0;i<6;++i)rejected<<" op"<<i<<"=0x"<<std::setw(4)<<code[i];
+   pushDiagnosticRing(history.slot2NoCartRejects,history.slot2NoCartRejectNext,
+                      history.slot2NoCartRejectCount,rejected.str());
+  };
+  if(step.status!=cpu::interp::StepStatus::Ok)rejectSlot2("ldrh_step_status");
+  else if(!state.cpsr.t())rejectSlot2("thumb_state_lost");
+  else if(state.currentPc()!=beforePc+2u)rejectSlot2("pc_advance");
+  else if(state.r[0]!=1u)rejectSlot2("r0_mask");
+  else if(state.r[2]<=1u)rejectSlot2("r2_timeout");
+  else if(state.r[3]!=0xFE08u)rejectSlot2("open_bus_value");
+  else{
+   const uint32_t loopStart=beforePc-6u;
+   uint16_t code[6]{};
+   bool readable=true;
+   for(unsigned i=0;i<6;++i)readable=readable&&bus.read16(loopStart+i*2u,code[i],access);
+   if(!readable)rejectSlot2("loop_unreadable");
+   else if(code[0]!=0x3A01u)rejectSlot2("loop_opcode_subs",code);
+   else if(code[1]!=0x2A00u)rejectSlot2("loop_opcode_cmp",code);
+   else if((code[2]&0xFF00u)!=0xD000u)rejectSlot2("exit_branch_opcode",code);
+   else{
+    const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
+    const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
+    if(exitTarget<int32_t(loopStart+12u)||exitTarget>int32_t(loopStart+0x1000u))
+     rejectSlot2("exit_branch_not_forward",code);
+    else if(code[3]!=0x880Bu)rejectSlot2("loop_opcode_ldrh",code);
+    else if(code[4]!=0x4203u)rejectSlot2("loop_opcode_tst",code);
+    else if(code[5]!=0xD0F9u)rejectSlot2("back_branch_opcode",code);
+    else{
+     const int32_t backOffset=int32_t(static_cast<int8_t>(code[5]&0xFFu))*2;
+     const int32_t backTarget=int32_t(loopStart)+14+backOffset;
+     if(backTarget!=int32_t(loopStart))rejectSlot2("back_branch_target",code);
+     else{
+      // Fast-forward only this validated no-cartridge timeout. Preserve the
+      // real 0xFE08 read and let the guest execute its final timeout iteration.
+      const uint32_t skipped=state.r[2]-1u;
+      state.r[2]=1u;
+      std::ostringstream fast;
+      fast<<std::hex<<std::uppercase<<std::setfill('0')
+          <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
+          <<" open_bus=0x"<<std::setw(4)<<state.r[3]
+          <<" loop_pc=0x"<<std::setw(8)<<loopStart
+          <<" lr=0x"<<std::setw(8)<<beforeLr
+          <<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u)
+          <<" skipped_iterations="<<std::dec<<skipped;
+      pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
+                         history.slot2NoCartFastForwardCount,fast.str());
+     }
+    }
+   }
   }
  }
  if(id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
@@ -458,6 +490,11 @@ std::string Emulator::debugDiagnostics()const{
   for(std::size_t i=0;i<arm9History_.slot2NoCartFastForwardCount;++i){
    const std::size_t index=(arm9History_.slot2NoCartFastForwardNext+arm9History_.slot2NoCartFastForwards.size()-arm9History_.slot2NoCartFastForwardCount+i)%arm9History_.slot2NoCartFastForwards.size();
    out<<"ARM9_SLOT2_NO_CART_FAST_FORWARD["<<std::dec<<i<<"]="<<arm9History_.slot2NoCartFastForwards[index]<<"\n"<<std::hex;
+  }
+  out<<"ARM9_SLOT2_NO_CART_REJECT count="<<std::dec<<arm9History_.slot2NoCartRejectCount<<"\n"<<std::hex;
+  for(std::size_t i=0;i<arm9History_.slot2NoCartRejectCount;++i){
+   const std::size_t index=(arm9History_.slot2NoCartRejectNext+arm9History_.slot2NoCartRejects.size()-arm9History_.slot2NoCartRejectCount+i)%arm9History_.slot2NoCartRejects.size();
+   out<<"ARM9_SLOT2_NO_CART_REJECT["<<std::dec<<i<<"]="<<arm9History_.slot2NoCartRejects[index]<<"\n"<<std::hex;
   }
   out<<"ARM9_WAIT_LOOP_REGS="<<(arm9History_.arm9WaitLoop.empty()?"none":arm9History_.arm9WaitLoop)<<"\n";
   out<<"ARM9_WAIT_LOOP_READ="<<(arm9History_.arm9WaitRead.empty()?"none":arm9History_.arm9WaitRead)<<"\n";
