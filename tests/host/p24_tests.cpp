@@ -18,7 +18,7 @@ std::vector<uint8_t> makeSlot2PollImage(uint32_t address){
  put32(image,0x4054,0x02000100u);finishHeader(image);return image;
 }
 std::vector<uint8_t> makeSoundBiasImage(uint32_t delay){
- auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x3C,0x60);
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x2C,4);put32(image,0x4000,0xEAFFFFFEu);put32(image,0x3C,0x60);
  const uint32_t arm7Code[]={0xE3A0101Fu,0xE129F001u,0xE3A00000u,0xE59F100Cu,0xE59F200Cu,0xE59FE00Cu,0xE12FFF12u,0xE1A00000u,delay,0x03800041u,0x03800051u};
  for(std::size_t i=0;i<sizeof(arm7Code)/sizeof(arm7Code[0]);++i)put32(image,0x8000+i*4u,arm7Code[i]);
  put16(image,0x8040,0xDF08u);put16(image,0x8042,0x4770u);
