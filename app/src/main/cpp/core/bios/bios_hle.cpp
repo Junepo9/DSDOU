@@ -122,7 +122,8 @@ HleResult BiosHle::execute(uint8_t swi, std::array<uint32_t,16>& r,
         const uint64_t distance = oldBias > target ? oldBias - target : target - oldBias;
         // r1 is the deterministic delay count per bias step. The final register
         // value is applied immediately; guest scheduler time accounts for the delay.
-        return {HleStatus::Handled, std::min<uint64_t>(distance * uint64_t(r[1]), UINT32_MAX)};
+        // delay uses the same units as SWI 0x03 (two ARM7 cycles per unit).
+        return {HleStatus::Handled, std::min<uint64_t>(distance * uint64_t(r[1]) * 2u, UINT32_MAX)};
     }
     case 0x09: {
         const int32_t numerator = static_cast<int32_t>(r[0]);

@@ -123,6 +123,42 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
  const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3],beforeR12=state.r[12];
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(id==interrupts::CpuId::Arm9&&state.cpsr.t()&&step.status==cpu::interp::StepStatus::Branch&&
+    beforePc>=0x0200000Au&&state.currentPc()==beforePc-10u&&
+    (state.r[1]==0x09800000u||state.r[1]==0x09060000u||state.r[1]==0x099C0000u)&&
+    state.r[0]==1u&&state.r[2]>1u&&state.r[3]==0xFE08u&&step.raw==0xD1F9u){
+  // Fast-forward only this verified six-instruction timeout loop. The guest
+  // has already observed the real no-cartridge open-bus value; no fake-ready
+  // bit is injected and no additional device read is performed.
+  const uint32_t loopStart=beforePc-10u;
+  uint16_t code[6]{};
+  bool readable=true;
+  for(unsigned i=0;i<6;++i)readable=readable&&bus.read16(loopStart+i*2u,code[i],access);
+  const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
+  const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
+  if(readable&&code[0]==0x3A01u&&code[1]==0x2A00u&&
+     (code[2]&0xFF00u)==0xD000u&&exitTarget==int32_t(loopStart+12u)&&
+     code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD1F9u){
+   const uint32_t skipped=state.r[2]-1u;
+   state.r[2]=1u;
+   std::ostringstream fast;
+   fast<<std::hex<<std::uppercase<<std::setfill('0')
+       <<"address=0x"<<std::setw(8)<<state.r[1]
+       <<" open_bus=0x"<<std::setw(4)<<state.r[3]
+       <<" loop_pc=0x"<<std::setw(8)<<loopStart
+       <<" skipped_iterations="<<std::dec<<skipped;
+   pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
+                      history.slot2NoCartFastForwardCount,fast.str());
+  }
+ }
+ if(id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
+  std::ostringstream resumed;
+  resumed<<std::hex<<std::uppercase<<std::setfill('0')
+         <<"pc=0x"<<std::setw(8)<<beforePc<<" opcode=0x"<<std::setw(8)<<step.raw
+         <<" next_pc=0x"<<std::setw(8)<<state.currentPc();
+  history.lastSoundBiasResume=resumed.str();
+  history.soundBiasResumePending=false;
+ }
  if(id==interrupts::CpuId::Arm9&&beforePc>=0x02010F30u&&beforePc<=0x02010F9Cu){
   std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
    <<"pc=0x"<<std::setw(8)<<beforePc<<" opcode=0x"<<std::setw(8)<<step.raw
@@ -195,6 +231,9 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const uint32_t originCpsr=state.getCpsr();
   const uint8_t swi=(originCpsr&(1u<<5))?uint8_t(step.raw&0xFFu):uint8_t((step.raw>>16)&0xFFu);
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
+  uint16_t soundBiasBefore=0;
+  const uint32_t soundBiasEnable=state.r[0],soundBiasDelay=state.r[1];
+  if(id==interrupts::CpuId::Arm7&&swi==0x08)bus.read16(0x04000504u,soundBiasBefore,access);
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
    // BIOS wait/Halt SWIs are HLE operations, not a guest SVC handler. Restore
@@ -207,7 +246,20 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   }
   if(hle.status==bios::HleStatus::Handled||hle.status==bios::HleStatus::DivideByZero){
    waitForHalt=false;
-   if(state.returnFromSwi()!=cpu::ExceptionReturnStatus::Returned)halted=true;
+   const bool returned=state.returnFromSwi()==cpu::ExceptionReturnStatus::Returned;
+   if(!returned)halted=true;
+   if(returned&&id==interrupts::CpuId::Arm7&&swi==0x08){
+    uint16_t soundBiasAfter=0;bus.read16(0x04000504u,soundBiasAfter,access);
+    std::ostringstream bias;
+    bias<<std::hex<<std::uppercase<<std::setfill('0')
+        <<"pc=0x"<<std::setw(8)<<step.pc<<" resume_pc=0x"<<std::setw(8)<<state.currentPc()
+        <<" r0=0x"<<std::setw(8)<<soundBiasEnable<<" r1=0x"<<std::setw(8)<<soundBiasDelay
+        <<" bias_before=0x"<<std::setw(4)<<soundBiasBefore<<" bias_after=0x"<<std::setw(4)<<soundBiasAfter
+        <<" guest_cycles="<<std::dec<<hle.guestCycles;
+    history.lastSoundBias=bias.str();
+    history.soundBiasResumePc=state.currentPc();
+    history.soundBiasResumePending=true;
+   }
    exceptionVector=0;
    return uint32_t(std::max<uint64_t>(std::max(1u,step.cycles),hle.guestCycles));
   }
@@ -388,6 +440,8 @@ std::string Emulator::debugDiagnostics()const{
    }
    out<<name<<"_LAST_IRQ_ENTRY="<<(history.lastIrqEntry.empty()?"none":history.lastIrqEntry)<<"\n";
    out<<name<<"_LAST_IRQ_RETURN="<<(history.lastIrqReturn.empty()?"none":history.lastIrqReturn)<<"\n";
+   if(!history.lastSoundBias.empty())out<<name<<"_SOUND_BIAS="<<history.lastSoundBias<<"\n";
+   if(!history.lastSoundBiasResume.empty())out<<name<<"_SOUND_BIAS_RESUME="<<history.lastSoundBiasResume<<"\n";
    if(!history.lastVectorEntry.empty()){
     out<<name<<"_LAST_VECTOR_ENTRY="<<history.lastVectorEntry<<"\n";
     out<<name<<"_PRE_VECTOR_TRACE count="<<std::dec<<history.preVectorCount<<"\n"<<std::hex;
@@ -396,6 +450,11 @@ std::string Emulator::debugDiagnostics()const{
    }
   };
   emitHistory("ARM9",arm9History_);emitHistory("ARM7",arm7History_);
+  out<<"ARM9_SLOT2_NO_CART_FAST_FORWARD count="<<std::dec<<arm9History_.slot2NoCartFastForwardCount<<"\n"<<std::hex;
+  for(std::size_t i=0;i<arm9History_.slot2NoCartFastForwardCount;++i){
+   const std::size_t index=(arm9History_.slot2NoCartFastForwardNext+arm9History_.slot2NoCartFastForwards.size()-arm9History_.slot2NoCartFastForwardCount+i)%arm9History_.slot2NoCartFastForwards.size();
+   out<<"ARM9_SLOT2_NO_CART_FAST_FORWARD["<<std::dec<<i<<"]="<<arm9History_.slot2NoCartFastForwards[index]<<"\n"<<std::hex;
+  }
   out<<"ARM9_WAIT_LOOP_REGS="<<(arm9History_.arm9WaitLoop.empty()?"none":arm9History_.arm9WaitLoop)<<"\n";
   out<<"ARM9_WAIT_LOOP_READ="<<(arm9History_.arm9WaitRead.empty()?"none":arm9History_.arm9WaitRead)<<"\n";
   out<<"ARM9_POLL_TRACE count="<<std::dec<<arm9History_.arm9PollCount<<"\n"<<std::hex;
