@@ -6,7 +6,7 @@ P24 recognizes one specific, verified Thumb countdown loop used by no-cartridge 
 
 P24 also corrects ARM7 SoundBias SWI 0x08 accounting. libnds documents its delay argument in the same units as SWI 0x03, and the HLE charges two ARM7 cycles per unit. Diagnostics record the SWI arguments, bias transition, guest-cycle charge, post-SWI PC, and first resumed instruction. This remains a deterministic HLE approximation: the analog bias ramp waveform is not modeled.
 
-Synthetic tests cover both no-cartridge register probes and prove that ARM7 resumes at Thumb `BX LR` after a long SoundBias delay. P0–P23 remain closed. Physical Android 10 Anguna rendering still requires device verification.
+Synthetic tests cover both no-cartridge register probes and prove that ARM7 resumes at Thumb `BX LR` after a long SoundBias delay. CI #726 passed the full host Catch2 suite (4,987 assertions / 285 test cases) and Android arm64 APK build. Artifact `dsdou-debug-apk` ID `17776180290`, SHA-256 `8e33a93df3c9b401dd0a97ce9a6783ae9204d2223887bf85acf71b3716b858cf`. P0–P23 remain closed. Physical Android 10 Anguna rendering still requires device verification.
 
 Research: [GBATEK Slot-2 open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), [libgba SuperCard SD driver](https://github.com/devkitPro/libgba/blob/master/src/disc_io/io_scsd.c), [SuperCard CF/SD register map](https://w.atwiki.jp/hikipuro/pages/63.html), [libnds SoundBias](https://github.com/devkitPro/libnds/blob/master/include/nds/bios.h).
 

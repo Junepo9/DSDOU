@@ -30,5 +30,6 @@ Reduce host instruction work in known SuperCard no-cartridge timeout loops witho
 
 ## Acceptance
 
-- Full host Catch2 suite and Android arm64 debug APK CI jobs pass on final main HEAD.
+- CI #726 passed both host Catch2 and Android arm64 debug APK jobs: 4,987 assertions / 285 test cases. Artifact ID 17776180290, SHA-256 `8e33a93df3c9b401dd0a97ce9a6783ae9204d2223887bf85acf71b3716b858cf`.
+- Physical Android 10 Anguna retest checks ARM7 SoundBias resume, ARM9 fast-forward events, display registers, and framebuffer hash. CI does not establish playability.
 - Physical Android 10 Anguna retest checks ARM7 SoundBias resume, ARM9 fast-forward events, display registers, and framebuffer hash. CI does not establish playability.

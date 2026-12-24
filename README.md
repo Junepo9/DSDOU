@@ -4,7 +4,7 @@ DSDOU is a clean-room Nintendo DS emulator research project with a Kotlin Androi
 
 ## Current milestone and status
 
-**P24 — bounded no-cartridge SuperCard polling fast-forward and ARM7 SoundBias timing/continuation diagnostics. P0–P23 remain closed. Implementation and synthetic regressions are committed; final host/Android CI and APK verification are pending. Physical Android 10 Anguna retesting remains required; visible frames/playability are not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
+**P24 — bounded no-cartridge SuperCard polling fast-forward and ARM7 SoundBias timing/continuation diagnostics. P0–P23 remain closed. CI #726 passed: 4,987 assertions / 285 test cases; Android arm64 APK artifact 17776180290 (SHA-256 `8e33a93df3c9b401dd0a97ce9a6783ae9204d2223887bf85acf71b3716b858cf`). Physical Android 10 Anguna retesting remains required; visible frames/playability are not yet claimed. Encrypted retail KEY1/KEY2 and DSi Modcrypt remain unsupported.**
 
 P10 builds on the P9 graphics foundation and turns the existing Android shell into a basic homebrew runtime. The supported cartridge path remains limited to user-supplied, legally authorized images with valid NDS headers. Encrypted retail Key1/Secure Area access is explicitly unsupported. P0–P9 remain closed and are not reopened by this milestone. DSDOU is not a retail-game compatibility claim.
 
@@ -18,7 +18,7 @@ P24 synthetic Catch2 tests cover both SuperCard no-cartridge probe addresses and
 
 Research: [GBATEK DS Slot-2 open bus](https://problemkaputt.de/gbatek-ds-memory-control-cartridges-and-main-ram.htm), [devkitPro libgba SuperCard SD driver](https://github.com/devkitPro/libgba/blob/master/src/disc_io/io_scsd.c), [SuperCard SD/CF register map](https://w.atwiki.jp/hikipuro/pages/63.html), and [libnds SoundBias SWI declaration](https://github.com/devkitPro/libnds/blob/master/include/nds/bios.h).
 
-**P24 verification pending:** final main-head host Catch2 and Android arm64 APK jobs must pass before delivery. CI does not prove Anguna renders visible frames on the Android 10 phone.
+**Verification:** [CI #726](https://github.com/Junepo9/DSDOU/actions/runs/51603719644) passed both host Catch2 and Android arm64 APK jobs. Raw host summary: `All tests passed (4987 assertions in 285 test cases)`. APK artifact: `dsdou-debug-apk`, ID `17776180290`, 2,878,780 bytes, SHA-256 `8e33a93df3c9b401dd0a97ce9a6783ae9204d2223887bf85acf71b3716b858cf`, expires 2027-01-07. This debug APK is for physical-device validation; CI does not prove Anguna renders visible frames on the Android 10 phone.
 
 **Next Android 10 retest:** export `ARM7_SOUND_BIAS` and `ARM7_SOUND_BIAS_RESUME` (expect the resume record to show the Thumb `BX LR` opcode and its next PC), ARM7 PC/CPSR/mode/Thumb/halted, `ARM9_SLOT2_NO_CART_FAST_FORWARD` records (address, open-bus value, loop PC, skipped iterations), `ARM9_POLL_TRACE` with LR/SP, `EXMEMCNT`, ARM9/ARM7 IE/IME/IF, CARD_CMD/CARD_DATA errors, DISPCNT_A/B, MASTER_BRIGHT_A/B, BG0CNT_A, VRAMCNT_A–I, nonblack counts, and framebuffer hash. A changed framebuffer hash and non-default display registers are required before claiming visible game frames.
 
