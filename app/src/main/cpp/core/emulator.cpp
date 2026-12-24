@@ -37,6 +37,12 @@ bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind ac
   history.lastIrqEntry=entry.str();
  }
  if(hasHandler){
+  // libnds IntrMain returns with MOV PC,LR to the BIOS IRQ trampoline. The
+  // trampoline then performs the actual SPSR->CPSR exception return. Keep the
+  // interrupted LR so executeCpu can HLE that final BIOS step at the return
+  // address, without treating MOV PC,LR itself as an exception return.
+  history.biosIrqReturnPending=true;
+  history.biosIrqReturnAddress=state.r[14];
   if(id==interrupts::CpuId::Arm7){state.setThumbMode(false);state.writePc(handler&~3u);}
   else{state.setThumbMode((handler&1u)!=0);state.writePc(handler&~1u);}
   return true;
@@ -52,6 +58,17 @@ template<class CpuState>
 uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind access,
  interrupts::CpuId id,memory::DsMemoryMap&map,bool&waiting,uint32_t&waitMask,bool&waitForHalt,bool&halted,uint64_t&instructions,std::string&lastFault,std::string&cpuFault,uint32_t&exceptionVector,AbortOriginDiagnostic&abortOrigin,CpuDiagnosticHistory&history){
  auto&irq=map.irqController();
+ if(history.biosIrqReturnPending){
+  if(state.cpsr.mode()!=cpu::ProcessorMode::Irq){
+   history.biosIrqReturnPending=false;
+  }else if(state.currentPc()==(history.biosIrqReturnAddress&~3u)){
+   // The guest IRQ dispatcher has returned to the BIOS-owned continuation
+   // with MOV PC,LR (no S bit). Complete the BIOS trampoline's SUBS PC,LR,#4.
+   history.biosIrqReturnPending=false;
+   if(state.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
+   return 3;
+  }
+ }
  if(halted)return 1;
  if(waiting && !(state.cpsr.mode()==cpu::ProcessorMode::Irq && !waitForHalt)){
   if(waitForHalt){
@@ -90,8 +107,17 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(halted)return 1;
  ++instructions;
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
- const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3];
+ const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3],beforeR12=state.r[12];
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(id==interrupts::CpuId::Arm9&&beforePc>=0x02010F30u&&beforePc<=0x02010F9Cu){
+  std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
+   <<"pc=0x"<<std::setw(8)<<beforePc<<" opcode=0x"<<std::setw(8)<<step.raw
+   <<" cpsr=0x"<<std::setw(8)<<beforeCpsr<<" r0=0x"<<std::setw(8)<<beforeR0
+   <<" r1=0x"<<std::setw(8)<<beforeR1<<" r2=0x"<<std::setw(8)<<beforeR2
+   <<" r3=0x"<<std::setw(8)<<beforeR3<<" r12=0x"<<std::setw(8)<<beforeR12
+   <<" sp=0x"<<std::setw(8)<<beforeSp<<" lr=0x"<<std::setw(8)<<beforeLr;
+  pushDiagnosticRing(history.arm9PollTrace,history.arm9PollNext,history.arm9PollCount,poll.str());
+ }
  if(id==interrupts::CpuId::Arm9){
   if(beforePc==0x02010F60u){
    std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
@@ -357,6 +383,13 @@ std::string Emulator::debugDiagnostics()const{
   emitHistory("ARM9",arm9History_);emitHistory("ARM7",arm7History_);
   out<<"ARM9_WAIT_LOOP_REGS="<<(arm9History_.arm9WaitLoop.empty()?"none":arm9History_.arm9WaitLoop)<<"\n";
   out<<"ARM9_WAIT_LOOP_READ="<<(arm9History_.arm9WaitRead.empty()?"none":arm9History_.arm9WaitRead)<<"\n";
+  out<<"ARM9_POLL_TRACE count="<<std::dec<<arm9History_.arm9PollCount<<"\n"<<std::hex;
+  for(std::size_t i=0;i<arm9History_.arm9PollCount;++i){
+   const std::size_t index=(arm9History_.arm9PollNext+arm9History_.arm9PollTrace.size()-arm9History_.arm9PollCount+i)%arm9History_.arm9PollTrace.size();
+   out<<"ARM9_POLL_TRACE["<<std::dec<<i<<"]="<<arm9History_.arm9PollTrace[index]<<"\n"<<std::hex;
+  }
+  uint16_t exmemCnt=0;m.arm9Bus().read16(0x04000204u,exmemCnt,memory::CpuArm9);
+  out<<"EXMEMCNT=0x"<<std::setw(4)<<exmemCnt<<"\n";
   uint32_t da=0,db=0;uint16_t ma=0,mb=0;
   m.arm9Bus().read32(0x04000000u,da,memory::CpuArm9);m.arm9Bus().read32(0x04001000u,db,memory::CpuArm9);
   m.arm9Bus().read16(0x0400006Cu,ma,memory::CpuArm9);m.arm9Bus().read16(0x0400106Cu,mb,memory::CpuArm9);
