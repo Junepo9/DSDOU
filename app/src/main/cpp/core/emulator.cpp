@@ -138,7 +138,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
   const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
   const int32_t backOffset=int32_t(static_cast<int8_t>(code[5]&0xFFu))*2;
-  const int32_t backTarget=int32_t(loopStart)+16+backOffset;
+  const int32_t backTarget=int32_t(loopStart)+14+backOffset;
   if(readable&&code[0]==0x3A01u&&code[1]==0x2A00u&&
      (code[2]&0xFF00u)==0xD000u&&exitTarget==int32_t(loopStart+12u)&&
      code[3]==0x880Bu&&code[4]==0x4203u&&code[5]==0xD0F9u&&
