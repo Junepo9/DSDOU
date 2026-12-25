@@ -195,6 +195,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
     }
    }
   }
+ }
  if(id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
   std::ostringstream resumed;
   resumed<<std::hex<<std::uppercase<<std::setfill('0')
