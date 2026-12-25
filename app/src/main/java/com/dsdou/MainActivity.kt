@@ -147,7 +147,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
             }
         }
-    }       }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
