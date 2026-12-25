@@ -330,6 +330,7 @@ bool renderObjects(memory::MemoryBus& bus,bool engineB,uint32_t dispcnt,uint16_t
 RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,bool engineB,uint32_t dispcnt,
  std::vector<uint32_t>& pixels,const std::vector<uint32_t>* threeD=nullptr){
  pixels.assign(Framebuffer::kWidth*Framebuffer::kHeight,0xFFFFFFFFu);
+ uint32_t* pixelOutput=pixels.data();
  if((dispcnt&(1u<<7))!=0||((dispcnt>>16)&3u)==0)return RenderStatus::Rendered;
  if(((dispcnt>>16)&3u)!=1u)return RenderStatus::UnsupportedMode;
  const uint32_t mode=dispcnt&7u;
@@ -488,7 +489,7 @@ RenderStatus renderEngine(memory::MemoryBus& bus,const memory::DsMemoryMap& map,
      bestColor=brightness(bestColor,std::min(16u,unsigned(blend[2]&31u)),effect==2u);
     }
    }
-   pixels[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);bgLayers[outIndex]=uint8_t(bestBg);
+   pixelOutput[outIndex]=bestColor;bgPriorities[outIndex]=uint8_t(bestPriority);bgLayers[outIndex]=uint8_t(bestBg);
   }
  }
  if(!renderObjects(bus,engineB,dispcnt,mosaic,bgPriorities,bgLayers,windowMasks,blend,pixels,unsupported))return RenderStatus::InvalidMemory;
@@ -502,7 +503,8 @@ RenderStatus SoftwareRenderer::render(const memory::DsMemoryMap& map,Framebuffer
  if(!bus.read32(0x04000000,dispcntA,memory::CpuArm9)||
     !bus.read32(0x04001000,dispcntB,memory::CpuArm9))return RenderStatus::InvalidMemory;
  std::vector<uint32_t> threeD;
- map.geometryEngine().render(map,threeD,map.clearColor3d(),map.clearDepth3d(),map.disp3dControl());
+ const bool use3D=(dispcntA&7u)==6u||((dispcntA&(1u<<3))!=0u&&(dispcntA&(1u<<8))!=0u);
+ if(use3D)map.geometryEngine().render(map,threeD,map.clearColor3d(),map.clearDepth3d(),map.disp3dControl());
  const auto top=renderEngine(bus,map,false,dispcntA,frame.pixels,&threeD);
  if(top==RenderStatus::InvalidMemory)return top;
  const auto bottom=renderEngine(bus,map,true,dispcntB,frame.bottomPixels,nullptr);

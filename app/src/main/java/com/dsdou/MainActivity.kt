@@ -18,7 +18,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
-import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -53,14 +52,14 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var screen: SurfaceView
     private lateinit var pauseResumeButton: Button
     private val worker = Executors.newSingleThreadExecutor()
+    private val frameWorker = Executors.newSingleThreadExecutor()
 
     private var selectedRom: File? = null
     private var selectedRomName = ""
     private var starting = false
-    private var running = false
+    @Volatile private var running = false
     private var paused = false
-    private var frameInFlight = false
-    private var stateVersion = 0
+    @Volatile private var stateVersion = 0
     private var resumeAfterLifecyclePause = false
     @Volatile private var latestDiagnostics = ""
     private lateinit var diagnosticsButton: Button
@@ -103,61 +102,52 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f)
                     .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).setDuration(230).start()
             }; false
-        }
-    }
-    private val frameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!running || frameInFlight) return
-            frameInFlight = true
-            val version = stateVersion
-            worker.execute {
-                val frame: Int
-                val error: String
-                try {
-                    frame = emulator.nativeRunFrame()
-                    error = if (frame == 0) emulator.nativeLastError() else ""
-                    if (frame > 0 && frame % 30 == 0) {
-                        val now = System.nanoTime()
-                        val fps = if (lastFpsSampleNanos == 0L) 0 else
-                            ((frame - lastFpsSampleFrame) * 1_000_000_000.0 / (now - lastFpsSampleNanos)).toInt()
-                        lastFpsSampleNanos = now
-                        lastFpsSampleFrame = frame
-                        runOnUiThread { frameHud.text = "FRAME $frame · FPS ${if (fps == 0) "—" else fps}" }
-                    }
-                    if (frame > 0 && frame % 60 == 0) {
-                        val snapshot = emulator.nativeDiagnostics()
-                        latestDiagnostics = snapshot
-                        val file = File(filesDir, "dsdou/diag.txt")
-                        file.parentFile?.mkdirs()
-                        file.writeText(snapshot)
-                    }
+      private fun startFrameLoop(version: Int) {
+        lastFpsSampleNanos = 0L
+        lastFpsSampleFrame = 0
+        frameWorker.execute {
+            while (running && version == stateVersion) {
+                val frame = try {
+                    emulator.nativeRunFrame()
                 } catch (failure: Throwable) {
                     Log.e(TAG, "Native frame call failed", failure)
                     runOnUiThread {
-                        frameInFlight = false
                         if (version == stateVersion) {
                             running = false
+                            paused = false
                             status.text = "Runtime error: ${failure.message ?: "native frame failed"}"
                         }
                     }
-                    return@execute
+                    break
                 }
-                runOnUiThread {
-                    frameInFlight = false
-                    if (version != stateVersion || !running) return@runOnUiThread
-                    if (frame == 0) {
-                        running = false
-                        paused = false
-                        pauseResumeButton.text = "Pause"
-                        Choreographer.getInstance().removeFrameCallback(this)
-                        status.text = if (error.isBlank()) "Execution stopped." else "Error: $error"
-                        Log.e(TAG, "Emulation stopped: $error")
-                        return@runOnUiThread
+                if (frame <= 0) {
+                    val error = emulator.nativeLastError()
+                    runOnUiThread {
+                        if (version == stateVersion) {
+                            running = false
+                            paused = false
+                            pauseResumeButton.text = "Pause"
+                            status.text = if (error.isBlank()) "Execution stopped." else "Error: $error"
+                            Log.e(TAG, "Emulation stopped: $error")
+                        }
                     }
-                    Choreographer.getInstance().postFrameCallback(this)
+                    break
+                }
+                if (frame % 30 == 0) {
+                    val now = System.nanoTime()
+                    val elapsed = now - lastFpsSampleNanos
+                    val deltaFrames = frame - lastFpsSampleFrame
+                    val fps = if (lastFpsSampleNanos == 0L || elapsed <= 0L) 0 else
+                        ((deltaFrames * 1_000_000_000.0 / elapsed).toInt()).coerceAtLeast(0)
+                    lastFpsSampleNanos = now
+                    lastFpsSampleFrame = frame
+                    runOnUiThread {
+                        if (version == stateVersion) frameHud.text = "FRAME $frame · FPS ${if (fps == 0) "—" else fps}"
+                    }
                 }
             }
         }
+    }       }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -681,7 +671,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         "Running silently: AAudio is unavailable."
                     }
                     if (!audioAvailable) Log.w(TAG, "AAudio unavailable; emulation continues silently")
-                    Choreographer.getInstance().postFrameCallback(frameCallback)
+                    startFrameLoop(version)
                 }
             }
         }
@@ -692,7 +682,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val version = ++stateVersion
         running = false
         paused = true
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        
         releaseInput()
         status.text = "Pausing…"
         worker.execute {
@@ -730,7 +720,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                         audioAvailable -> "Running: $selectedRomName"
                         else -> "Running silently: AAudio is unavailable."
                     }
-                    Choreographer.getInstance().postFrameCallback(frameCallback)
+                    startFrameLoop(version)
                 } else {
                     paused = false
                     status.text = "Resume failed: ${error.ifBlank { "no paused ROM is loaded" }}"
@@ -744,7 +734,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         starting = false
         running = false
         paused = false
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        
         releaseInput()
         status.text = "Stopping…"
         worker.execute {
@@ -813,7 +803,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val version = ++stateVersion
             running = false
             paused = true
-            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            
             releaseInput()
             worker.execute {
                 val ok = emulator.nativePause()
@@ -853,7 +843,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                             audioAvailable -> "Running: $selectedRomName"
                             else -> "Running silently: AAudio is unavailable."
                         }
-                        Choreographer.getInstance().postFrameCallback(frameCallback)
+                        startFrameLoop(version)
                     } else {
                         running = false
                         paused = false
@@ -869,12 +859,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         running = false
         starting = false
         paused = false
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        
         releaseInput()
         worker.execute {
             emulator.nativeStop()
             emulator.nativeShutdown()
         }
+        frameWorker.shutdownNow()
         worker.shutdown()
         super.onDestroy()
     }

@@ -49,6 +49,18 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   return fail(LoaderError::OverlappingLoadRegions,"ARM9 and ARM7 load destinations overlap");
  HomebrewMachine candidate;
  if(!candidate.ready())return fail(LoaderError::MemoryMapFailure,"Could not initialize DS memory map");
+ bool highStackLiteral=false;
+ constexpr uint32_t dsiStackLiteralOffsets[]={0x274u,0x278u,0x27Cu};
+ for(uint32_t offset:dsiStackLiteralOffsets){
+  if(uint64_t(offset)+4u>h.arm9.size)continue;
+  const uint64_t fileOffset=uint64_t(h.arm9.romOffset)+offset;
+  if(fileOffset+4u>size)continue;
+  const uint32_t value=uint32_t(image[fileOffset])|(uint32_t(image[fileOffset+1])<<8)|(uint32_t(image[fileOffset+2])<<16)|(uint32_t(image[fileOffset+3])<<24);
+  if(value>=0x02400000u&&value<0x03000000u){highStackLiteral=true;break;}
+ }
+ const auto inDsiRam=[](uint32_t address,uint32_t length){return address>=0x02000000u&&uint64_t(address)+length>0x02400000ull;};
+ const bool dsiMainRam=h.unitCode>=2u||highStackLiteral||inDsiRam(h.arm9.loadAddress,h.arm9.size)||inDsiRam(h.arm7.loadAddress,h.arm7.size);
+ candidate.memoryMap->setDsiMainRamCompatibility(dsiMainRam);
  candidate.memoryMap->setSaveDirectory(saveDirectory);
  bool hasOutOfRangeStackLiteral=false;
  // These are the three ARM9 CRT stack-bank literals observed in the Anguna
@@ -80,7 +92,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
  if(!copySection(image,h.arm7,candidate.arm7Bus(),memory::CpuArm7))
   return fail(LoaderError::SectionCopyFailure,"Could not copy ARM7 image section into guest memory");
  // Deterministic direct-entry profile. Stack pointers are emulator policy, not BIOS state.
- candidate.arm9.resetForHomebrew(h.arm9.entryAddress,0x02400000u,0);
+ candidate.arm9.resetForHomebrew(h.arm9.entryAddress,dsiMainRam?0x03000000u:0x02400000u,0);
  candidate.arm7.resetForHomebrew(h.arm7.entryAddress,0x03810000u,0);
  std::string warning=parsed.message+securityWarning;
  if(h.fnt.size>=8&&image[h.fnt.offset+6]!=0){
@@ -107,7 +119,7 @@ bool HomebrewMachine::loadOverlay(uint32_t overlayId){
  const auto overlay=nitroRom.loadOverlay(overlayId);
  if(!overlay||!memoryMap)return false;
  const uint64_t end=uint64_t(overlay->ramAddress)+overlay->ramSize;
- if(overlay->ramAddress<0x02000000u||end>0x02400000ull||end<=overlay->ramAddress)return false;
+ if(overlay->ramAddress<0x02000000u||end>(memoryMap->dsiMainRamCompatibility()?0x03000000ull:0x02400000ull)||end<=overlay->ramAddress)return false;
  for(size_t i=0;i<overlay->bytes.size();++i)
   if(!arm9Bus().write8(overlay->ramAddress+uint32_t(i),overlay->bytes[i],memory::CpuArm9))return false;
  for(uint32_t i=uint32_t(overlay->bytes.size());i<overlay->ramSize;++i)
@@ -121,7 +133,7 @@ bool HomebrewMachine::loadArm7Overlay(uint32_t overlayId){
  const auto overlay=nitroRom.loadArm7Overlay(overlayId);
  if(!overlay||!memoryMap)return false;
  const uint64_t end=uint64_t(overlay->ramAddress)+overlay->ramSize;
- const bool mainRam=overlay->ramAddress>=0x02000000u&&end<=0x02400000ull;
+ const bool mainRam=overlay->ramAddress>=0x02000000u&&end<=(memoryMap->dsiMainRamCompatibility()?0x03000000ull:0x02400000ull);
  const bool privateWram=overlay->ramAddress>=0x03800000u&&end<=0x03810000ull;
  if((!mainRam&&!privateWram)||end<=overlay->ramAddress)return false;
  for(size_t i=0;i<overlay->bytes.size();++i)

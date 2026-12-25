@@ -28,7 +28,7 @@ bool enterBiosIrq(CpuState& state, memory::MemoryBus& bus, memory::AccessKind ac
  uint32_t handler=0;
  const bool hasHandler=bus.read32(bios::BiosHle::irqHandlerAddress(id),handler,access)&&handler!=0;
  if(state.enterException(cpu::ExceptionKind::Irq)!=cpu::ExceptionEntryStatus::Entered)return false;
- {
+ if(history.enabled){
   std::ostringstream entry;
   entry<<std::hex<<std::uppercase<<std::setfill('0')
        <<"from_pc=0x"<<fromPc<<" cpsr_before=0x"<<std::setw(8)<<fromCpsr
@@ -69,14 +69,16 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    const uint32_t returnSpsr=state.banked.spsr_irq;
    history.biosIrqReturnPending=false;
    if(state.returnFromIrq()!=cpu::ExceptionReturnStatus::Returned){halted=true;return 1;}
-   std::ostringstream returned;
-   returned<<std::hex<<std::uppercase<<std::setfill('0')
-    <<"pc_before=0x"<<std::setw(8)<<returnPc<<" cpsr_before=0x"<<std::setw(8)<<returnCpsr
-    <<" lr_irq=0x"<<std::setw(8)<<returnLr<<" spsr_irq=0x"<<std::setw(8)<<returnSpsr
-    <<" pc_after=0x"<<std::setw(8)<<state.currentPc()<<" cpsr_after=0x"<<std::setw(8)<<state.getCpsr()
-    <<" mode_after=0x"<<std::setw(2)<<(state.getCpsr()&0x1Fu)
-    <<" thumb_after="<<((state.getCpsr()>>5)&1u);
-   history.lastIrqReturn=returned.str();
+   if(history.enabled){
+    std::ostringstream returned;
+    returned<<std::hex<<std::uppercase<<std::setfill('0')
+     <<"pc_before=0x"<<std::setw(8)<<returnPc<<" cpsr_before=0x"<<std::setw(8)<<returnCpsr
+     <<" lr_irq=0x"<<std::setw(8)<<returnLr<<" spsr_irq=0x"<<std::setw(8)<<returnSpsr
+     <<" pc_after=0x"<<std::setw(8)<<state.currentPc()<<" cpsr_after=0x"<<std::setw(8)<<state.getCpsr()
+     <<" mode_after=0x"<<std::setw(2)<<(state.getCpsr()&0x1Fu)
+     <<" thumb_after="<<((state.getCpsr()>>5)&1u);
+    history.lastIrqReturn=returned.str();
+   }
    return 3;
   }
   // A conforming handler may instead perform its own exception return. Do not
@@ -120,14 +122,28 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  if(irq.dispatchIfUnmasked(id,state.cpsr.i(),[&]{if(!enterBiosIrq(state,bus,access,id,irq,history))halted=true;}))return 3;
  if(halted)return 1;
  ++instructions;
- const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr(),beforeSp=state.r[13],beforeLr=state.r[14];
- const uint32_t beforeR0=state.r[0],beforeR1=state.r[1],beforeR2=state.r[2],beforeR3=state.r[3],beforeR12=state.r[12];
+ const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr();
+ const bool captureDiagnostics=history.enabled;
+ const bool slot2ProbePc=beforePc==0x02010F66u||beforePc==0x0200FC62u;
+ const uint32_t beforeSp=captureDiagnostics?state.r[13]:0u;
+ const uint32_t beforeLr=(captureDiagnostics||(id==interrupts::CpuId::Arm9&&slot2ProbePc))?state.r[14]:0u;
+ const uint32_t beforeR0=captureDiagnostics?state.r[0]:0u,beforeR1=captureDiagnostics?state.r[1]:0u;
+ const uint32_t beforeR2=captureDiagnostics?state.r[2]:0u,beforeR3=captureDiagnostics?state.r[3]:0u,beforeR12=captureDiagnostics?state.r[12]:0u;
  const auto step=cpu::interp::stepArm(state,bus,access);
- if(id==interrupts::CpuId::Arm9&&(beforeCpsr&(1u<<5))!=0u&&step.raw==0x880Bu&&
-    beforePc>=0x02000006u&&state.r[1]>=0x08000000u&&state.r[1]<0x0A000000u){
+ if(id==interrupts::CpuId::Arm9 && (beforeCpsr&(1u<<5))==0u &&
+    ((step.raw>>24)&15u)==0xEu && ((step.raw>>20)&1u)==0u &&
+    ((step.raw>>8)&15u)==15u && ((step.raw>>16)&15u)==9u && (step.raw&15u)==1u){
+  uint32_t dtcmRegion=0,itcmRegion=0;
+  if(state.readCp15(0x9010u,dtcmRegion)==cpu::CpuControlStatus::Ok &&
+     state.readCp15(0x9011u,itcmRegion)==cpu::CpuControlStatus::Ok)
+   map.setArm9TcmRegions(dtcmRegion,itcmRegion);
+ }
+ if(id==interrupts::CpuId::Arm9&&(beforeCpsr&(1u<<5))!=0u&&slot2ProbePc&&step.raw==0x880Bu&&
+    state.r[1]>=0x08000000u&&state.r[1]<0x0A000000u){
   // Candidate is a real Thumb LDRH from the GBA Slot-2 ROM window. Keep the
   // rejection reason and LR bit visible so device traces explain why it did not match.
   auto rejectSlot2=[&](const char*reason,const uint16_t*code=nullptr){
+   if(!history.enabled)return;
    std::ostringstream rejected;
    rejected<<std::hex<<std::uppercase<<std::setfill('0')
     <<"reason="<<reason<<" pc=0x"<<std::setw(8)<<beforePc
@@ -178,25 +194,27 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
       // to its final timeout iteration; this hook runs on every matching LDRH.
       const uint32_t skipped=countDown?originalCounter-1u:state.r[0]-originalCounter-1u;
       state.r[2]=countDown?1u:state.r[0]-1u;
-      std::ostringstream fast;
-      fast<<std::hex<<std::uppercase<<std::setfill('0')
-          <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
-          <<" open_bus=0x"<<std::setw(4)<<state.r[3]
-          <<" loop_pc=0x"<<std::setw(8)<<loopStart
-          <<" lr=0x"<<std::setw(8)<<beforeLr
-          <<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u)
-          <<" skipped_iterations="<<std::dec<<skipped
-          <<" pattern="<<(countDown?"count_down":"count_up")
-          <<" mask_register=r"<<maskRegister
-          <<" mask_value=0x"<<std::hex<<std::setw(8)<<state.r[maskRegister];
-      pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
-                         history.slot2NoCartFastForwardCount,fast.str());
+      if(history.enabled){
+       std::ostringstream fast;
+       fast<<std::hex<<std::uppercase<<std::setfill('0')
+           <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
+           <<" open_bus=0x"<<std::setw(4)<<state.r[3]
+           <<" loop_pc=0x"<<std::setw(8)<<loopStart
+           <<" lr=0x"<<std::setw(8)<<beforeLr
+           <<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u)
+           <<" skipped_iterations="<<std::dec<<skipped
+           <<" pattern="<<(countDown?"count_down":"count_up")
+           <<" mask_register=r"<<maskRegister
+           <<" mask_value=0x"<<std::hex<<std::setw(8)<<state.r[maskRegister];
+       pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
+                          history.slot2NoCartFastForwardCount,fast.str());
+      }
      }
     }
    }
   }
  }
- if(id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
+ if(history.enabled&&id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
   std::ostringstream resumed;
   resumed<<std::hex<<std::uppercase<<std::setfill('0')
          <<"pc=0x"<<std::setw(8)<<beforePc<<" opcode=0x"<<std::setw(8)<<step.raw
@@ -204,7 +222,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   history.lastSoundBiasResume=resumed.str();
   history.soundBiasResumePending=false;
  }
- if(id==interrupts::CpuId::Arm9&&beforePc>=0x02010F30u&&beforePc<=0x02010F9Cu){
+ if(history.enabled&&id==interrupts::CpuId::Arm9&&beforePc>=0x02010F30u&&beforePc<=0x02010F9Cu){
   std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
    <<"pc=0x"<<std::setw(8)<<beforePc<<" opcode=0x"<<std::setw(8)<<step.raw
    <<" cpsr=0x"<<std::setw(8)<<beforeCpsr<<" r0=0x"<<std::setw(8)<<beforeR0
@@ -213,7 +231,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    <<" sp=0x"<<std::setw(8)<<beforeSp<<" lr=0x"<<std::setw(8)<<beforeLr;
   pushDiagnosticRing(history.arm9PollTrace,history.arm9PollNext,history.arm9PollCount,poll.str());
  }
- if(id==interrupts::CpuId::Arm9){
+ if(history.enabled&&id==interrupts::CpuId::Arm9){
   if(beforePc==0x02010F60u){
    std::ostringstream poll;poll<<std::hex<<std::uppercase<<std::setfill('0')
     <<"pc=0x"<<beforePc<<" r0=0x"<<std::setw(8)<<beforeR0<<" r1=0x"<<std::setw(8)<<beforeR1
@@ -229,14 +247,14 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    history.arm9WaitRead=poll.str();
   }
  }
- {
+ if(history.enabled){
   std::ostringstream trace;
   trace<<"pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
        <<" mode=0x"<<(beforeCpsr&0x1Fu)<<" sp=0x"<<beforeSp
        <<" thumb="<<((beforeCpsr>>5)&1u)<<" lr_after=0x"<<state.r[14];
   pushDiagnosticRing(history.instructions,history.instructionNext,history.instructionCount,trace.str());
  }
- if(beforePc>0x1Cu&&state.currentPc()<=0x1Cu){
+ if(history.enabled&&beforePc>0x1Cu&&state.currentPc()<=0x1Cu){
   std::ostringstream entry;
   entry<<"from_pc=0x"<<std::hex<<std::uppercase<<beforePc<<" opcode=0x"<<step.raw
        <<" mode_before=0x"<<(beforeCpsr&0x1Fu)<<" lr_before=0x"<<beforeLr
@@ -249,7 +267,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   for(std::size_t i=0;i<history.preVectorCount;++i)
    history.preVectorInstructions[i]=history.instructions[(first+i)%history.instructions.size()];
  }
- if(state.r[13]!=beforeSp){
+ if(history.enabled&&state.r[13]!=beforeSp){
   const uint32_t afterSp=state.r[13];
   const bool exceptionEntry=step.status==cpu::interp::StepStatus::Abort||step.status==cpu::interp::StepStatus::Exception;
   if(!exceptionEntry){
@@ -268,7 +286,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   std::ostringstream fault;fault<<kind<<" at PC 0x"<<std::hex<<std::uppercase<<step.pc<<" opcode 0x"<<step.raw<<(state.cpsr.t()?" (Thumb)":" (ARM)");lastFault=fault.str();cpuFault=lastFault;
  }
  if(step.status==cpu::interp::StepStatus::Abort){
-  exceptionVector=state.currentPc();abortOrigin.valid=step.hasBusFault;abortOrigin.pc=step.abortOriginPc;abortOrigin.opcode=step.raw;abortOrigin.address=step.faultAddress;abortOrigin.exceptionVector=exceptionVector;abortOrigin.cpsr=step.originCpsr;abortOrigin.sp=step.originSp;
+  exceptionVector=state.currentPc();abortOrigin.valid=step.hasBusFault;abortOrigin.pc=step.abortOriginPc;abortOrigin.opcode=step.raw;abortOrigin.address=step.faultAddress;abortOrigin.exceptionVector=exceptionVector;abortOrigin.cpsr=step.originCpsr;abortOrigin.sp=step.originSp;abortOrigin.r0=state.r[0];abortOrigin.width=step.faultWidth;
   switch(step.accessType){case memory::BusAccessType::Fetch:abortOrigin.accessType="fetch";break;case memory::BusAccessType::Read:abortOrigin.accessType="read";break;case memory::BusAccessType::Write:abortOrigin.accessType="write";break;default:abortOrigin.accessType="unknown";break;}
   halted=true;return std::max(1u,step.cycles);
  }
@@ -278,7 +296,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(state.enterException(cpu::ExceptionKind::SoftwareInterrupt)!=cpu::ExceptionEntryStatus::Entered){halted=true;return 1;}
   uint16_t soundBiasBefore=0;
   const uint32_t soundBiasEnable=state.r[0],soundBiasDelay=state.r[1];
-  if(id==interrupts::CpuId::Arm7&&swi==0x08)bus.read16(0x04000504u,soundBiasBefore,access);
+  if(history.enabled&&id==interrupts::CpuId::Arm7&&swi==0x08)bus.read16(0x04000504u,soundBiasBefore,access);
   const auto hle=bios::BiosHle::execute(swi,state.r,bus,access,irq);
   if(hle.status==bios::HleStatus::Waiting){
    // BIOS wait/Halt SWIs are HLE operations, not a guest SVC handler. Restore
@@ -293,7 +311,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    waitForHalt=false;
    const bool returned=state.returnFromSwi()==cpu::ExceptionReturnStatus::Returned;
    if(!returned)halted=true;
-   if(returned&&id==interrupts::CpuId::Arm7&&swi==0x08){
+   if(returned&&history.enabled&&id==interrupts::CpuId::Arm7&&swi==0x08){
     uint16_t soundBiasAfter=0;bus.read16(0x04000504u,soundBiasAfter,access);
     std::ostringstream bias;
     bias<<std::hex<<std::uppercase<<std::setfill('0')
@@ -318,6 +336,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
 }
 Emulator::~Emulator(){shutdown();}
 bool Emulator::init(){std::lock_guard<std::mutex>lock(mutex_);initialized_=true;lastError_.clear();return true;}
+void Emulator::setDiagnosticsEnabled(bool enabled){std::lock_guard<std::mutex>lock(mutex_);diagnosticsEnabled_=enabled;arm9History_.enabled=enabled;arm7History_.enabled=enabled;}
 bool Emulator::failStartLocked(std::string message){
  running_=false;paused_=false;
  if(machine_&&machine_->memoryMap&&!machine_->memoryMap->flushBackup()&&message.empty())
@@ -332,7 +351,7 @@ void Emulator::shutdown(){
   lastError_="Could not flush cartridge save during shutdown.";
  scheduler_.reset();machine_.reset();frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
- arm9Instructions_=arm7Instructions_=0;arm9History_={};arm7History_={};framebuffer_=gpu::Framebuffer{};initialized_=false;
+ arm9Instructions_=arm7Instructions_=0;arm9History_={};arm7History_={};arm9History_.enabled=diagnosticsEnabled_;arm7History_.enabled=diagnosticsEnabled_;framebuffer_=gpu::Framebuffer{};initialized_=false;
 }
 bool Emulator::start(const std::string&path){
  if(path.empty()){std::lock_guard<std::mutex>lock(mutex_);return failStartLocked("ROM path is empty.");}
@@ -375,7 +394,7 @@ bool Emulator::startImage(const uint8_t*image,std::size_t size){
  }
  machine_=std::move(candidate);scheduler_=std::move(candidateScheduler);
  romSha256_=rom::sha256Hex(image,size);lastFault_.clear();lastFaultArm9_.clear();lastFaultArm7_.clear();exceptionVectorArm9_=exceptionVectorArm7_=0;abortArm9_={};abortArm7_={};
- arm9History_={};arm7History_={};arm9History_.resetSp=machine_->arm9.r[13];arm7History_.resetSp=machine_->arm7.r[13];
+ arm9History_={};arm7History_={};arm9History_.enabled=diagnosticsEnabled_;arm7History_.enabled=diagnosticsEnabled_;arm9History_.resetSp=machine_->arm9.r[13];arm7History_.resetSp=machine_->arm7.r[13];
  machine_->memoryMap->setInput(inputKeys_,inputExtKeys_,inputTouchDown_,inputTouchX_,inputTouchY_);
  framebuffer_=gpu::Framebuffer{};frameCount_=0;lastBackupFlushFrame_=0;
  waitArm9_=waitArm7_=waitForHaltArm9_=waitForHaltArm7_=haltArm9_=haltArm7_=false;waitMaskArm9_=waitMaskArm7_=0;
@@ -458,12 +477,16 @@ std::string Emulator::debugDiagnostics()const{
  std::lock_guard<std::mutex>lock(mutex_);
  std::ostringstream out;out<<std::hex<<std::uppercase<<std::setfill('0');
  out<<"DSDOU diagnostics\n";
+ out<<"DIAGNOSTICS_ENABLED="<<(diagnosticsEnabled_?"true":"false")<<"\n";
  out<<"running="<<(running_?"true":"false")<<" paused="<<(paused_?"true":"false")<<" frame="<<frameCount_<<" scheduler_ticks="<<(scheduler_?scheduler_->now():0)<<"\n";
  auto stats=[&](const std::vector<uint32_t>&v){uint64_t n=0,h=1469598103934665603ull;for(uint32_t p:v){if((p&0x00FFFFFFu)!=0)++n;for(unsigned b=0;b<4;++b){h^=uint8_t(p>>(b*8));h*=1099511628211ull;}}return std::pair<uint64_t,uint64_t>{n,h};};
  const auto top=stats(framebuffer_.pixels),bottom=stats(framebuffer_.bottomPixels);
  out<<"top_nonblack="<<std::dec<<top.first<<" bottom_nonblack="<<bottom.first<<std::hex<<" top_left=0x"<<std::setw(8)<<(framebuffer_.pixels.empty()?0u:framebuffer_.pixels.front())<<" bottom_left=0x"<<std::setw(8)<<(framebuffer_.bottomPixels.empty()?0u:framebuffer_.bottomPixels.front())<<" framebuffer_hash=0x"<<std::setw(16)<<(top.second^(bottom.second+0x9E3779B97F4A7C15ull))<<"\n";
  if(machine_&&machine_->memoryMap){
   auto&m=*machine_->memoryMap;const auto&h=machine_->header;
+  out<<"ROM_UNIT_CODE="<<std::dec<<unsigned(h.unitCode)<<" MAIN_RAM_MODE="<<(m.dsiMainRamCompatibility()?"DSI_16_MIB":"DS_4_MIB_MIRROR")<<"\n"<<std::hex;
+  uint32_t dtcmCp15=0,itcmCp15=0;machine_->arm9.readCp15(0x9010u,dtcmCp15);machine_->arm9.readCp15(0x9011u,itcmCp15);
+  out<<"ARM9_CP15_DTCM_REGION=0x"<<std::setw(8)<<dtcmCp15<<" ARM9_CP15_ITCM_REGION=0x"<<std::setw(8)<<itcmCp15<<"\n";
   out<<"ARM9 pc=0x"<<std::setw(8)<<machine_->arm9.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm9.getCpsr()<<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm9.cpsr.mode())<<" thumb="<<machine_->arm9.cpsr.t()<<" instructions="<<std::dec<<arm9Instructions_<<" halted="<<haltArm9_<<" waiting="<<waitArm9_<<" wait_for_halt="<<waitForHaltArm9_<<" wait_mask=0x"<<std::hex<<std::setw(8)<<waitMaskArm9_<<"\n";
   out<<"ARM7 pc=0x"<<std::setw(8)<<machine_->arm7.currentPc()<<" cpsr=0x"<<std::setw(8)<<machine_->arm7.getCpsr()
      <<" mode=0x"<<std::setw(2)<<unsigned(machine_->arm7.cpsr.mode())<<" thumb="<<machine_->arm7.cpsr.t()
@@ -557,6 +580,8 @@ std::string Emulator::debugDiagnostics()const{
       <<" "<<name<<"_ABORT_ORIGIN_MODE=0x"<<std::setw(2)<<(origin.cpsr&0x1Fu)
       <<" "<<name<<"_ABORT_ORIGIN_THUMB="<<((origin.cpsr>>5)&1u)
       <<" "<<name<<"_ABORT_ORIGIN_SP=0x"<<std::setw(8)<<origin.sp
+      <<" "<<name<<"_ABORT_ORIGIN_R0=0x"<<std::setw(8)<<origin.r0
+      <<" "<<name<<"_ABORT_ORIGIN_WIDTH="<<std::dec<<origin.width<<std::hex
       <<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")
       <<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address
       <<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector

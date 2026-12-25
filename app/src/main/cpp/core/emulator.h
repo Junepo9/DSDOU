@@ -10,8 +10,9 @@
 #include "loader/homebrew_loader.h"
 #include "scheduler/deterministic_scheduler.h"
 namespace dsdou {
-struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0;std::string accessType="none";};
+struct AbortOriginDiagnostic{bool valid=false;uint32_t pc=0,opcode=0,address=0,exceptionVector=0,cpsr=0,sp=0,r0=0,width=0;std::string accessType="none";};
 struct CpuDiagnosticHistory {
+ bool enabled=false;
  std::array<std::string,16> spChanges{};
  std::array<std::string,64> instructions{},preVectorInstructions{},arm9PollTrace{};
  std::size_t spChangeCount=0,spChangeNext=0,instructionCount=0,instructionNext=0,preVectorCount=0;
@@ -38,6 +39,7 @@ public:
  bool startImage(const uint8_t*image,std::size_t size);
  void stop();
  void setInput(uint16_t keys,uint16_t extKeys,bool touchDown,uint16_t touchX,uint16_t touchY);
+ void setDiagnosticsEnabled(bool enabled);
  std::uint32_t runFrame();
  bool isRunning()const;
  void setSaveDirectory(const std::string& path);
@@ -53,6 +55,11 @@ public:
 private:
  mutable std::mutex mutex_;
  bool initialized_=false,running_=false,paused_=false;
+#if defined(DSDOU_ENABLE_DIAGNOSTICS_DEFAULT) && DSDOU_ENABLE_DIAGNOSTICS_DEFAULT
+ bool diagnosticsEnabled_=true;
+#else
+ bool diagnosticsEnabled_=false;
+#endif
  std::string lastError_;
  std::string lastFault_,lastFaultArm9_,lastFaultArm7_;
  uint32_t exceptionVectorArm9_=0,exceptionVectorArm7_=0;

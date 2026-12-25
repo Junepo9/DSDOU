@@ -48,7 +48,7 @@ template<class S> StepResult takeAbort(S&c,memory::MemoryBus&bus,ExceptionKind k
  const uint32_t originPc=c.currentPc();const uint32_t originCpsr=c.getCpsr();const uint32_t originSp=c.r[13];const auto fault=bus.lastFault();
  c.enterException(kind);
  StepResult step{StepStatus::Abort,3,c.currentPc(),raw};
- step.abortOriginPc=originPc;step.originCpsr=originCpsr;step.originSp=originSp;step.faultAddress=fault.address;step.accessType=fault.type;step.busError=fault.error;step.hasBusFault=fault.valid;
+ step.abortOriginPc=originPc;step.originCpsr=originCpsr;step.originSp=originSp;step.faultAddress=fault.address;step.accessType=fault.type;step.busError=fault.error;step.hasBusFault=fault.valid;step.faultWidth=fault.width;
  return step;
 }
 template<class S> StepResult stepThumb(S&c,memory::MemoryBus&bus,memory::AccessKind kind){

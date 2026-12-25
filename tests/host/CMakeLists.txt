@@ -33,6 +33,7 @@ add_executable(dsdou_host_tests
  ${CORE}/emulator.cpp ${CORE}/smoke_test.cpp ${CORE}/audio/audio_backend.cpp ${CORE}/display/display_timing.cpp ${CORE}/gpu/software_renderer.cpp ${CORE}/gpu/geometry_engine.cpp)
 target_include_directories(dsdou_host_tests PRIVATE ${CORE} ${DSDOU_ROOT})
 target_compile_features(dsdou_host_tests PRIVATE cxx_std_17)
+target_compile_definitions(dsdou_host_tests PRIVATE DSDOU_ENABLE_DIAGNOSTICS_DEFAULT=1)
 target_link_libraries(dsdou_host_tests PRIVATE Catch2::Catch2WithMain ZLIB::ZLIB)
 include(CTest)
 include(Catch)

@@ -41,6 +41,9 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size,bool allowRawSecureRead=false);
+ void setDsiMainRamCompatibility(bool enabled){dsiMainRamCompatibility_=enabled;}
+ bool dsiMainRamCompatibility()const{return dsiMainRamCompatibility_;}
+ void setArm9TcmRegions(uint32_t dtcmRegion,uint32_t itcmRegion);
  bool enableHomebrewStackCompatibility();
  bool homebrewStackCompatibilityEnabled()const{return bool(homebrewCompatStack_);}
  uint16_t soundBias()const{return soundBias_;}
@@ -73,7 +76,8 @@ private:
  std::array<std::shared_ptr<RamRegion>,2>wram_;
  MmioRegistry arm9Mmio_{0x2000},arm7Mmio_{0x1000};
  std::shared_ptr<MmioRegion> arm9Io_,arm7Io_;
- uint8_t wramCnt_=0;uint16_t exmemCnt_=0,soundBias_=0x0200u;bool ready_=false;
+ uint8_t wramCnt_=0;uint16_t exmemCnt_=0,soundBias_=0x0200u;bool ready_=false,dsiMainRamCompatibility_=false;
+ uint32_t dtcmRegionBase_=0x027C0000u,dtcmRegionSize_=0x4000u,itcmRegionSize_=0x8000u;
  display::DisplayTiming displayTiming_;
  uint32_t dispcntA_=0,dispcntB_=0;uint16_t masterBrightA_=0,masterBrightB_=0;uint16_t dispstatA_=0,dispstatB_=0,dispstat7_=0,mosaicA_=0,mosaicB_=0;
  std::array<uint16_t,4> bgcntA_{},bgcntB_{},bghofsA_{},bgvofsA_{},bghofsB_{},bgvofsB_;

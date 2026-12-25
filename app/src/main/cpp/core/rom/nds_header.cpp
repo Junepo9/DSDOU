@@ -53,14 +53,15 @@ HeaderParseResult fail(HeaderError error) {
     return result;
 }
 
-bool validArm9LoadRange(uint32_t address, uint32_t size) {
+bool validArm9LoadRange(uint32_t address, uint32_t size, bool dsiUnit) {
     const uint64_t end = uint64_t(address) + size;
-    return address >= 0x02000000u && end <= 0x023BFE00ull && end > address;
+    const uint64_t limit = dsiUnit ? 0x03000000ull : 0x023BFE00ull;
+    return address >= 0x02000000u && end <= limit && end > address;
 }
 
-bool validArm7LoadRange(uint32_t address, uint32_t size) {
+bool validArm7LoadRange(uint32_t address, uint32_t size, bool dsiUnit) {
     const uint64_t end = uint64_t(address) + size;
-    const bool mainRam = address >= 0x02000000u && end <= 0x023BFE00ull;
+    const bool mainRam = address >= 0x02000000u && end <= (dsiUnit?0x03000000ull:0x023BFE00ull);
     const bool arm7WramWindow = address >= 0x037F8000u && end <= 0x03807E00ull;
     return end > address && (mainRam || arm7WramWindow);
 }
@@ -150,9 +151,10 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     if (!rangeWithin(h.arm7.romOffset, h.arm7.size, limit))
         return fail(HeaderError::Arm7SectionOutOfBounds);
 
-    if (!validArm9LoadRange(h.arm9.loadAddress, h.arm9.size))
+    const bool dsiUnit = h.unitCode >= 2u;
+    if (!validArm9LoadRange(h.arm9.loadAddress, h.arm9.size, dsiUnit))
         return fail(HeaderError::InvalidArm9LoadRange);
-    if (!validArm7LoadRange(h.arm7.loadAddress, h.arm7.size))
+    if (!validArm7LoadRange(h.arm7.loadAddress, h.arm7.size, dsiUnit))
         return fail(HeaderError::InvalidArm7LoadRange);
     if (!validEntry(h.arm9.entryAddress, h.arm9.loadAddress, h.arm9.size))
         return fail(HeaderError::Arm9EntryOutsideSection);

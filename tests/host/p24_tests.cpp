@@ -126,11 +126,11 @@ TEST_CASE("P28 ARM7 and ARM9 IPCSYNC support byte halfword and word accesses", "
  uint16_t half=0;
  uint8_t byte=0;
  // ARM7 drives sync nibble 5 and enables inbound sync IRQ.
- REQUIRE(map.arm7Bus().write32(0x04000180u,0x00005400u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().write32(0x04000180u,0x00004500u,dsdou::memory::CpuArm7));
  REQUIRE(map.arm7Bus().read32(0x04000180u,word,dsdou::memory::CpuArm7));
- CHECK((word&0xFFFFu)==0x5400u);
+ CHECK((word&0xFFFFu)==0x4500u);
  REQUIRE(map.arm7Bus().read16(0x04000180u,half,dsdou::memory::CpuArm7));
- CHECK(half==0x5400u);
+ CHECK(half==0x4500u);
  REQUIRE(map.arm7Bus().read8(0x04000180u,byte,dsdou::memory::CpuArm7));
  CHECK(byte==0u);
  REQUIRE(map.arm9Bus().read32(0x04000180u,word,dsdou::memory::CpuArm9));
@@ -164,6 +164,66 @@ TEST_CASE("P28 DSi unit-code images get independent 16 MiB main RAM while DS ima
  const auto dsLoaded=dsdou::loader::loadHomebrewImage(dsImage.data(),dsImage.size(),ds);
  REQUIRE(dsLoaded);
  REQUIRE(ds.arm9Bus().write32(0x0203F000u,0xAABBCCDDu,dsdou::memory::CpuArm9));
- REQUIRE(ds.arm9Bus().read32(0x02FF0000u,value,dsdou::memory::CpuArm9));
+ REQUIRE(ds.arm9Bus().read32(0x0243F000u,value,dsdou::memory::CpuArm9));
  CHECK(value==0xAABBCCDDu);
+}
+
+
+TEST_CASE("P28 ARM7 IE IME and IF registers retain byte halfword and word access", "[p28][irq][mmio]") {
+ dsdou::memory::DsMemoryMap map;
+ uint32_t word=0;
+ uint16_t half=0;
+ uint8_t byte=0;
+ REQUIRE(map.arm7Bus().write8(0x04000208u,1u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().read32(0x04000208u,word,dsdou::memory::CpuArm7));
+ CHECK(word==1u);
+ REQUIRE(map.arm7Bus().write16(0x04000210u,0x1234u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().read32(0x04000210u,word,dsdou::memory::CpuArm7));
+ CHECK(word==0x1234u);
+ map.irqController().raise(dsdou::interrupts::CpuId::Arm7,0x00000001u);
+ REQUIRE(map.arm7Bus().read16(0x04000214u,half,dsdou::memory::CpuArm7));
+ CHECK(half==0x0001u);
+ REQUIRE(map.arm7Bus().read8(0x04000214u,byte,dsdou::memory::CpuArm7));
+ CHECK(byte==1u);
+ REQUIRE(map.arm7Bus().write32(0x04000214u,0x00000001u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().read32(0x04000214u,word,dsdou::memory::CpuArm7));
+ CHECK(word==0u);
+}
+
+TEST_CASE("P28 CP15 c9 DTCM relocation aliases the configured DSi high-memory window", "[p28][cp15][memory]") {
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();
+ image[0x12]=2u;
+ dsdou::loader::HomebrewMachine machine;
+ REQUIRE(dsdou::loader::loadHomebrewImage(image.data(),image.size(),machine));
+ machine.memoryMap->setArm9TcmRegions(0x02FFF01Au,0x00000020u);
+ REQUIRE(machine.arm9Bus().write32(0x02FFF000u,0xDEADBEEFu,dsdou::memory::CpuArm9));
+ uint32_t value=0;
+ REQUIRE(machine.memoryMap->dtcm()->read(0u,4,dsdou::memory::CpuArm9,value));
+ CHECK(value==0xDEADBEEFu);
+ REQUIRE(machine.arm9Bus().write32(0x02FFEF00u,0x12345678u,dsdou::memory::CpuArm9));
+ REQUIRE(machine.arm9Bus().read32(0x02FFEF00u,value,dsdou::memory::CpuArm9));
+ CHECK(value==0x12345678u);
+}
+
+TEST_CASE("P28 disabling diagnostics leaves guest execution and Slot-2 timeout fast-forward active", "[p28][diagnostics][slot2]") {
+ auto image=makeSlot2PollImage(0x09800000u,0x00080000u,0xD017u);
+ dsdou::Emulator emulator;
+ REQUIRE(emulator.init());
+ emulator.setDiagnosticsEnabled(false);
+ REQUIRE(emulator.startImage(image.data(),image.size()));
+ REQUIRE(emulator.runFrame()>0);
+ uint32_t marker=0;
+ REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
+ CHECK(marker==0x66u);
+ const auto disabled=emulator.debugDiagnostics();
+ CHECK(disabled.find("DIAGNOSTICS_ENABLED=false")!=std::string::npos);
+ CHECK(disabled.find("ARM9_INSTRUCTION_TRACE count=0")!=std::string::npos);
+ CHECK(disabled.find("ARM9_SLOT2_NO_CART_FAST_FORWARD count=0")!=std::string::npos);
+ emulator.setDiagnosticsEnabled(true);
+ REQUIRE(emulator.runFrame()>0);
+ const auto enabled=emulator.debugDiagnostics();
+ CHECK(enabled.find("DIAGNOSTICS_ENABLED=true")!=std::string::npos);
+ CHECK(enabled.find("ARM9_INSTRUCTION_TRACE count=0\n")==std::string::npos);
+ emulator.stop();
+ emulator.shutdown();
 }

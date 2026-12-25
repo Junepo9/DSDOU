@@ -1,6 +1,7 @@
 #include "ds_memory_map.h"
 #include "../rom/rom_image.h"
 #include "../gpu/geometry_engine.h"
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -52,7 +53,7 @@ DsMemoryMap::DsMemoryMap(){
   // Nitro hardware powers affine BG matrices on with an identity transform.
   bgAffineParamsA_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
   bgAffineParamsB_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
- mainRam_=std::make_shared<RamRegion>(0x400000,kMain);
+ mainRam_=std::make_shared<RamRegion>(0x1000000,kMain);
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
  arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
@@ -61,7 +62,7 @@ DsMemoryMap::DsMemoryMap(){
  for(uint32_t vector:{0x04u,0x08u,0x0Cu,0x10u,0x18u,0x1Cu}){itcm_->write(vector,4,CpuArm9,exceptionTrap);arm7Bios_->write(vector,4,CpuArm7,exceptionTrap);}
  spu_=std::make_unique<p7::Spu>([this](uint32_t a,uint8_t&v){
   uint32_t value=0;
-  if(a>=0x02000000u&&a<0x02400000u){if(!mainRam_->read(a-0x02000000u,1,CpuArm7,value))return false;v=uint8_t(value);return true;}
+  if(a>=0x02000000u&&a<(dsiMainRamCompatibility_?0x03000000u:0x02400000u)){uint32_t offset=a-0x02000000u;if(!dsiMainRamCompatibility_)offset&=0x3FFFFFu;if(!mainRam_->read(offset,1,CpuArm7,value))return false;v=uint8_t(value);return true;}
   if(a>=0x03800000u&&a<0x03810000u){if(!arm7Wram_->read(a-0x03800000u,1,CpuArm7,value))return false;v=uint8_t(value);return true;}
   return false;
  });
@@ -264,9 +265,12 @@ DsMemoryMap::DsMemoryMap(){
  registerIrq(arm9Mmio_,interrupts::CpuId::Arm9,MmioArm9);
  registerIrq(arm7Mmio_,interrupts::CpuId::Arm7,MmioArm7);
  auto registerIpc=[this](MmioRegistry&registry,interrupts::CpuId cpu,uint8_t mask){
-  registry.registerRegister(0x180,MmioWidth16,mask,true,false,
-   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=ipc_->readSync(cpu);return true;},
-   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){ipc_->writeSync(cpu,uint16_t(v));return true;});
+  registry.registerRegister(0x180,uint8_t(MmioWidth8|MmioWidth16|MmioWidth32),mask,true,false,
+   [this,cpu](unsigned width,uint32_t,AccessKind,uint32_t&v){const uint16_t sync=ipc_->readSync(cpu);v=width==1?uint32_t(sync&0xFFu):uint32_t(sync);return true;},
+   [this,cpu](unsigned width,uint32_t,AccessKind,uint32_t v){const uint16_t current=ipc_->readSync(cpu);const uint16_t value=width==1?uint16_t((current&0xFF00u)|(v&0xFFu)):uint16_t(v);ipc_->writeSync(cpu,value);return true;});
+  registry.registerRegister(0x181,MmioWidth8,mask,true,false,
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=uint32_t((ipc_->readSync(cpu)>>8)&0xFFu);return true;},
+   [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){const uint16_t current=ipc_->readSync(cpu);ipc_->writeSync(cpu,uint16_t((current&0x00FFu)|((v&0xFFu)<<8)));return true;});
   registry.registerRegister(0x184,MmioWidth16,mask,true,false,
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t&v){v=ipc_->readFifoControl(cpu);return true;},
    [this,cpu](unsigned,uint32_t,AccessKind,uint32_t v){ipc_->writeFifoControl(cpu,uint16_t(v));return true;});
@@ -703,14 +707,15 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
   return map(0x0A000000u,std::move(sram));
  };
  if(a9){
-  if(!map(0x00000000,itcm_))return false;
-  if(!map(0x00800000,dtcm_))return false;
-  if(!map(0x01000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x7fff;if(wr)return itcm_->write(o,w,CpuArm9,v);return itcm_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x00000000,std::make_shared<WindowRegion>(0x00800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){if(o>=itcmRegionSize_)return false;o%=uint32_t(itcm_->size);return wr?itcm_->write(o,w,CpuArm9,v):itcm_->read(o,w,CpuArm9,v);})))return false;
+  if(!map(0x00800000,std::make_shared<WindowRegion>(0x00800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint32_t address=0x00800000u+o;const bool configured=address>=dtcmRegionBase_&&uint64_t(address)<uint64_t(dtcmRegionBase_)+dtcmRegionSize_;const bool legacyAlias=dtcmRegionBase_==0x027C0000u&&o<dtcm_->size;if(!configured&&!legacyAlias)return false;const uint32_t offset=(configured?address-dtcmRegionBase_:o)%uint32_t(dtcm_->size);return wr?dtcm_->write(offset,w,CpuArm9,v):dtcm_->read(offset,w,CpuArm9,v);})))return false;
+  if(!map(0x01000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){if(o>=itcmRegionSize_)return false;o%=uint32_t(itcm_->size);return wr?itcm_->write(o,w,CpuArm9,v):itcm_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0xFFFF0000,std::make_shared<WindowRegion>(0x400,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){return wr?itcm_->write(o,w,CpuArm9,v):itcm_->read(o,w,CpuArm9,v);})))return false;
   if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){
-    // The reset profile places ARM9 DTCM at 0x027C0000; it overlays the main-RAM window.
-    if(o>=0x7C0000u&&o<0x7C4000u){const uint32_t offset=o-0x7C0000u;return wr?dtcm_->write(offset,w,k,v):dtcm_->read(offset,w,k,v);}
-    o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
+    const uint64_t address=0x02000000ull+o;
+    if(address>=dtcmRegionBase_&&address<uint64_t(dtcmRegionBase_)+dtcmRegionSize_){const uint32_t offset=uint32_t((address-dtcmRegionBase_)%dtcm_->size);return wr?dtcm_->write(offset,w,k,v):dtcm_->read(offset,w,k,v);}
+    if(!dsiMainRamCompatibility_)o&=0x3FFFFFu;
+    return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;if(m==0){bank=(off<0x4000)?0:1;off&=0x3fff;}else if(m==1){bank=1;off&=0x3fff;}else if(m==2){bank=0;off&=0x3fff;}else return false;return wr?wram_[bank]->write(off,w,k,v):wram_[bank]->read(off,w,k,v);})))return false;
   if(!map(0x04000000,arm9Io_))return false;
   if(!map(0x04100000,std::make_shared<StubMmioRegion>(0x1000,readCardData,writeCardData)))return false;
@@ -725,7 +730,7 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 
  }else{
   if(!map(0x00000000,arm7Bios_))return false;
-  if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){o&=0x3fffff;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
+  if(!map(0x02000000,std::make_shared<WindowRegion>(0x01000000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){if(!dsiMainRamCompatibility_)o&=0x3FFFFFu;return wr?mainRam_->write(o,w,k,v):mainRam_->read(o,w,k,v);})))return false;
   if(!map(0x03000000,std::make_shared<WindowRegion>(0x00800000,[this](uint32_t o,unsigned w,AccessKind k,bool wr,uint32_t&v){
    const uint8_t m=wramCnt_;unsigned bank=0;uint32_t off=o&0x7fff;
    if(m==0){off=o&0xffff;return wr?arm7Wram_->write(off,w,k,v):arm7Wram_->read(off,w,k,v);}
@@ -742,6 +747,11 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 
  }
  return true;
+}
+void DsMemoryMap::setArm9TcmRegions(uint32_t dtcmRegion,uint32_t itcmRegion){
+ auto decodeSize=[](uint32_t region,uint32_t minimum){const unsigned exponent=std::max(12u,std::min(24u,((region>>1)&0x1Fu)+1u));const uint32_t size=uint32_t(1u<<exponent);return std::max(minimum,std::min(0x01000000u,size));};
+ dtcmRegionBase_=dtcmRegion&0xFFFFF000u;dtcmRegionSize_=decodeSize(dtcmRegion,0x4000u);
+ itcmRegionSize_=decodeSize(itcmRegion,0x8000u);
 }
 }
 

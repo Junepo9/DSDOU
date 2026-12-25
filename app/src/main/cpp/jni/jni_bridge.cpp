@@ -158,6 +158,7 @@ void nativeSetSurface(JNIEnv*e,jobject,jobject surface){
 }
 jstring nativeDiagnostics(JNIEnv*e,jobject){
  std::lock_guard<std::mutex>l(g_emulatorMutex);
+ if(g_emulator)g_emulator->setDiagnosticsEnabled(true);
  std::string d=g_emulator?g_emulator->debugDiagnostics():"DSDOU diagnostics\nCPU=not-initialized\n";
  const bool attached=g_window!=nullptr;
  d+="SURFACE_ATTACHED="+std::string(attached?"true":"false");

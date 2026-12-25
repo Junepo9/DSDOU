@@ -1,4 +1,36 @@
-# DSDOU architecture (P24)
+# DSDOU architecture (P28)
+
+## Current milestone: P28 Android performance and DSi compatibility
+
+### Normal-run instrumentation and frame pacing
+
+CPU instruction, pre-vector, SP-change, ARM9 polling, and related string/ring diagnostics are disabled by default in the Android build. The existing diagnostic histories remain available: the user explicitly opens Diagnostics, the JNI snapshot enables capture, and subsequent frames populate the rings for copy/share/export. The host Catch2 target defines `DSDOU_ENABLE_DIAGNOSTICS_DEFAULT=1` so historical tests that inspect diagnostic output preserve their original behavior. The fixed-pattern Slot-2 no-cartridge optimization is not diagnostic-dependent; its candidate gate is narrowed to the two known ARM9 Thumb LDRH sites (`0x02010F66` and `0x0200FC62`) and actual Slot-2 window addresses.
+
+Android executes successive DS frames on a dedicated frame worker. The command worker remains responsible for import/start/pause/resume/stop and lifecycle operations; Choreographer is no longer in the emulation submission loop. FPS is a presentation-independent monotonic elapsed-time estimate, initialized on the first sample and clamped non-negative. The periodic frame-60 diagnostic snapshot and file write have been removed; a diagnostic file is generated on explicit user action.
+
+### IPCSYNC, interrupt registers, and DSi RAM
+
+Each CPU has an IPCSYNC byte-lane and word/halfword access path at `0x04000180`; the upper IPCSYNC byte is separately addressable at `0x04000181`. The existing ARM7 and ARM9 IE/IME/IF registers at `0x04000208`, `0x04000210`, and `0x04000214` retain 8-, 16-, and 32-bit accesses. The upper 16 bits of a 32-bit IPCSYNC transaction are ignored, as the register itself is 16 bits.
+
+The main RAM backing store is 16 MiB. The memory-map mode is selected per loaded image: DSi unit-code headers, high main-RAM load ranges, or high ARM9 CRT stack literals enable direct 16 MiB addressing over `0x02000000–0x02FFFFFF`; ordinary DS images continue to mirror the first 4 MiB throughout the legacy 16 MiB address window. The detection is a compatibility heuristic for homebrew images, not a general TWL boot implementation. DSi-only services, extra processors, NAND, DSi Modcrypt decryption, and the full TWL memory controller remain outside the supported subset.
+
+### ARM9 CP15 c9 TCM aliases and abort diagnostics
+
+MCR writes to CP15 c9,c1,0 (DTCM region) and c9,c1,1 (ITCM region) update the memory map's aliases. The DTCM region base and decoded size are applied to the ARM9 main-memory view; the DTCM backing store remains the implemented 16 KiB and larger programmed windows alias that backing. ITCM low and high windows use the programmed region size and the existing 32 KiB backing. The default reset-profile DTCM mapping at `0x027C0000` and the existing low ITCM/vector aliases remain available.
+
+This is a basic TCM address-translation subset, not a cycle-accurate ARM946 TCM implementation. CP15 c6 MPU region registers are retained as register state; permission checks, cache timing, and MPU fault generation are not modeled. Data-abort diagnostics now report original fault address/width and the faulting ARM9 r0 value alongside PC/opcode/CPSR/SP. Abort and Undefined banked SPs are initialized in the direct-entry homebrew reset profile.
+
+### Software renderer
+
+The software renderer does not build a 3D geometry framebuffer for display configurations that do not select the 3D output path, and 2D output loops use a direct pixel pointer after framebuffer allocation. Framebuffer composition, deterministic scheduling/audio, and the existing software 3D renderer remain in place. No dirty-region skipping is claimed because the current renderer does not have a reliable guest-display dirty tracker.
+
+### P28 validation and device retest
+
+P27 device validation showed Anguna's own logos/backgrounds and established a starting rate around 4 FPS. P28 host tests cover IPCSYNC access widths, ARM7 IE/IME/IF widths, DSi 16 MiB main RAM versus DS 4 MiB mirror semantics, CP15 c9 DTCM relocation, and diagnostic-disable behavior. Final P28 CI must still pass the complete historical Catch2 suite and Android arm64 build before this milestone is considered verified.
+
+On the Android 10 device, retest Anguna for sustained average/p50/p95 FPS, visible transitions, audio, and input. For `derelict.nds`, capture its unit code, ARM9/ARM7 load ranges and stack literals, then check ARM7 `IPCSYNC` and `IE/IME/IF` progress and ARM9 abort origin address/width/r0. A changed framebuffer hash is not alone proof of correct 3D; also run a DS-mode 3D homebrew or the existing synthetic geometry integration tests. This project remains a clean-room research emulator, not a retail compatibility or device-playability claim.
+
+## Prior architecture milestones
 
 ## Current milestone: P24 SuperCard no-cartridge polling and ARM7 SoundBias continuation
 
