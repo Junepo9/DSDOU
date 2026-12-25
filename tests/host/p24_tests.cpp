@@ -250,7 +250,7 @@ TEST_CASE("P28 high ARM9 main-RAM load range selects DSi 16 MiB mapping even wit
 TEST_CASE("P28 ARM9 startup stack move dynamically enables DSi RAM before subsequent accesses", "[p28][memory][dsi][startup]") {
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();
  const uint32_t code[]={0xE59F100Cu,0xE1A0D001u,0xE3A02042u,0xE58D2000u,0xEAFFFFFEu,0x02FFF000u};
- for(unsigned n=0;n<4;++n)
+ for(unsigned n=0;n<sizeof(code)/sizeof(code[0]);++n)
   for(unsigned byte=0;byte<4;++byte)
    image[0x4000u+n*4u+byte]=uint8_t(code[n]>>(byte*8));
  dsdou::Emulator emulator;
