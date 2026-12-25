@@ -102,7 +102,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f)
                     .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).setDuration(230).start()
             }; false
-      private fun startFrameLoop(version: Int) {
+        }
+    }
+
+    private fun startFrameLoop(version: Int) {
         lastFpsSampleNanos = 0L
         lastFpsSampleFrame = 0
         frameWorker.execute {
