@@ -583,6 +583,7 @@ std::string Emulator::debugDiagnostics()const{
       <<" "<<name<<"_ABORT_ORIGIN_R0=0x"<<std::setw(8)<<origin.r0
       <<" "<<name<<"_ABORT_ORIGIN_WIDTH="<<std::dec<<origin.width<<std::hex
       <<" "<<name<<"_ABORT_ACCESS_TYPE="<<(origin.valid?origin.accessType:"none")
+      <<" "<<name<<"_ABORT_ORIGIN_ADDRESS=0x"<<std::setw(8)<<origin.address
       <<" "<<name<<"_ABORT_ADDRESS=0x"<<std::setw(8)<<origin.address
       <<" "<<name<<"_ABORT_EXCEPTION_VECTOR=0x"<<std::setw(8)<<origin.exceptionVector
       <<std::endl;};
