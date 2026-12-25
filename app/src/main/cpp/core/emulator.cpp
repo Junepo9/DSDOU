@@ -135,7 +135,7 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
     <<" next_pc=0x"<<std::setw(8)<<state.currentPc()
     <<" r0=0x"<<std::setw(8)<<state.r[0]<<" r1=0x"<<std::setw(8)<<state.r[1]
     <<" r2=0x"<<std::setw(8)<<state.r[2]<<" r3=0x"<<std::setw(8)<<state.r[3]
-    <<" lr=0x"<<std::setw(8)<<beforeLr<<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u);
+    <<" r4=0x"<<std::setw(8)<<state.r[4]<<" lr=0x"<<std::setw(8)<<beforeLr<<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u);
    if(code)for(unsigned i=0;i<6;++i)rejected<<" op"<<i<<"=0x"<<std::setw(4)<<code[i];
    pushDiagnosticRing(history.slot2NoCartRejects,history.slot2NoCartRejectNext,
                       history.slot2NoCartRejectCount,rejected.str());
@@ -143,8 +143,6 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
   if(step.status!=cpu::interp::StepStatus::Ok)rejectSlot2("ldrh_step_status");
   else if(!state.cpsr.t())rejectSlot2("thumb_state_lost");
   else if(state.currentPc()!=beforePc+2u)rejectSlot2("pc_advance");
-  else if(state.r[0]!=1u)rejectSlot2("r0_mask");
-  else if(state.r[2]<=1u)rejectSlot2("r2_timeout");
   else if(state.r[3]!=0xFE08u)rejectSlot2("open_bus_value");
   else{
    const uint32_t loopStart=beforePc-6u;
@@ -152,31 +150,42 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
    bool readable=true;
    for(unsigned i=0;i<6;++i)readable=readable&&bus.read16(loopStart+i*2u,code[i],access);
    if(!readable)rejectSlot2("loop_unreadable");
-   else if(code[0]!=0x3A01u)rejectSlot2("loop_opcode_subs",code);
-   else if(code[1]!=0x2A00u)rejectSlot2("loop_opcode_cmp",code);
-   else if((code[2]&0xFF00u)!=0xD000u)rejectSlot2("exit_branch_opcode",code);
    else{
-    const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
-    const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
-    if(exitTarget<int32_t(loopStart+12u)||exitTarget>int32_t(loopStart+0x1000u))
-     rejectSlot2("exit_branch_not_forward",code);
+    const bool countDown=code[0]==0x3A01u&&code[1]==0x2A00u;
+    const bool countUp=code[0]==0x3201u&&code[1]==0x4282u;
+    if(!countDown&&!countUp)rejectSlot2("counter_loop_opcodes",code);
+    else if((code[2]&0xFF00u)!=0xD000u)rejectSlot2("exit_branch_opcode",code);
     else if(code[3]!=0x880Bu)rejectSlot2("loop_opcode_ldrh",code);
-    else if(code[4]!=0x4203u)rejectSlot2("loop_opcode_tst",code);
+    else if((code[4]&0xFFC7u)!=0x4203u)rejectSlot2("loop_opcode_tst_r3",code);
     else if(code[5]!=0xD0F9u)rejectSlot2("back_branch_opcode",code);
     else{
+     const int32_t exitOffset=int32_t(static_cast<int8_t>(code[2]&0xFFu))*2;
+     const int32_t exitTarget=int32_t(loopStart)+8+exitOffset;
      const int32_t backOffset=int32_t(static_cast<int8_t>(code[5]&0xFFu))*2;
      const int32_t backTarget=int32_t(loopStart)+14+backOffset;
-     if(backTarget!=int32_t(loopStart))rejectSlot2("back_branch_target",code);
+     const uint32_t maskRegister=(code[4]>>3)&7u;
+     const uint32_t originalCounter=state.r[2];
+     if(exitTarget<int32_t(loopStart+12u)||exitTarget>int32_t(loopStart+0x1000u))
+      rejectSlot2("exit_branch_not_forward",code);
+     else if(backTarget!=int32_t(loopStart))rejectSlot2("back_branch_target",code);
+     else if(countDown&&state.r[0]!=1u)rejectSlot2("count_down_r0_mask",code);
+     else if(countDown&&originalCounter<=1u)rejectSlot2("count_down_r2_timeout",code);
+     else if(countUp&&state.r[0]<=1u)rejectSlot2("count_up_r0_limit",code);
+     else if(countUp&&originalCounter>=state.r[0])rejectSlot2("count_up_r2_limit",code);
+     else if((state.r[3]&state.r[maskRegister])!=0u)rejectSlot2("mask_not_waiting",code);
      else{
-      // Fast-forward only this validated no-cartridge timeout. Preserve the
-      // real 0xFE08 read and let the guest execute its final timeout iteration.
-      const uint32_t skipped=state.r[2]-1u;
-      state.r[2]=1u;
+      // Keep the real no-cartridge read. Move only the validated loop counter
+      // to its final timeout iteration; this hook runs on every matching LDRH.
+      const uint32_t skipped=countDown?originalCounter-1u:state.r[0]-originalCounter-1u;
+      state.r[2]=countDown?1u:state.r[0]-1u;
       std::ostringstream fast;
       fast<<std::hex<<std::uppercase<<std::setfill('0')
-          <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
+          <<"trigger=post_ldrh pattern="<<(countDown?"count_down":"count_up")
+          <<" address=0x"<<std::setw(8)<<state.r[1]
           <<" open_bus=0x"<<std::setw(4)<<state.r[3]
           <<" loop_pc=0x"<<std::setw(8)<<loopStart
+          <<" mask_register=r"<<std::dec<<maskRegister
+          <<" mask_value=0x"<<std::hex<<std::setw(8)<<state.r[maskRegister]
           <<" lr=0x"<<std::setw(8)<<beforeLr
           <<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u)
           <<" skipped_iterations="<<std::dec<<skipped;
@@ -186,7 +195,6 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
     }
    }
   }
- }
  if(id==interrupts::CpuId::Arm7&&history.soundBiasResumePending&&beforePc==history.soundBiasResumePc){
   std::ostringstream resumed;
   resumed<<std::hex<<std::uppercase<<std::setfill('0')
