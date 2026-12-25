@@ -24,6 +24,17 @@ std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x0008
  }
  finishHeader(image);return image;
 }
+
+std::vector<uint8_t> makeSlot2CountUpImage(uint32_t address=0x09800000u,uint32_t limit=0x4E20u,uint32_t counter=0x22D9u,uint16_t tst=0x4223u){
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8100,0);
+ put32(image,0x24,0x0200FC00u);put32(image,0x28,0x0200FC00u);put32(image,0x2C,0x100u);
+ const uint32_t armCode[]={0xE59F0018u,0xE59F1018u,0xE59F2018u,0xE59F3018u,0xE59F4018u,0xE59FE018u,0xE12FFF13u,
+  limit,address,counter,0x0200FC5Du,0x00000040u,0x0200FCC7u};
+ for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
+ const uint16_t thumbCode[]={0x3201u,0x4282u,0xD002u,0x880Bu,tst,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
+ for(std::size_t i=0;i<sizeof(thumbCode)/sizeof(thumbCode[0]);++i)put16(image,0x405C+i*2u,thumbCode[i]);
+ put32(image,0x4070,0x02000100u);finishHeader(image);return image;
+}
 std::vector<uint8_t> makeSoundBiasImage(uint32_t delay){
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8060,0);put32(image,0x2C,4);put32(image,0x4000,0xEAFFFFFEu);put32(image,0x3C,0x60);
  const uint32_t arm7Code[]={0xE3A0101Fu,0xE129F001u,0xE3A00000u,0xE59F100Cu,0xE59F200Cu,0xE59FE00Cu,0xE12FFF12u,0xE1A00000u,delay,0x03800041u,0x03800051u};
@@ -85,5 +96,18 @@ TEST_CASE("P26 Slot-2 predicate records the exact rejected exit-branch condition
  const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
  CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_REJECT count=")!=std::string::npos);
  CHECK(diagnostics.find("reason=exit_branch_not_forward")!=std::string::npos);
+ emulator.stop();emulator.shutdown();
+}
+
+TEST_CASE("P27 Slot-2 count-up polling fast-forwards the observed open-bus timeout", "[p27][slot2][poll]"){
+ auto image=makeSlot2CountUpImage(0x09800000u,0x4E20u,0x22D9u,0x4223u);
+ dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
+ const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
+ uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
+ CHECK(marker==0x66u);
+ CHECK(diagnostics.find("loop_pc=0x0200FC5C")!=std::string::npos);
+ CHECK(diagnostics.find("address=0x09800000 open_bus=0xFE08")!=std::string::npos);
+ CHECK(diagnostics.find("lr=0x0200FCC7 lr_aligned=0x0200FCC6")!=std::string::npos);
+ CHECK(diagnostics.find("pattern=count_up")!=std::string::npos);
  emulator.stop();emulator.shutdown();
 }
