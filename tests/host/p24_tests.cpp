@@ -249,7 +249,7 @@ TEST_CASE("P28 high ARM9 main-RAM load range selects DSi 16 MiB mapping even wit
 
 TEST_CASE("P28 ARM9 startup stack move dynamically enables DSi RAM before subsequent accesses", "[p28][memory][dsi][startup]") {
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();
- const uint32_t code[]={0xE59F1004u,0xE1A0D001u,0xEAFFFFFEu,0x02FFF000u};
+ const uint32_t code[]={0xE59F100Cu,0xE1A0D001u,0xE3A02042u,0xE58D2000u,0xEAFFFFFEu,0x02FFF000u};
  for(unsigned n=0;n<4;++n)
   for(unsigned byte=0;byte<4;++byte)
    image[0x4000u+n*4u+byte]=uint8_t(code[n]>>(byte*8));
@@ -259,7 +259,9 @@ TEST_CASE("P28 ARM9 startup stack move dynamically enables DSi RAM before subseq
  REQUIRE(emulator.runFrame()>0);
  const std::string diagnostics=emulator.debugDiagnostics();
  CHECK(diagnostics.find("ROM_UNIT_CODE=0 MAIN_RAM_MODE=DSI_16_MIB")!=std::string::npos);
- CHECK(diagnostics.find("new_sp=0x02FFF000")!=std::string::npos);
+ uint32_t stackMarker=0;
+ REQUIRE(emulator.debugReadArm9Memory32(0x02FFF000u,stackMarker));
+ CHECK(stackMarker==0x42u);
  emulator.stop();
  emulator.shutdown();
 }
