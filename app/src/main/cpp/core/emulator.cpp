@@ -180,15 +180,15 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
       state.r[2]=countDown?1u:state.r[0]-1u;
       std::ostringstream fast;
       fast<<std::hex<<std::uppercase<<std::setfill('0')
-          <<"trigger=post_ldrh pattern="<<(countDown?"count_down":"count_up")
-          <<" address=0x"<<std::setw(8)<<state.r[1]
+          <<"trigger=post_ldrh address=0x"<<std::setw(8)<<state.r[1]
           <<" open_bus=0x"<<std::setw(4)<<state.r[3]
           <<" loop_pc=0x"<<std::setw(8)<<loopStart
-          <<" mask_register=r"<<std::dec<<maskRegister
-          <<" mask_value=0x"<<std::hex<<std::setw(8)<<state.r[maskRegister]
           <<" lr=0x"<<std::setw(8)<<beforeLr
           <<" lr_aligned=0x"<<std::setw(8)<<(beforeLr&~1u)
-          <<" skipped_iterations="<<std::dec<<skipped;
+          <<" skipped_iterations="<<std::dec<<skipped
+          <<" pattern="<<(countDown?"count_down":"count_up")
+          <<" mask_register=r"<<maskRegister
+          <<" mask_value=0x"<<std::hex<<std::setw(8)<<state.r[maskRegister];
       pushDiagnosticRing(history.slot2NoCartFastForwards,history.slot2NoCartFastForwardNext,
                          history.slot2NoCartFastForwardCount,fast.str());
      }

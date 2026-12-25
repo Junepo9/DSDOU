@@ -28,7 +28,7 @@ std::vector<uint8_t> makeSlot2PollImage(uint32_t address,uint32_t counter=0x0008
 std::vector<uint8_t> makeSlot2CountUpImage(uint32_t address=0x09800000u,uint32_t limit=0x4E20u,uint32_t counter=0x22D9u,uint16_t tst=0x4223u){
  auto image=dsdou::testdata::makeSyntheticHomebrewImage();image.resize(0x8100,0);
  put32(image,0x24,0x0200FC00u);put32(image,0x28,0x0200FC00u);put32(image,0x2C,0x100u);
- const uint32_t armCode[]={0xE59F0018u,0xE59F1018u,0xE59F2018u,0xE59F3018u,0xE59F4018u,0xE59FE018u,0xE12FFF13u,
+ const uint32_t armCode[]={0xE59F0014u,0xE59F1014u,0xE59F2014u,0xE59F3014u,0xE59F4014u,0xE59FE014u,0xE12FFF13u,
   limit,address,counter,0x0200FC5Du,0x00000040u,0x0200FCC7u};
  for(std::size_t i=0;i<sizeof(armCode)/sizeof(armCode[0]);++i)put32(image,0x4000+i*4u,armCode[i]);
  const uint16_t thumbCode[]={0x3201u,0x4282u,0xD002u,0x880Bu,tst,0xD0F9u,0x2066u,0x4901u,0x6008u,0xE7FEu};
@@ -99,15 +99,19 @@ TEST_CASE("P26 Slot-2 predicate records the exact rejected exit-branch condition
  emulator.stop();emulator.shutdown();
 }
 
-TEST_CASE("P27 Slot-2 count-up polling fast-forwards the observed open-bus timeout", "[p27][slot2][poll]"){
- auto image=makeSlot2CountUpImage(0x09800000u,0x4E20u,0x22D9u,0x4223u);
- dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
- const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
- uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
- CHECK(marker==0x66u);
- CHECK(diagnostics.find("loop_pc=0x0200FC5C")!=std::string::npos);
- CHECK(diagnostics.find("address=0x09800000 open_bus=0xFE08")!=std::string::npos);
- CHECK(diagnostics.find("lr=0x0200FCC7 lr_aligned=0x0200FCC6")!=std::string::npos);
- CHECK(diagnostics.find("pattern=count_up")!=std::string::npos);
- emulator.stop();emulator.shutdown();
+TEST_CASE("P27 Slot-2 count-up polling fast-forwards every SuperCard probe", "[p27][slot2][poll]"){
+ const uint32_t addresses[]={0x09800000u,0x09060000u,0x099C0000u};
+ for(const uint32_t address:addresses){
+  auto image=makeSlot2CountUpImage(address,0x4E20u,0x22D9u,0x4223u);
+  dsdou::Emulator emulator;REQUIRE(emulator.init());REQUIRE(emulator.startImage(image.data(),image.size()));REQUIRE(emulator.runFrame()>0);
+  const auto diagnostics=emulator.debugDiagnostics();INFO(diagnostics);
+  uint32_t marker=0;REQUIRE(emulator.debugReadArm9Memory32(0x02000100u,marker));
+  CHECK(marker==0x66u);
+  CHECK(diagnostics.find("ARM9_SLOT2_NO_CART_FAST_FORWARD count=1")!=std::string::npos);
+  CHECK(diagnostics.find("loop_pc=0x0200FC5C")!=std::string::npos);
+  CHECK(diagnostics.find("address=0x"+std::string(address==0x09800000u?"09800000":address==0x09060000u?"09060000":"099C0000")+" open_bus=0xFE08")!=std::string::npos);
+  CHECK(diagnostics.find("lr=0x0200FCC7 lr_aligned=0x0200FCC6")!=std::string::npos);
+  CHECK(diagnostics.find("pattern=count_up mask_register=r4")!=std::string::npos);
+  emulator.stop();emulator.shutdown();
+ }
 }
