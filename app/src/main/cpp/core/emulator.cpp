@@ -125,11 +125,14 @@ uint32_t executeCpu(CpuState&state,memory::MemoryBus&bus,memory::AccessKind acce
  const uint32_t beforePc=state.currentPc(),beforeCpsr=state.getCpsr();
  const bool captureDiagnostics=history.enabled;
  const bool slot2ProbePc=beforePc==0x02010F66u||beforePc==0x0200FC62u;
- const uint32_t beforeSp=captureDiagnostics?state.r[13]:0u;
+ // Catch homebrew CRTs that construct a high DSi stack in registers during startup.
+ const bool startupStackProbe=id==interrupts::CpuId::Arm9&&beforePc>=0x02000000u&&beforePc<0x02001000u;
+ const uint32_t beforeSp=(captureDiagnostics||startupStackProbe)?state.r[13]:0u;
  const uint32_t beforeLr=(captureDiagnostics||(id==interrupts::CpuId::Arm9&&slot2ProbePc))?state.r[14]:0u;
  const uint32_t beforeR0=captureDiagnostics?state.r[0]:0u,beforeR1=captureDiagnostics?state.r[1]:0u;
  const uint32_t beforeR2=captureDiagnostics?state.r[2]:0u,beforeR3=captureDiagnostics?state.r[3]:0u,beforeR12=captureDiagnostics?state.r[12]:0u;
  const auto step=cpu::interp::stepArm(state,bus,access);
+ if(startupStackProbe&&state.r[13]!=beforeSp&&state.r[13]>=0x02400000u&&state.r[13]<0x03000000u&&!map.dsiMainRamCompatibility())map.setDsiMainRamCompatibility(true);
  if(id==interrupts::CpuId::Arm9 && (beforeCpsr&(1u<<5))==0u &&
     ((step.raw>>24)&15u)==0xEu && ((step.raw>>20)&1u)==0u &&
     ((step.raw>>8)&15u)==15u && ((step.raw>>16)&15u)==9u && (step.raw&15u)==1u){
