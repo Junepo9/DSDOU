@@ -227,3 +227,19 @@ TEST_CASE("P28 disabling diagnostics leaves guest execution and Slot-2 timeout f
  emulator.stop();
  emulator.shutdown();
 }
+
+
+TEST_CASE("P28 high ARM9 main-RAM load range selects DSi 16 MiB mapping even with DS unit code", "[p28][memory][dsi]") {
+ auto image=dsdou::testdata::makeSyntheticHomebrewImage();
+ const uint32_t high=0x02FF0000u;
+ for(unsigned i=0;i<4;++i){image[0x24+i]=uint8_t(high>>(i*8));image[0x28+i]=uint8_t(high>>(i*8));}
+ dsdou::loader::HomebrewMachine machine;
+ const auto loaded=dsdou::loader::loadHomebrewImage(image.data(),image.size(),machine);
+ REQUIRE(loaded);
+ CHECK(machine.header.unitCode==0u);
+ CHECK(machine.memoryMap->dsiMainRamCompatibility());
+ uint32_t value=0;
+ REQUIRE(machine.arm9Bus().write32(0x02FF0000u,0xBEEFF00Du,dsdou::memory::CpuArm9));
+ REQUIRE(machine.arm9Bus().read32(0x02FF0000u,value,dsdou::memory::CpuArm9));
+ CHECK(value==0xBEEFF00Du);
+}

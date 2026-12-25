@@ -151,7 +151,12 @@ HeaderParseResult parseNdsHeader(const uint8_t* image, std::size_t imageSize) {
     if (!rangeWithin(h.arm7.romOffset, h.arm7.size, limit))
         return fail(HeaderError::Arm7SectionOutOfBounds);
 
-    const bool dsiUnit = h.unitCode >= 2u;
+    const auto extendsIntoDsiRam=[](uint32_t address,uint32_t size){
+        const uint64_t end=uint64_t(address)+size;
+        return address>=0x02000000u&&end>0x02400000ull&&end<=0x03000000ull;
+    };
+    const bool dsiUnit = h.unitCode >= 2u || extendsIntoDsiRam(h.arm9.loadAddress,h.arm9.size) ||
+                         extendsIntoDsiRam(h.arm7.loadAddress,h.arm7.size);
     if (!validArm9LoadRange(h.arm9.loadAddress, h.arm9.size, dsiUnit))
         return fail(HeaderError::InvalidArm9LoadRange);
     if (!validArm7LoadRange(h.arm7.loadAddress, h.arm7.size, dsiUnit))
