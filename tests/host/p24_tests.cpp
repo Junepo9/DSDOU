@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include "emulator.h"
 #include "tests/fixtures/synthetic_homebrew.h"
+#include "memory/ds_memory_map.h"
+#include "loader/homebrew_loader.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -114,4 +116,54 @@ TEST_CASE("P27 Slot-2 count-up polling fast-forwards every SuperCard probe", "[p
   CHECK(diagnostics.find("pattern=count_up mask_register=r4")!=std::string::npos);
   emulator.stop();emulator.shutdown();
  }
+}
+
+
+
+TEST_CASE("P28 ARM7 and ARM9 IPCSYNC support byte halfword and word accesses", "[p28][ipc][mmio]") {
+ dsdou::memory::DsMemoryMap map;
+ uint32_t word=0;
+ uint16_t half=0;
+ uint8_t byte=0;
+ // ARM7 drives sync nibble 5 and enables inbound sync IRQ.
+ REQUIRE(map.arm7Bus().write32(0x04000180u,0x00005400u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().read32(0x04000180u,word,dsdou::memory::CpuArm7));
+ CHECK((word&0xFFFFu)==0x5400u);
+ REQUIRE(map.arm7Bus().read16(0x04000180u,half,dsdou::memory::CpuArm7));
+ CHECK(half==0x5400u);
+ REQUIRE(map.arm7Bus().read8(0x04000180u,byte,dsdou::memory::CpuArm7));
+ CHECK(byte==0u);
+ REQUIRE(map.arm9Bus().read32(0x04000180u,word,dsdou::memory::CpuArm9));
+ CHECK((word&0xFu)==5u);
+ // ARM9 writes its own value, visible in ARM7's remote-input nibble.
+ REQUIRE(map.arm9Bus().write16(0x04000180u,0x00006300u,dsdou::memory::CpuArm9));
+ REQUIRE(map.arm7Bus().read16(0x04000180u,half,dsdou::memory::CpuArm7));
+ CHECK((half&0xFu)==3u);
+ REQUIRE(map.arm7Bus().write8(0x04000181u,0x42u,dsdou::memory::CpuArm7));
+ REQUIRE(map.arm7Bus().read16(0x04000180u,half,dsdou::memory::CpuArm7));
+ CHECK((half&0x0F00u)==0x0200u);
+}
+
+TEST_CASE("P28 DSi unit-code images get independent 16 MiB main RAM while DS images keep 4 MiB mirrors", "[p28][memory][dsi]") {
+ auto dsiImage=dsdou::testdata::makeSyntheticHomebrewImage();
+ dsiImage[0x12]=2u;
+ dsdou::loader::HomebrewMachine dsi;
+ const auto loaded=dsdou::loader::loadHomebrewImage(dsiImage.data(),dsiImage.size(),dsi);
+ REQUIRE(loaded);
+ uint32_t value=0;
+ REQUIRE(dsi.arm9Bus().write32(0x0203F000u,0x11112222u,dsdou::memory::CpuArm9));
+ REQUIRE(dsi.arm9Bus().write32(0x02FF0000u,0x33334444u,dsdou::memory::CpuArm9));
+ REQUIRE(dsi.arm9Bus().read32(0x0203F000u,value,dsdou::memory::CpuArm9));
+ CHECK(value==0x11112222u);
+ REQUIRE(dsi.arm7Bus().write32(0x02FF0000u,0x55556666u,dsdou::memory::CpuArm7));
+ REQUIRE(dsi.arm7Bus().read32(0x02FF0000u,value,dsdou::memory::CpuArm7));
+ CHECK(value==0x55556666u);
+
+ auto dsImage=dsdou::testdata::makeSyntheticHomebrewImage();
+ dsdou::loader::HomebrewMachine ds;
+ const auto dsLoaded=dsdou::loader::loadHomebrewImage(dsImage.data(),dsImage.size(),ds);
+ REQUIRE(dsLoaded);
+ REQUIRE(ds.arm9Bus().write32(0x0203F000u,0xAABBCCDDu,dsdou::memory::CpuArm9));
+ REQUIRE(ds.arm9Bus().read32(0x02FF0000u,value,dsdou::memory::CpuArm9));
+ CHECK(value==0xAABBCCDDu);
 }
