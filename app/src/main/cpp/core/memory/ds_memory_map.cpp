@@ -53,7 +53,7 @@ DsMemoryMap::DsMemoryMap(){
   // Nitro hardware powers affine BG matrices on with an identity transform.
   bgAffineParamsA_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
   bgAffineParamsB_={0x0100u,0u,0u,0x0100u,0x0100u,0u,0u,0x0100u};
- mainRam_=std::make_shared<RamRegion>(0x1000000,kMain);
+ mainRam_=std::make_shared<RamRegion>(0x400000,kMain);
  itcm_=std::make_shared<RamRegion>(0x8000,kItcm);
  dtcm_=std::make_shared<RamRegion>(0x4000,kDtcm);
  arm7Wram_=std::make_shared<RamRegion>(0x10000,kA7);
@@ -747,6 +747,11 @@ bool DsMemoryMap::mapCommon(MemoryBus&bus,bool a9){
 
  }
  return true;
+}
+void DsMemoryMap::setDsiMainRamCompatibility(bool enabled){
+ if(dsiMainRamCompatibility_==enabled)return;
+ if(mainRam_)mainRam_->resize(enabled?0x01000000u:0x00400000u);
+ dsiMainRamCompatibility_=enabled;
 }
 void DsMemoryMap::setArm9TcmRegions(uint32_t dtcmRegion,uint32_t itcmRegion){
  auto decodeSize=[](uint32_t region,uint32_t minimum){const unsigned exponent=std::max(12u,std::min(24u,((region>>1)&0x1Fu)+1u));const uint32_t size=uint32_t(1u<<exponent);return std::max(minimum,std::min(0x01000000u,size));};

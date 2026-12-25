@@ -151,6 +151,7 @@ TEST_CASE("P28 DSi unit-code images get independent 16 MiB main RAM while DS ima
  const auto loaded=dsdou::loader::loadHomebrewImage(dsiImage.data(),dsiImage.size(),dsi);
  REQUIRE(loaded);
  uint32_t value=0;
+ CHECK(dsi.arm9MainRam->size==0x01000000u);
  REQUIRE(dsi.arm9Bus().write32(0x0203F000u,0x11112222u,dsdou::memory::CpuArm9));
  REQUIRE(dsi.arm9Bus().write32(0x02FF0000u,0x33334444u,dsdou::memory::CpuArm9));
  REQUIRE(dsi.arm9Bus().read32(0x0203F000u,value,dsdou::memory::CpuArm9));
@@ -163,6 +164,7 @@ TEST_CASE("P28 DSi unit-code images get independent 16 MiB main RAM while DS ima
  dsdou::loader::HomebrewMachine ds;
  const auto dsLoaded=dsdou::loader::loadHomebrewImage(dsImage.data(),dsImage.size(),ds);
  REQUIRE(dsLoaded);
+ CHECK(ds.arm9MainRam->size==0x00400000u);
  REQUIRE(ds.arm9Bus().write32(0x0203F000u,0xAABBCCDDu,dsdou::memory::CpuArm9));
  REQUIRE(ds.arm9Bus().read32(0x0243F000u,value,dsdou::memory::CpuArm9));
  CHECK(value==0xAABBCCDDu);

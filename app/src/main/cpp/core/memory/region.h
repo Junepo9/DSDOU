@@ -18,6 +18,7 @@ class RamRegion final:public Region{
 public: explicit RamRegion(uint32_t size,uint64_t identity=0);
  bool read(uint32_t,unsigned,AccessKind,uint32_t&)override;
  bool write(uint32_t,unsigned,AccessKind,uint32_t)override;
+ void resize(uint32_t newSize){data.resize(newSize,0);size=newSize;}
  std::vector<uint8_t>& bytes(){return data;} const std::vector<uint8_t>& bytes()const{return data;}
 private:std::vector<uint8_t> data;
 };

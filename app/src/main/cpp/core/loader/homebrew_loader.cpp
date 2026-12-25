@@ -58,7 +58,7 @@ LoadResult loadHomebrewImage(const uint8_t*image,std::size_t size,HomebrewMachin
   const uint32_t value=uint32_t(image[fileOffset])|(uint32_t(image[fileOffset+1])<<8)|(uint32_t(image[fileOffset+2])<<16)|(uint32_t(image[fileOffset+3])<<24);
   if(value>=0x02400000u&&value<0x03000000u){highStackLiteral=true;break;}
  }
- const auto inDsiRam=[](uint32_t address,uint32_t length){return address>=0x02000000u&&uint64_t(address)+length>0x02400000ull;};
+ const auto inDsiRam=[](uint32_t address,uint32_t length){const uint64_t end=uint64_t(address)+length;return address>=0x02000000u&&address<0x03000000u&&end>0x02400000ull&&end<=0x03000000ull;};
  const bool dsiMainRam=h.unitCode>=2u||highStackLiteral||inDsiRam(h.arm9.loadAddress,h.arm9.size)||inDsiRam(h.arm7.loadAddress,h.arm7.size);
  candidate.memoryMap->setDsiMainRamCompatibility(dsiMainRam);
  candidate.memoryMap->setSaveDirectory(saveDirectory);

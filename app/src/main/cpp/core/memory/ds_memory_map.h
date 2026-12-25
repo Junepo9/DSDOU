@@ -41,7 +41,7 @@ public:
  p7::Spu& spu(){return *spu_;}
  p7::Cartridge& cartridge(){return *cartridge_;}
  bool loadCartridgeImage(const uint8_t* image,std::size_t size,bool allowRawSecureRead=false);
- void setDsiMainRamCompatibility(bool enabled){dsiMainRamCompatibility_=enabled;}
+ void setDsiMainRamCompatibility(bool enabled);
  bool dsiMainRamCompatibility()const{return dsiMainRamCompatibility_;}
  void setArm9TcmRegions(uint32_t dtcmRegion,uint32_t itcmRegion);
  bool enableHomebrewStackCompatibility();
